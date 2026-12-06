@@ -13,8 +13,20 @@ export function json(body: unknown, status = 200): Response {
   });
 }
 
+/** service-role გასაღები: ძველი (SUPABASE_SERVICE_ROLE_KEY) ან ახალი secret key (SUPABASE_SECRET_KEYS). */
+function serviceKey(): string {
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    return keys.default ?? (Object.values(keys)[0] as string) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function adminClient(): SupabaseClient {
-  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  return createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
