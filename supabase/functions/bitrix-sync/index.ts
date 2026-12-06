@@ -11,7 +11,14 @@
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 
 const BUDGET_MS = 110_000;
-const BX_BASE = (Deno.env.get("BITRIX_WEBHOOK_URL") ?? "").replace(/\/?$/, "/");
+/** webhook-ის ბაზა: https://portal/rest/<user>/<code>/ — ზედმეტი (მაგ. profile.json) იჭრება. */
+function webhookBase(raw: string): string {
+  const u = raw.trim();
+  const m = u.match(/^(https?:\/\/[^/]+\/rest\/\d+\/[^/?#]+)/);
+  return m ? `${m[1]}/` : u.replace(/\/?$/, "/");
+}
+const BX_BASE = webhookBase(Deno.env.get("BITRIX_WEBHOOK_URL") ?? "");
+const maskedBase = () => BX_BASE.replace(/(\/rest\/\d+\/)([^/]+)/, (_m, a, code) => `${a}${code.slice(0, 2)}***${code.slice(-2)}`);
 const SYNC_SECRET = Deno.env.get("SYNC_SECRET") ?? "";
 
 // ------------------------------------------------------------------ Bitrix
@@ -114,8 +121,14 @@ Deno.serve(async (req) => {
 
   try {
     if (action === "test") {
-      const r = await bx("crm.deal.list", { select: ["ID"], start: -1, order: { ID: "DESC" } });
-      return json({ ok: true, sample: r.result?.[0] ?? null });
+      let scope: unknown = null;
+      try { scope = (await bx("scope")).result; } catch (e) { scope = `scope: ${(e as Error).message}`; }
+      try {
+        const r = await bx("crm.deal.list", { select: ["ID"], start: -1, order: { ID: "DESC" } });
+        return json({ ok: true, sample: r.result?.[0] ?? null, webhook: maskedBase(), scope });
+      } catch (e) {
+        return json({ error: `${(e as Error).message} · webhook: ${maskedBase()} · scope: ${JSON.stringify(scope)}` }, 500);
+      }
     }
     if (action === "schedule") {
       if (!SYNC_SECRET) return json({ error: "SYNC_SECRET არ არის მითითებული (Supabase secrets)" }, 400);
