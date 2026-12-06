@@ -1,0 +1,155 @@
+import { isDemo, siteUrl, supabase } from "./supabase";
+import { demoSalesData, demoUsers } from "./demo";
+import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
+
+let demoCache: SalesData | null = null;
+const demo = () => (demoCache ??= demoSalesData());
+const sb = () => {
+  if (!supabase) throw new Error("Supabase არ არის დაკავშირებული");
+  return supabase;
+};
+
+async function fetchAll<T>(table: string, select: string, build?: (q: any) => any): Promise<T[]> {
+  const out: T[] = [];
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    let q = sb().from(table).select(select).range(from, from + page - 1);
+    if (build) q = build(q);
+    const { data, error } = await q;
+    if (error) throw new Error(`${table}: ${error.message}`);
+    out.push(...(data as T[]));
+    if (!data || data.length < page) break;
+  }
+  return out;
+}
+
+async function loadSettings(): Promise<Settings> {
+  const { data, error } = await sb().from("app_settings").select("key,value");
+  if (error) throw error;
+  const s: any = Object.fromEntries((data ?? []).map((r: any) => [r.key, r.value]));
+  return {
+    work_schedule: s.work_schedule ?? { days: [1, 2, 3, 4, 5], start: "10:00", end: "18:00", tz_offset_min: 240 },
+    cycle_start_group: s.cycle_start_group ?? "active",
+    sync: s.sync ?? { categories: [0], since: "2026-01-01" },
+    source_groups: s.source_groups ?? {},
+    project_aliases: s.project_aliases ?? {},
+    bitrix_portal_url: s.bitrix_portal_url ?? "https://crm.biograpi.ge",
+  };
+}
+
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,project_raw,block,floor,apartment_no,apt_type,area,price_sqm,total_price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed";
+
+let cache: { at: number; p: Promise<SalesData> } | null = null;
+
+export const api = {
+  /** გაყიდვების მონაცემები — 2 წუთით ქეშირდება (ადმინის ცვლილებები ქეშს ასუფთავებს). */
+  salesData(force = false): Promise<SalesData> {
+    if (isDemo) return Promise.resolve(demo());
+    if (!force && cache && Date.now() - cache.at < 120_000) return cache.p;
+    const p = api._loadSales();
+    cache = { at: Date.now(), p };
+    p.catch(() => (cache = null));
+    return p;
+  },
+
+  async _loadSales(): Promise<SalesData> {
+    const [deals, stages, history, products, settings, holidays, fieldMap] = await Promise.all([
+      fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
+      fetchAll<Stage>("bx_stages", "*", (q) => q.order("sort")),
+      fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time,source", (q) => q.order("id")),
+      fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
+      loadSettings(),
+      fetchAll<any>("holidays", "day"),
+      fetchAll<any>("bx_field_map", "key,field_code,label_ka"),
+    ]);
+    return { deals, stages, history, products, settings, holidays: holidays.map((h) => h.day), fieldMap };
+  },
+
+  invalidate() { cache = null; },
+
+  // ---------------- users (admin)
+  async users(): Promise<AdminUser[]> {
+    if (isDemo) return demoUsers;
+    return (await fn("admin-users", { action: "list" })).users;
+  },
+  invite: (p: { email: string; full_name: string; role: string; modules: string[] }) =>
+    isDemo ? demoOk() : fn("admin-users", { action: "invite", redirect_to: siteUrl(), ...p }),
+  updateUser: (user_id: string, patch: Partial<AdminUser>) => (isDemo ? demoOk() : fn("admin-users", { action: "update", user_id, ...patch })),
+  setPassword: (user_id: string, password: string) => (isDemo ? demoOk() : fn("admin-users", { action: "set_password", user_id, password })),
+  resend: (user_id: string) => (isDemo ? demoOk() : fn("admin-users", { action: "resend", user_id, redirect_to: siteUrl() })),
+  deleteUser: (user_id: string) => (isDemo ? demoOk() : fn("admin-users", { action: "delete", user_id })),
+
+  // ---------------- sync (admin)
+  sync: (action: "run" | "reset" | "remap" | "test" | "schedule", extra: Record<string, unknown> = {}) => {
+    cache = null;
+    return isDemo ? demoOk({ done: true, stats: { deals: 0 } }) : fn("bitrix-sync", { action, ...extra });
+  },
+  async syncRuns() {
+    if (isDemo) return [{ id: 1, started_at: new Date().toISOString(), finished_at: new Date().toISOString(), trigger: "cron", status: "done", phase: "done", message: "სადემონსტრაციო რეჟიმი", stats: { deals: 1400 } }];
+    const { data, error } = await sb().from("sync_runs").select("*").order("id", { ascending: false }).limit(15);
+    if (error) throw error;
+    return data ?? [];
+  },
+  async syncSchedule(): Promise<number> {
+    if (isDemo) return 15;
+    const { data } = await sb().rpc("bitrix_sync_schedule");
+    return Number(data ?? 0);
+  },
+  async syncState() {
+    if (isDemo) return { history_mode: "bitrix" };
+    const { data } = await sb().from("sync_state").select("key,value").eq("key", "persist").maybeSingle();
+    return data?.value ?? {};
+  },
+  async bxFields(): Promise<{ code: string; label: string; type: string }[]> {
+    if (isDemo) return [{ code: "UF_CRM_DEMO_1", label: "პროექტი", type: "enumeration" }, { code: "UF_CRM_DEMO_2", label: "რა არხით გაიგო ინფორმაცია", type: "enumeration" }];
+    return fetchAll("bx_fields", "code,label,type", (q) => q.order("label"));
+  },
+
+  // ---------------- settings (admin, RLS)
+  async saveSetting(key: keyof Settings, value: unknown) {
+    if (isDemo) { (demo().settings as any)[key] = value; return; }
+    cache = null;
+    const { error } = await sb().from("app_settings").upsert({ key, value, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  },
+  async setStageGroup(id: string, grp: Group) {
+    if (isDemo) { const s = demo().stages.find((x) => x.id === id); if (s) { s.grp = grp; s.grp_locked = true; } return; }
+    cache = null;
+    const { error } = await sb().from("bx_stages").update({ grp, grp_locked: true }).eq("id", id);
+    if (error) throw error;
+  },
+  async setFieldMap(key: string, field_code: string | null) {
+    if (isDemo) return;
+    cache = null;
+    const { error } = await sb().from("bx_field_map").update({ field_code, auto: false }).eq("key", key);
+    if (error) throw error;
+  },
+  async addHoliday(day: string, name: string) {
+    if (isDemo) { demo().holidays.push(day); return; }
+    cache = null;
+    const { error } = await sb().from("holidays").upsert({ day, name });
+    if (error) throw error;
+  },
+  async removeHoliday(day: string) {
+    if (isDemo) { demo().holidays = demo().holidays.filter((d) => d !== day); return; }
+    cache = null;
+    const { error } = await sb().from("holidays").delete().eq("day", day);
+    if (error) throw error;
+  },
+  async holidays(): Promise<{ day: string; name: string }[]> {
+    if (isDemo) return demo().holidays.map((d) => ({ day: d, name: "" }));
+    return fetchAll("holidays", "day,name", (q) => q.order("day"));
+  },
+};
+
+async function fn(name: string, body: Record<string, unknown>) {
+  const { data, error } = await sb().functions.invoke(name, { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await (error as any).context?.json?.(); if (j?.error) msg = j.error; } catch { /* */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+const demoOk = (x: any = { ok: true }) => new Promise<any>((r) => setTimeout(() => r(x), 300));

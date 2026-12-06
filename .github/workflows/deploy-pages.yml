@@ -1,0 +1,55 @@
+name: საიტის გამოქვეყნება (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["supabase/**", "*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # config.js რეპოს Variables-იდან (Settings → Secrets and variables → Actions → Variables)
+      - name: config.js
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -n "$SUPABASE_URL" ]; then
+            printf 'window.APP_CONFIG = { SUPABASE_URL: "%s", SUPABASE_ANON_KEY: "%s", SITE_URL: "%s" };\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$SITE_URL" > dist/config.js
+            echo "config.js: Supabase დაკავშირებულია"
+          else
+            echo "config.js: Variables არ არის — საიტი სადემონსტრაციო რეჟიმში იქნება"
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

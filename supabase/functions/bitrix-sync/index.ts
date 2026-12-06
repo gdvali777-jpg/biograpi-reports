@@ -1,0 +1,497 @@
+// Bitrix24 → Supabase სინქრონიზაცია.
+// იძახებს: ადმინი (JWT) ან pg_cron (x-sync-secret).
+// action: run (ნაგულისხმევი) | reset | remap | schedule | test
+//
+// ეტაპები (ერთ გამოძახებაში რამდენიც ეტევა დროის ლიმიტში; დანარჩენი —
+// შემდეგ გამოძახებაზე, კურსორი ინახება sync_state-ში):
+//   meta    → ეტაპები, წყაროები, UF ველები, თანამშრომლები
+//   deals   → გარიგებები (ინკრემენტულად DATE_MODIFY-ით)
+//   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
+//   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
+import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
+
+const BUDGET_MS = 110_000;
+const BX_BASE = (Deno.env.get("BITRIX_WEBHOOK_URL") ?? "").replace(/\/?$/, "/");
+const SYNC_SECRET = Deno.env.get("SYNC_SECRET") ?? "";
+
+// ------------------------------------------------------------------ Bitrix
+class BxError extends Error {
+  constructor(public code: string, msg: string) { super(`${code}: ${msg}`); }
+}
+
+function toQuery(obj: unknown, prefix = ""): string[] {
+  const out: string[] = [];
+  if (obj === null || obj === undefined) return out;
+  if (typeof obj === "object") {
+    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      const key = prefix ? `${prefix}[${k}]` : k;
+      out.push(...toQuery(v, key));
+    }
+  } else {
+    out.push(`${encodeURIComponent(prefix)}=${encodeURIComponent(String(obj))}`);
+  }
+  return out;
+}
+
+async function bx(method: string, params: Record<string, unknown> = {}): Promise<any> {
+  if (!BX_BASE || BX_BASE === "/") throw new Error("BITRIX_WEBHOOK_URL არ არის მითითებული (Supabase secrets)");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(`${BX_BASE}${method}.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    const text = await res.text();
+    let data: any;
+    try { data = JSON.parse(text); } catch { throw new Error(`Bitrix: არავალიდური პასუხი (${res.status}) ${text.slice(0, 200)}`); }
+    if (data.error) {
+      if (data.error === "QUERY_LIMIT_EXCEEDED" && attempt < 2) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      throw new BxError(String(data.error), String(data.error_description ?? ""));
+    }
+    return data;
+  }
+}
+
+/** batch: { key: "method?query" } → { key: result } */
+async function bxBatch(cmds: Record<string, string>): Promise<Record<string, any>> {
+  const data = await bx("batch", { halt: 0, cmd: cmds });
+  const errs = data.result?.result_error;
+  if (errs && !Array.isArray(errs) && Object.keys(errs).length) {
+    const first = Object.values(errs)[0] as any;
+    throw new BxError(first?.error ?? "BATCH", first?.error_description ?? "");
+  }
+  return data.result?.result ?? {};
+}
+
+const cmd = (method: string, params: Record<string, unknown>) => `${method}?${toQuery(params).join("&")}`;
+
+// ------------------------------------------------------------------ helpers
+function defaultGroup(id: string, name: string, semantics: string | null): string {
+  const n = name.trim();
+  if (/მომლოდინე/.test(n)) return "waitlist";
+  if (/გაუქმება|ცვლილება/.test(n)) return "other";
+  if (semantics === "F" || /(^|:)LOSE$/.test(id) || /^trash$/i.test(n)) return "lost";
+  if (semantics === "S" || /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/.test(n)) return "contracted";
+  if (/ბინის დაჯავშნა|ხელშეკრულების გაფორმება|ბე-?ს შეთანხმება/.test(n)) return "booked";
+  if (/აქტიური მოლაპარაკება|ჯავშნის რიგი/.test(n)) return "active";
+  return "lead";
+}
+
+const FIELD_RULES: Record<string, (l: string) => boolean> = {
+  channel: (l) => l.includes("რა არხით"),
+  project: (l) => l === "პროექტი" || l.startsWith("პროექტ"),
+  apartment_no: (l) => l.includes("ბინის №") || l.includes("ბინის ნომერი") || l === "ბინა №",
+  block: (l) => l === "ბლოკი" || l.startsWith("ბლოკ"),
+  floor: (l) => l.includes("სართული") && !l.includes("სართულიან"),
+  apt_type: (l) => l.includes("ბინის ტიპ") || l.includes("ოთახ"),
+  price_sqm: (l) => (l.includes("კვ") || l.includes("მ²") || l.includes("m2")) && (l.includes("ფას") || l.includes("ღირ")),
+  area: (l) => l.includes("ფართ") && !l.includes("კომერც"),
+  total_price: (l) => l.includes("ჯამური") || l.includes("სრული ღირებულება"),
+};
+
+function num(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const s = String(Array.isArray(v) ? v[0] : v).split("|")[0].replace(/\s/g, "").replace(",", ".");
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+const dt = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
+const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+
+// ------------------------------------------------------------------ main
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const db = adminClient();
+
+  let body: any = {};
+  try { body = await req.json(); } catch { /* empty */ }
+  const viaCron = !!SYNC_SECRET && req.headers.get("x-sync-secret") === SYNC_SECRET;
+  if (!viaCron) {
+    const me = await callerProfile(req, db);
+    if (!me || me.role !== "admin") return json({ error: "წვდომა აკრძალულია" }, 403);
+  }
+  const action = body.action ?? "run";
+
+  try {
+    if (action === "test") {
+      const r = await bx("crm.deal.list", { select: ["ID"], start: -1, order: { ID: "DESC" } });
+      return json({ ok: true, sample: r.result?.[0] ?? null });
+    }
+    if (action === "schedule") {
+      if (!SYNC_SECRET) return json({ error: "SYNC_SECRET არ არის მითითებული (Supabase secrets)" }, 400);
+      const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/bitrix-sync`;
+      const { data, error } = await db.rpc("schedule_bitrix_sync", { p_url: url, p_secret: SYNC_SECRET, p_minutes: Number(body.minutes ?? 0) });
+      if (error) throw error;
+      return json({ ok: true, result: data });
+    }
+    if (action === "reset") {
+      await db.from("sync_state").delete().neq("key", "");
+      return json({ ok: true });
+    }
+    if (action === "remap") return json(await remapAll(db));
+    return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
+  } catch (e) {
+    return json({ error: (e as Error).message ?? String(e) }, 500);
+  }
+});
+
+// ------------------------------------------------------------------ state
+async function getState(db: any, key: string, def: any) {
+  const { data } = await db.from("sync_state").select("value").eq("key", key).maybeSingle();
+  return data?.value ?? def;
+}
+async function setState(db: any, key: string, value: any) {
+  await db.from("sync_state").upsert({ key, value, updated_at: new Date().toISOString() });
+}
+async function upsert(db: any, table: string, rows: any[], onConflict?: string) {
+  for (const part of chunk(rows, 500)) {
+    const { error } = await db.from(table).upsert(part, onConflict ? { onConflict } : undefined);
+    if (error) throw new Error(`${table}: ${error.message}`);
+  }
+}
+
+type Ctx = {
+  fields: Map<string, any>;
+  map: Record<string, string | null>;
+  users: Map<number, string>;
+  sources: Map<string, string>;
+};
+
+async function loadCtx(db: any): Promise<Ctx> {
+  const [{ data: f }, { data: m }, { data: u }, { data: s }] = await Promise.all([
+    db.from("bx_fields").select("*"),
+    db.from("bx_field_map").select("*"),
+    db.from("bx_users").select("id,name"),
+    db.from("bx_sources").select("id,name"),
+  ]);
+  return {
+    fields: new Map((f ?? []).map((x: any) => [x.code, x])),
+    map: Object.fromEntries((m ?? []).map((x: any) => [x.key, x.field_code])),
+    users: new Map((u ?? []).map((x: any) => [x.id, x.name])),
+    sources: new Map((s ?? []).map((x: any) => [x.id, x.name])),
+  };
+}
+
+function fieldValue(ctx: Ctx, raw: any, code: string | null): string | null {
+  if (!code) return null;
+  const v = raw[code];
+  if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return null;
+  const f = ctx.fields.get(code);
+  const one = (x: any): string => {
+    if (f?.type === "enumeration" && Array.isArray(f.items)) {
+      const it = f.items.find((i: any) => String(i.ID) === String(x));
+      return it ? String(it.VALUE) : String(x);
+    }
+    if (f?.type === "employee") return ctx.users.get(Number(x)) ?? String(x);
+    if (f?.type === "boolean") return String(x) === "1" ? "კი" : "არა";
+    if (f?.type === "money") return String(x).split("|")[0];
+    return String(x);
+  };
+  return Array.isArray(v) ? v.map(one).join(", ") : one(v);
+}
+
+function mapDeal(ctx: Ctx, d: any) {
+  const fv = (k: string) => fieldValue(ctx, d, ctx.map[k] ?? null);
+  return {
+    id: Number(d.ID),
+    title: d.TITLE ?? null,
+    category_id: Number(d.CATEGORY_ID ?? 0),
+    stage_id: d.STAGE_ID ?? null,
+    type_id: d.TYPE_ID ?? null,
+    source_id: d.SOURCE_ID ?? null,
+    source_name: d.SOURCE_ID ? (ctx.sources.get(d.SOURCE_ID) ?? d.SOURCE_ID) : null,
+    channel: fv("channel"),
+    project_raw: fv("project"),
+    block: fv("block"),
+    floor: fv("floor"),
+    apartment_no: fv("apartment_no"),
+    apt_type: fv("apt_type"),
+    area: num(fv("area")),
+    price_sqm: num(fv("price_sqm")),
+    total_price: num(fv("total_price")),
+    amount: num(d.OPPORTUNITY),
+    currency: d.CURRENCY_ID ?? null,
+    assigned_by_id: d.ASSIGNED_BY_ID ? Number(d.ASSIGNED_BY_ID) : null,
+    assigned_name: d.ASSIGNED_BY_ID ? (ctx.users.get(Number(d.ASSIGNED_BY_ID)) ?? null) : null,
+    contact_id: d.CONTACT_ID ? Number(d.CONTACT_ID) : null,
+    comments: d.COMMENTS ? String(d.COMMENTS).replace(/\[\/?[a-z]+[^\]]*\]/gi, "").trim() : null,
+    utm_source: d.UTM_SOURCE ?? null,
+    utm_medium: d.UTM_MEDIUM ?? null,
+    utm_campaign: d.UTM_CAMPAIGN ?? null,
+    utm_content: d.UTM_CONTENT ?? null,
+    utm_term: d.UTM_TERM ?? null,
+    date_create: dt(d.DATE_CREATE),
+    begindate: dt(d.BEGINDATE),
+    closedate: dt(d.CLOSEDATE),
+    date_modify: dt(d.DATE_MODIFY),
+    closed: d.CLOSED === "Y",
+    raw: d,
+    synced_at: new Date().toISOString(),
+  };
+}
+
+// ------------------------------------------------------------------ phases
+async function phaseMeta(db: any, cats: number[]) {
+  // ეტაპები
+  const entityIds = cats.map((c) => (c === 0 ? "DEAL_STAGE" : `DEAL_STAGE_${c}`));
+  const stages: any[] = [];
+  for (const ent of entityIds) {
+    const r = await bx("crm.status.list", { filter: { ENTITY_ID: ent }, order: { SORT: "ASC" } });
+    for (const s of r.result ?? []) {
+      stages.push({
+        id: s.STATUS_ID, category_id: Number(s.CATEGORY_ID ?? (ent === "DEAL_STAGE" ? 0 : ent.split("_").pop())),
+        name: s.NAME, sort: Number(s.SORT ?? 0),
+        semantics: s.EXTRA?.SEMANTICS ?? s.SEMANTICS ?? null, color: s.EXTRA?.COLOR ?? s.COLOR ?? null,
+      });
+    }
+  }
+  const { data: existing } = await db.from("bx_stages").select("id,grp,grp_locked");
+  const ex = new Map((existing ?? []).map((x: any) => [x.id, x]));
+  await upsert(db, "bx_stages", stages.map((s) => {
+    const e: any = ex.get(s.id);
+    return { ...s, grp: e?.grp_locked ? e.grp : defaultGroup(s.id, s.name, s.semantics), grp_locked: e?.grp_locked ?? false };
+  }));
+
+  // წყაროები
+  const src = await bx("crm.status.list", { filter: { ENTITY_ID: "SOURCE" } });
+  await upsert(db, "bx_sources", (src.result ?? []).map((s: any) => ({ id: s.STATUS_ID, name: s.NAME })));
+
+  // UF ველები + ავტომატური შესაბამისობა
+  const fr = await bx("crm.deal.fields");
+  const fields = Object.entries(fr.result ?? {})
+    .filter(([code]) => code.startsWith("UF_"))
+    .map(([code, f]: [string, any]) => ({
+      code,
+      label: String(f.listLabel || f.formLabel || f.filterLabel || f.title || code),
+      type: f.type ?? null, multiple: !!f.isMultiple, items: f.items ?? null,
+    }));
+  await upsert(db, "bx_fields", fields);
+  const { data: fmap } = await db.from("bx_field_map").select("*");
+  const used = new Set((fmap ?? []).filter((m: any) => !m.auto && m.field_code).map((m: any) => m.field_code));
+  const sorted = [...fields].sort((a, b) => a.code.localeCompare(b.code));
+  for (const m of (fmap ?? []).filter((x: any) => x.auto)) {
+    const rule = FIELD_RULES[m.key];
+    if (!rule) continue;
+    const hit = sorted.find((f) => !used.has(f.code) && rule(f.label.trim().toLowerCase()));
+    if (hit) used.add(hit.code);
+    if ((hit?.code ?? null) !== m.field_code) {
+      await db.from("bx_field_map").update({ field_code: hit?.code ?? null }).eq("key", m.key);
+    }
+  }
+
+  // თანამშრომლები
+  const users: any[] = [];
+  for (let start = 0; start < 5000; start += 50) {
+    const r = await bx("user.get", { start, FILTER: { USER_TYPE: "employee" } });
+    for (const u of r.result ?? []) {
+      users.push({ id: Number(u.ID), name: [u.NAME, u.LAST_NAME].filter(Boolean).join(" ").trim() || u.EMAIL || `#${u.ID}`, active: !!u.ACTIVE });
+    }
+    if (!r.next) break;
+  }
+  await upsert(db, "bx_users", users);
+  return { stages: stages.length, fields: fields.length, users: users.length };
+}
+
+async function runSync(db: any, trigger: string, force: boolean) {
+  const t0 = Date.now();
+  const outOfTime = () => Date.now() - t0 > BUDGET_MS;
+
+  // lock
+  const lock = await getState(db, "lock", null);
+  if (!force && lock?.until && new Date(lock.until).getTime() > Date.now()) {
+    return { done: false, busy: true, message: "სინქრონიზაცია უკვე მიმდინარეობს" };
+  }
+  await setState(db, "lock", { until: new Date(Date.now() + BUDGET_MS + 30_000).toISOString() });
+
+  const { data: syncSet } = await db.from("app_settings").select("value").eq("key", "sync").maybeSingle();
+  const cats: number[] = syncSet?.value?.categories ?? [0];
+  const since: string = syncSet?.value?.since ?? "2026-01-01";
+  const sinceIso = `${since}T00:00:00+04:00`;
+
+  let st = await getState(db, "cycle", { phase: "done" });
+  const persist = await getState(db, "persist", { last_modify: null, history_cursor: 0, history_mode: "bitrix", since: null });
+  if (persist.since !== since) { // საწყისი თარიღი შეიცვალა → სრული ხელახალი სინქრონიზაცია
+    persist.last_modify = null; persist.history_cursor = 0; persist.since = since;
+  }
+
+  let runId = st.run_id;
+  if (st.phase === "done") {
+    const { data: run } = await db.from("sync_runs").insert({ trigger, phase: "meta" }).select("id").single();
+    runId = run.id;
+    st = { phase: "meta", run_id: runId, deal_cursor: 0, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
+  }
+  const save = async (status = "running", message?: string) => {
+    await setState(db, "cycle", st);
+    await setState(db, "persist", persist);
+    await db.from("sync_runs").update({
+      phase: st.phase, status, message: message ?? null, stats: st.stats,
+      finished_at: status === "running" || status === "partial" ? null : new Date().toISOString(),
+    }).eq("id", runId);
+  };
+
+  try {
+    if (st.phase === "meta") {
+      st.stats.meta = await phaseMeta(db, cats);
+      st.phase = "deals";
+      await save();
+    }
+
+    let ctx = await loadCtx(db);
+
+    while (st.phase === "deals" && !outOfTime()) {
+      const filter: Record<string, unknown> = { ">ID": st.deal_cursor, ">=DATE_CREATE": sinceIso, CATEGORY_ID: cats };
+      if (st.modify_from) filter[">=DATE_MODIFY"] = st.modify_from;
+      const r = await bx("crm.deal.list", { order: { ID: "ASC" }, filter, select: ["*", "UF_*", "UTM_*"], start: -1 });
+      const list: any[] = r.result ?? [];
+      if (list.length) {
+        const rows = list.map((d) => mapDeal(ctx, d));
+        if (persist.history_mode === "snapshot") await snapshotHistory(db, rows);
+        await upsert(db, "deals", rows);
+        st.deal_cursor = Number(list[list.length - 1].ID);
+        st.pending.push(...rows.map((r) => r.id));
+        st.stats.deals += rows.length;
+        for (const r of rows) if (r.date_modify && (!st.max_modify || r.date_modify > st.max_modify)) st.max_modify = r.date_modify;
+      }
+      if (list.length < 50) st.phase = "details";
+      await save();
+    }
+
+    while (st.phase === "details" && !outOfTime()) {
+      const ids: number[] = st.pending.slice(0, 500);
+      if (!ids.length) { st.phase = "history"; await save(); break; }
+      await loadDetails(db, ctx, ids, st.stats);
+      st.pending = st.pending.slice(ids.length);
+      await save();
+    }
+
+    while (st.phase === "history" && !outOfTime()) {
+      if (persist.history_mode === "snapshot") { st.phase = "finish"; break; }
+      let r: any;
+      try {
+        r = await bx("crm.stagehistory.list", {
+          entityTypeId: 2, order: { ID: "ASC" },
+          filter: { ">ID": persist.history_cursor, ">=CREATED_TIME": sinceIso },
+          select: ["ID", "TYPE_ID", "OWNER_ID", "CREATED_TIME", "CATEGORY_ID", "STAGE_SEMANTIC_ID", "STAGE_ID"],
+        });
+      } catch (e) {
+        if (e instanceof BxError && /METHOD_NOT_FOUND|NOT_FOUND/i.test(e.code)) {
+          persist.history_mode = "snapshot"; st.phase = "finish"; break;
+        }
+        throw e;
+      }
+      const items: any[] = r.result?.items ?? [];
+      const rows = items
+        .filter((h) => cats.includes(Number(h.CATEGORY_ID ?? 0)))
+        .map((h) => ({
+          id: Number(h.ID), deal_id: Number(h.OWNER_ID), stage_id: h.STAGE_ID, category_id: Number(h.CATEGORY_ID ?? 0),
+          type_id: Number(h.TYPE_ID), semantic: h.STAGE_SEMANTIC_ID ?? null, created_time: dt(h.CREATED_TIME), source: "bitrix",
+        }));
+      await upsert(db, "deal_stage_history", rows);
+      st.stats.history += rows.length;
+      if (items.length) persist.history_cursor = Number(items[items.length - 1].ID);
+      if (items.length < 50) st.phase = "finish";
+      await save();
+    }
+
+    if (st.phase === "finish") {
+      persist.last_modify = st.max_modify ?? persist.last_modify;
+      st.phase = "done";
+      await save("done", `${st.stats.deals} გარიგება, ${st.stats.history} ისტორიის ჩანაწერი`);
+      await setState(db, "lock", { until: null });
+      return { done: true, stats: st.stats, history_mode: persist.history_mode };
+    }
+    await save("partial", "გაგრძელდება შემდეგ გამოძახებაზე");
+    await setState(db, "lock", { until: null });
+    return { done: false, phase: st.phase, stats: st.stats };
+  } catch (e) {
+    await save("error", (e as Error).message);
+    await setState(db, "lock", { until: null });
+    throw e;
+  }
+}
+
+/** history_mode = snapshot (თუ crm.stagehistory.list მიუწვდომელია): ეტაპის ცვლილებას თავად ვაფიქსირებთ. */
+async function snapshotHistory(db: any, rows: any[]) {
+  const { data: prev } = await db.from("deals").select("id,stage_id").in("id", rows.map((r) => r.id));
+  const pm = new Map((prev ?? []).map((p: any) => [p.id, p.stage_id]));
+  const hist: any[] = [];
+  for (const r of rows) {
+    const old = pm.get(r.id);
+    if (old === undefined) hist.push({ deal_id: r.id, stage_id: r.stage_id, category_id: r.category_id, type_id: 1, created_time: r.date_create, source: "snapshot" });
+    else if (old !== r.stage_id) hist.push({ deal_id: r.id, stage_id: r.stage_id, category_id: r.category_id, type_id: 2, created_time: r.date_modify, source: "snapshot" });
+  }
+  if (!hist.length) return;
+  const base = Date.now() * 1000;
+  hist.forEach((h, i) => (h.id = -(base + i)));
+  await upsert(db, "deal_stage_history", hist);
+}
+
+async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
+  // პროდუქტები (ბინის მონაცემები / ფასები)
+  const products: any[] = [];
+  for (const part of chunk(ids, 50)) {
+    const cmds: Record<string, string> = {};
+    for (const id of part) cmds[`p${id}`] = cmd("crm.deal.productrows.get", { id });
+    const res = await bxBatch(cmds);
+    for (const id of part) {
+      for (const p of res[`p${id}`] ?? []) {
+        products.push({
+          row_id: Number(p.ID), deal_id: id, product_id: p.PRODUCT_ID ? Number(p.PRODUCT_ID) : null,
+          product_name: p.PRODUCT_NAME ?? null, price: num(p.PRICE), quantity: num(p.QUANTITY),
+          measure: p.MEASURE_NAME ?? null, discount_sum: num(p.DISCOUNT_SUM), sum: num(p.PRICE) !== null && num(p.QUANTITY) !== null ? num(p.PRICE)! * num(p.QUANTITY)! : null,
+        });
+      }
+    }
+  }
+  await db.from("deal_products").delete().in("deal_id", ids);
+  await upsert(db, "deal_products", products);
+  stats.products = (stats.products ?? 0) + products.length;
+
+  // კონტაქტების სახელები + აკლებული თანამშრომლები
+  const { data: dl } = await db.from("deals").select("id,contact_id,assigned_by_id").in("id", ids);
+  const contactIds = [...new Set((dl ?? []).map((d: any) => d.contact_id).filter(Boolean))] as number[];
+  const names = new Map<number, string>();
+  const cParts = chunk(contactIds, 50);
+  for (const group of chunk(cParts, 40)) {
+    const cmds: Record<string, string> = {};
+    group.forEach((p, i) => (cmds[`c${i}`] = cmd("crm.contact.list", { filter: { ID: p }, select: ["ID", "NAME", "LAST_NAME"], start: -1 })));
+    const res = await bxBatch(cmds);
+    for (const k of Object.keys(res)) for (const c of res[k] ?? []) names.set(Number(c.ID), [c.NAME, c.LAST_NAME].filter(Boolean).join(" ").trim());
+  }
+  const missingUsers = [...new Set((dl ?? []).map((d: any) => d.assigned_by_id).filter((x: any) => x && !ctx.users.has(x)))] as number[];
+  if (missingUsers.length) {
+    const cmds: Record<string, string> = {};
+    missingUsers.slice(0, 50).forEach((u) => (cmds[`u${u}`] = cmd("user.get", { ID: u })));
+    const res = await bxBatch(cmds);
+    const rows: any[] = [];
+    for (const k of Object.keys(res)) for (const u of res[k] ?? []) {
+      const name = [u.NAME, u.LAST_NAME].filter(Boolean).join(" ").trim() || `#${u.ID}`;
+      ctx.users.set(Number(u.ID), name);
+      rows.push({ id: Number(u.ID), name, active: !!u.ACTIVE });
+    }
+    await upsert(db, "bx_users", rows);
+  }
+  const updates = (dl ?? []).map((d: any) => ({
+    id: d.id,
+    contact_name: d.contact_id ? names.get(d.contact_id) ?? null : null,
+    assigned_name: d.assigned_by_id ? ctx.users.get(d.assigned_by_id) ?? null : null,
+  }));
+  // upsert მხოლოდ ამ სვეტებით — დანარჩენი სვეტები უცვლელი რჩება (merge-duplicates)
+  await upsert(db, "deals", updates);
+}
+
+/** ველების შესაბამისობის შეცვლის შემდეგ — raw-დან ხელახლა გადათვლა, Bitrix-ის გარეშე. */
+async function remapAll(db: any) {
+  const ctx = await loadCtx(db);
+  let from = 0, total = 0;
+  for (;;) {
+    const { data, error } = await db.from("deals").select("id,raw,contact_name").order("id").range(from, from + 499);
+    if (error) throw error;
+    if (!data?.length) break;
+    const rows = data.map((d: any) => ({ ...mapDeal(ctx, d.raw), contact_name: d.contact_name }));
+    await upsert(db, "deals", rows);
+    total += rows.length; from += 500;
+    if (data.length < 500) break;
+  }
+  return { ok: true, remapped: total };
+}

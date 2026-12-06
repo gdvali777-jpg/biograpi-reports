@@ -1,0 +1,7 @@
+project_id = "biograpi-reports"
+
+[functions.bitrix-sync]
+verify_jwt = false
+
+[functions.admin-users]
+verify_jwt = false
