@@ -34,11 +34,11 @@ jobs:
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
-          if [ -n "$SUPABASE_URL" ]; then
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
             printf 'window.APP_CONFIG = { SUPABASE_URL: "%s", SUPABASE_ANON_KEY: "%s", SITE_URL: "%s" };\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$SITE_URL" > dist/config.js
             echo "config.js: Supabase დაკავშირებულია"
           else
-            echo "config.js: Variables არ არის — საიტი სადემონსტრაციო რეჟიმში იქნება"
+            echo "config.js: გამოიყენება რეპოში არსებული public/config.js"
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
