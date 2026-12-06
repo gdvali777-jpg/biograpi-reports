@@ -44,7 +44,7 @@ Supabase-ის დაკავშირებამდე საიტი **ს
 ### 1. Supabase პროექტი
 1. [supabase.com](https://supabase.com) → New project (რეგიონი: **Frankfurt / eu-central-1**). ბაზის პაროლი შეინახე.
 2. **Authentication → Sign In / Providers**: გამორთე **Allow new users to sign up** (წვდომა მხოლოდ მოწვევით).
-3. **Authentication → URL Configuration**: *Site URL* = საიტის მისამართი (მაგ. `https://reports.biograpi.ge`). *Redirect URLs*-ში დაამატე იგივე მისამართი და `https://gdvali777-jpg.github.io/biograpi-reports/`.
+3. **Authentication → URL Configuration**: *Site URL* = `https://reports.biograpi.ge`. *Redirect URLs*-ში დაამატე `https://reports.biograpi.ge/**` და `https://gdvali777-jpg.github.io/biograpi-reports/**`.
 4. **Authentication → Emails → SMTP Settings**: ჩართე საკუთარი SMTP, მაგ. Microsoft 365: `smtp.office365.com`, პორტი `587`, `noreply@biograpi.ge`. Supabase-ის ჩაშენებული SMTP მოწვევას მხოლოდ გუნდის წევრებს უგზავნის.
 5. **Authentication → Emails → Templates**: „Invite user“ და „Reset password“ შაბლონები შეგიძლია ქართულად შეცვალო (მზა ტექსტი იხ. `supabase/email-templates/`).
 
@@ -54,7 +54,7 @@ Webhook მხოლოდ კითხულობს მონაცემე�
 
 ### 3. GitHub → Settings → Secrets and variables → Actions
 **Secrets**: `SUPABASE_ACCESS_TOKEN` ([ტოკენი](https://supabase.com/dashboard/account/tokens)), `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `BITRIX_WEBHOOK_URL`, `SYNC_SECRET` (ნებისმიერი გრძელი შემთხვევითი სტრიქონი).
-**Variables**: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (Project Settings → API), `SITE_URL` (საიტის მისამართი).
+**Variables**: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (Project Settings → API), `SITE_URL` = `https://reports.biograpi.ge`.
 
 შემდეგ **Actions → „ბექენდის გაშვება (Supabase)“ → Run workflow**. ის შექმნის ცხრილებს, ფუნქციებს და საიდუმლოებებს. მერე გაუშვი **„საიტის გამოქვეყნება“**, რომ config.js შეივსოს.
 
@@ -63,8 +63,12 @@ Supabase → **Authentication → Users → Invite user** → შენი ე�
 შემდეგ პორტალზე: **ადმინისტრირება → Bitrix24 სინქრონიზაცია** → „კავშირის შემოწმება“ → „სინქრონიზაცია ახლავე“ → ავტომატური სინქრონიზაცია (მაგ. ყოველ 15 წუთში).
 **ველები** ჩანართზე გადაამოწმე, რომ „პროექტი“, „რა არხით გაიგო ინფორმაცია“, „ბინის №“ და სხვა ველები სწორად არის მიბმული.
 
-### 5. დომენი
-GitHub → Settings → **Pages → Custom domain** → მაგ. `reports.biograpi.ge`. DNS-ში (Cloudflare) დაამატე `CNAME reports → gdvali777-jpg.github.io` (Proxy: DNS only, სანამ GitHub სერტიფიკატს გასცემს). შემდეგ ჩართე **Enforce HTTPS**.
+### 5. დომენი — reports.biograpi.ge
+1. **Cloudflare → biograpi.ge → DNS → Add record**: ტიპი `CNAME`, სახელი `reports`, მნიშვნელობა `gdvali777-jpg.github.io`, Proxy status: **DNS only** (ნაცრისფერი ღრუბელი).
+2. **GitHub → Settings → Pages → Custom domain** → `reports.biograpi.ge` → Save. DNS-ის შემოწმებას რამდენიმე წუთი სჭირდება.
+3. სერტიფიკატის გაცემის შემდეგ (≈15 წთ–1 სთ) ჩართე **Enforce HTTPS**. მის შემდეგ Cloudflare-ის Proxy შეგიძლია ჩართო (SSL/TLS რეჟიმი: *Full*).
+4. რეკომენდებულია: **GitHub → შენი ანგარიშის Settings → Pages → Add a domain** → `biograpi.ge` → დაამატე Cloudflare-ში მოთხოვნილი TXT ჩანაწერი. ასე biograpi.ge-ის ქვედომენებს სხვა GitHub ანგარიში ვერ დაიკავებს.
+
 დომენის შეცვლისას განაახლე Supabase-ის *Site URL / Redirect URLs* და `SITE_URL` ცვლადი.
 
 ---

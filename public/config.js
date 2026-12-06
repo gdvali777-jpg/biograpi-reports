@@ -5,5 +5,5 @@ window.APP_CONFIG = {
   SUPABASE_URL: "",
   SUPABASE_ANON_KEY: "",
   // მეილის ბმულების დაბრუნების მისამართი (ცარიელი = მიმდინარე მისამართი)
-  SITE_URL: "",
+  SITE_URL: "https://reports.biograpi.ge/",
 };
