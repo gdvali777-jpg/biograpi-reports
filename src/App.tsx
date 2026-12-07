@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import { AuthProvider, canSee, useAuth } from "./auth";
 import { go, useRoute } from "./router";
 import { isDemo, configured } from "./lib/supabase";
@@ -32,6 +32,16 @@ function Shell() {
   const seg = path.split("/").filter(Boolean);
   const top = seg[0] ?? "home";
   const isAdmin = profile?.role === "admin";
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; }
+  });
+  const toggle = () => {
+    const v = !collapsed;
+    setCollapsed(v);
+    try { localStorage.setItem("sidebar-collapsed", v ? "1" : "0"); } catch { /* */ }
+  };
+  const who = profile?.full_name || profile?.email || "";
+  const initials = (profile?.full_name || profile?.email || "?").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
 
   let page: ReactNode;
   if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
@@ -40,25 +50,39 @@ function Shell() {
   else page = <Home />;
 
   const Nav = ({ to, k, label, disabled, tag }: { to: string; k: string; label: string; disabled?: boolean; tag?: string }) => (
-    <button className={`nav-item ${top === k ? "active" : ""} ${disabled ? "disabled" : ""}`} onClick={() => !disabled && go(to)} disabled={disabled}>
-      <span aria-hidden style={{ width: 16, textAlign: "center" }}>{ICON[k]}</span>{label}{tag && <span className="tag">{tag}</span>}
+    <button className={`nav-item ${top === k ? "active" : ""} ${disabled ? "disabled" : ""}`} onClick={() => !disabled && go(to)} disabled={disabled}
+      title={collapsed ? (tag ? `${label} (${tag})` : label) : undefined} aria-label={label}>
+      <span className="ico" aria-hidden>{ICON[k]}</span><span className="label">{label}</span>{tag && <span className="tag">{tag}</span>}
     </button>
   );
 
   return (
     <>
       {isDemo && <div className="demo-banner">სადემონსტრაციო რეჟიმი — გამოგონილი მონაცემები. {configured ? <a href={location.pathname}>რეალურ რეჟიმზე გადასვლა</a> : "Supabase ჯერ არ არის დაკავშირებული (config.js)."}</div>}
-      <div className="shell">
+      <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <aside className="sidebar">
-          <a href="#/" aria-label="მთავარი"><img className="logo" src="./brand/logo-light.png" alt="Biograpi Living" /></a>
+          <div className="side-head">
+            <a href="#/" aria-label="მთავარი" className="logo-link">
+              <img className="logo" src="./brand/logo-light.png" alt="Biograpi Living" />
+              <span className="logo-mini" aria-hidden>B</span>
+            </a>
+            <button className="collapse-btn" onClick={toggle} aria-label={collapsed ? "მენიუს გაშლა" : "მენიუს შეკეცვა"} title={collapsed ? "მენიუს გაშლა" : "მენიუს შეკეცვა"} aria-expanded={!collapsed}>
+              {collapsed ? "»" : "«"}
+            </button>
+          </div>
           <Nav to="/" k="home" label="მთავარი" />
           <div className="section caps">მიმართულებები</div>
           {MODULES.map((m) => canSee(profile, m.key) && <Nav key={m.key} to={`/${m.key}`} k={m.key} label={m.name} tag={m.enabled ? undefined : "მალე"} />)}
           {isAdmin && <><div className="section caps">მართვა</div><Nav to="/admin" k="admin" label="ადმინისტრირება" /></>}
           <div className="me">
-            <b>{profile?.full_name || profile?.email}</b>
-            <span style={{ opacity: .65, fontSize: 12 }}>{isAdmin ? "ადმინისტრატორი" : "მომხმარებელი"}</span>
-            <div style={{ marginTop: 10 }}><button className="btn sm" style={{ borderColor: "rgba(240,235,212,.4)", color: "var(--bl-warm)" }} onClick={signOut}>გასვლა</button></div>
+            <span className="avatar" title={`${who} · ${isAdmin ? "ადმინისტრატორი" : "მომხმარებელი"}`} aria-hidden>{initials}</span>
+            <div className="me-text">
+              <b>{who}</b>
+              <span style={{ opacity: .65, fontSize: 12 }}>{isAdmin ? "ადმინისტრატორი" : "მომხმარებელი"}</span>
+            </div>
+            <button className="btn sm logout" style={{ borderColor: "rgba(240,235,212,.4)", color: "var(--bl-warm)" }} onClick={signOut} title="გასვლა" aria-label="გასვლა">
+              <span className="logout-ico" aria-hidden>⎋</span><span className="label">გასვლა</span>
+            </button>
           </div>
         </aside>
         <main className="main">{page}</main>

@@ -68,12 +68,42 @@ h1 { font-size: 28px; } h2 { font-size: 20px; } h3 { font-size: 16px; } h4 { fon
 .caps { text-transform: uppercase; letter-spacing: .14em; font-weight: 800; font-size: 11px; }
 
 /* ---------------- Shell ---------------- */
-.shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100%; }
+.shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100%; transition: grid-template-columns .2s ease; }
+.shell.collapsed { grid-template-columns: 76px 1fr; }
 .sidebar {
   background: var(--bl-black); color: var(--bl-warm); padding: 22px 16px;
   display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh;
 }
-.sidebar .logo { width: 176px; margin: 2px 6px 22px; display: block; }
+.sidebar { overflow: hidden; }
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 22px; }
+.logo-link { display: block; min-width: 0; }
+.sidebar .logo { width: 168px; margin: 0 4px; display: block; }
+.logo-mini { display: none; width: 44px; height: 28px; border-radius: 999px; background: var(--bl-warm); color: var(--bl-black); font-weight: 800; text-align: center; line-height: 28px; font-size: 14px; letter-spacing: .1em; }
+.collapse-btn { flex: none; width: 30px; height: 30px; border-radius: 999px; border: 1px solid rgba(240,235,212,.3); background: transparent; color: var(--bl-warm); cursor: pointer; font: inherit; font-weight: 800; line-height: 1; }
+.collapse-btn:hover { background: rgba(240,235,212,.1); }
+.collapse-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.nav-item .ico { width: 16px; flex: none; text-align: center; }
+.nav-item .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .me { display: grid; grid-template-columns: 34px 1fr; gap: 4px 10px; align-items: center; }
+.sidebar .me .avatar { width: 34px; height: 34px; border-radius: 999px; background: var(--bl-red); color: var(--bl-warm); display: grid; place-items: center; font-weight: 800; font-size: 12.5px; }
+.sidebar .me .me-text { min-width: 0; display: grid; }
+.sidebar .me .me-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .me .logout { grid-column: 1 / -1; justify-self: start; margin-top: 8px; }
+.sidebar .me .logout-ico { display: none; }
+
+/* შეკეცილი მენიუ — მხოლოდ იკონები */
+.shell.collapsed .sidebar { padding: 22px 10px; }
+.shell.collapsed .side-head { flex-direction: column; gap: 12px; }
+.shell.collapsed .logo { display: none; }
+.shell.collapsed .logo-mini { display: block; }
+.shell.collapsed .section { visibility: hidden; height: 0; margin: 10px 0; border-top: 1px solid rgba(240,235,212,.12); }
+.shell.collapsed .nav-item { justify-content: center; padding: 10px 0; gap: 0; }
+.shell.collapsed .nav-item .label, .shell.collapsed .nav-item .tag { display: none; }
+.shell.collapsed .me { grid-template-columns: 1fr; justify-items: center; padding: 12px 0 0; }
+.shell.collapsed .me .me-text { display: none; }
+.shell.collapsed .me .logout { justify-self: center; width: 34px; padding: 0; }
+.shell.collapsed .me .logout .label { display: none; }
+.shell.collapsed .me .logout-ico { display: inline; }
 .sidebar .section { margin: 16px 10px 6px; opacity: .55; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-lozenge);
@@ -137,7 +167,8 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
 .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
 @media (max-width: 1200px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .g3 { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; } .g2, .g3, .g4 { grid-template-columns: 1fr; } .main { padding: 18px; } }
+@media (max-width: 860px) { .shell, .shell.collapsed { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; }
+  .shell.collapsed .sidebar > :not(.side-head) { display: none; } .shell.collapsed .side-head { flex-direction: row; margin: 0; } .shell.collapsed .logo { display: block; } .shell.collapsed .logo-mini { display: none; } .g2, .g3, .g4 { grid-template-columns: 1fr; } .main { padding: 18px; } }
 
 .kpi { padding: 18px 20px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow); position: relative; overflow: hidden; }
 .kpi .label { font-size: 12.5px; color: var(--text-2); font-weight: 700; }
