@@ -499,9 +499,10 @@ async function remapAll(db: any, fromId = 0) {
   const t0 = Date.now();
   const ctx = await loadCtx(db);
   let cursor = fromId, total = 0;
-  for (;;) {
-    if (Date.now() - t0 > 90_000) return { ok: true, done: false, next_id: cursor, remapped: total };
-    const { data, error } = await db.from("deals").select("id,raw,contact_name").gt("id", cursor).order("id").limit(200);
+  // Free-ის CPU ლიმიტის გამო ერთ გამოძახებაში მაქსიმუმ ~1000 გარიგება
+  for (let page = 0; ; page++) {
+    if (page >= 10 || Date.now() - t0 > 60_000) return { ok: true, done: false, next_id: cursor, remapped: total };
+    const { data, error } = await db.from("deals").select("id,raw,contact_name").gt("id", cursor).order("id").limit(100);
     if (error) throw error;
     if (!data?.length) break;
     // raw-ს ხელახლა არ ვწერთ (დიდი JSON) — მხოლოდ გამოთვლილ სვეტებს
@@ -512,7 +513,7 @@ async function remapAll(db: any, fromId = 0) {
     for (const part of chunk(rows, 100)) await upsert(db, "deals", part);
     total += rows.length;
     cursor = data[data.length - 1].id;
-    if (data.length < 200) break;
+    if (data.length < 100) break;
   }
   return { ok: true, done: true, remapped: total };
 }
