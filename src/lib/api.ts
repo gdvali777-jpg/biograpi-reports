@@ -9,18 +9,27 @@ const sb = () => {
   return supabase;
 };
 
+/** ცხრილის სრული წაკითხვა: ჯერ რაოდენობა, შემდეგ 1000-იანი გვერდები პარალელურად (6 ერთდროულად). */
 async function fetchAll<T>(table: string, select: string, build?: (q: any) => any): Promise<T[]> {
-  const out: T[] = [];
   const page = 1000;
-  for (let from = 0; ; from += page) {
-    let q = sb().from(table).select(select).range(from, from + page - 1);
-    if (build) q = build(q);
-    const { data, error } = await q;
-    if (error) throw new Error(`${table}: ${error.message}`);
-    out.push(...(data as T[]));
-    if (!data || data.length < page) break;
+  const head = sb().from(table).select("*", { count: "exact", head: true });
+  const { count, error: e0 } = await (build ? build(head) : head);
+  if (e0) throw new Error(`${table}: ${e0.message}`);
+  const pages = Math.max(1, Math.ceil((count ?? 0) / page));
+  const out: T[][] = new Array(pages);
+  let next = 0;
+  async function worker() {
+    while (next < pages) {
+      const i = next++;
+      let q = sb().from(table).select(select).range(i * page, i * page + page - 1);
+      if (build) q = build(q);
+      const { data, error } = await q;
+      if (error) throw new Error(`${table}: ${error.message}`);
+      out[i] = (data ?? []) as T[];
+    }
   }
-  return out;
+  await Promise.all(Array.from({ length: Math.min(6, pages) }, worker));
+  return out.flat();
 }
 
 async function loadSettings(): Promise<Settings> {
