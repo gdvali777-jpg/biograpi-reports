@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
       await db.from("sync_state").delete().neq("key", "");
       return json({ ok: true });
     }
-    if (action === "remap") return json(await remapAll(db));
+    if (action === "remap") return json(await remapAll(db, Number(body.from_id ?? 0)));
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
     return json({ error: (e as Error).message ?? String(e) }, 500);
@@ -493,18 +493,22 @@ async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
   await upsert(db, "deals", updates);
 }
 
-/** ველების შესაბამისობის შეცვლის შემდეგ — raw-დან ხელახლა გადათვლა, Bitrix-ის გარეშე. */
-async function remapAll(db: any) {
+/** ველების შესაბამისობის შეცვლის შემდეგ — raw-დან ხელახლა გადათვლა, Bitrix-ის გარეშე.
+ *  დროის ლიმიტის გამო ნაწილ-ნაწილ: აბრუნებს { done, next_id } — კლიენტი აგრძელებს from_id-ით. */
+async function remapAll(db: any, fromId = 0) {
+  const t0 = Date.now();
   const ctx = await loadCtx(db);
-  let from = 0, total = 0;
+  let cursor = fromId, total = 0;
   for (;;) {
-    const { data, error } = await db.from("deals").select("id,raw,contact_name").order("id").range(from, from + 499);
+    if (Date.now() - t0 > 90_000) return { ok: true, done: false, next_id: cursor, remapped: total };
+    const { data, error } = await db.from("deals").select("id,raw,contact_name").gt("id", cursor).order("id").limit(300);
     if (error) throw error;
     if (!data?.length) break;
     const rows = data.map((d: any) => ({ ...mapDeal(ctx, d.raw), contact_name: d.contact_name }));
     await upsert(db, "deals", rows);
-    total += rows.length; from += 500;
-    if (data.length < 500) break;
+    total += rows.length;
+    cursor = data[data.length - 1].id;
+    if (data.length < 300) break;
   }
-  return { ok: true, remapped: total };
+  return { ok: true, done: true, remapped: total };
 }

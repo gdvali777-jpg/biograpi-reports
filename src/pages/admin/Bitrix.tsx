@@ -162,7 +162,17 @@ export function FieldsAdmin() {
           ))}</tbody>
         </table>
         <div className="row" style={{ marginTop: 14 }}>
-          <button className="btn primary" onClick={async () => { try { const r = await api.sync("remap"); setMsg({ kind: "ok", text: `ხელახლა დამუშავდა ${r.remapped ?? 0} გარიგება` }); } catch (e: any) { setMsg({ kind: "err", text: e.message }); } }}>ხელახლა დამუშავება</button>
+          <button className="btn primary" onClick={async () => {
+            try {
+              let total = 0, from_id = 0, r: any;
+              do {
+                setMsg({ kind: "ok", text: `მიმდინარეობს… დამუშავდა ${total}` });
+                r = await api.sync("remap", { from_id });
+                total += r.remapped ?? 0; from_id = r.next_id ?? 0;
+              } while (r && r.done === false);
+              setMsg({ kind: "ok", text: `ხელახლა დამუშავდა ${total} გარიგება` });
+            } catch (e: any) { setMsg({ kind: "err", text: e.message }); }
+          }}>ხელახლა დამუშავება</button>
           <span className="small muted">ფართი, ფასი 1 მ² და ჯამი, თუ ველი არ არის მიბმული, აიღება გარიგების პროდუქტებიდან (ბინა, ერთეული მ²) ან „თანხიდან“.</span>
         </div>
       </div>
