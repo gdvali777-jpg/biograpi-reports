@@ -5,6 +5,8 @@ export const fmtDate = (iso?: string | number | null) => {
   const s = tb(iso);
   return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
 };
+/** "YYYY-MM-DD" (უკვე თბილისის დღე) → დდ.თთ.წწწწ */
+export const fmtDay = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "—");
 export const fmtDateTime = (iso?: string | number | null) => (iso ? `${fmtDate(iso)} ${tb(iso).slice(11, 16)}` : "—");
 export const fmtNum = (n?: number | null, d = 0) =>
   n === null || n === undefined || !Number.isFinite(n) ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 }).replace(/,/g, " ");

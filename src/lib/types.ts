@@ -26,6 +26,8 @@ export type Deal = {
   assigned_by_id: number | null; assigned_name: string | null; contact_id: number | null; contact_name: string | null;
   comments: string | null; utm_source: string | null; utm_campaign: string | null;
   date_create: string; date_modify: string | null; closedate: string | null; closed: boolean | null;
+  contract_date: string | null;        // ხელშეკრულების გაფორმების თარიღი (YYYY-MM-DD)
+  contract_cancel_date: string | null; // კონტრაქტის გაუქმების თარიღი
 };
 
 export type HistoryRow = { id: number; deal_id: number; stage_id: string; type_id: number | null; created_time: string; source?: string };

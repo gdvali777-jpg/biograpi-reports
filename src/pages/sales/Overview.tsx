@@ -8,29 +8,27 @@ import { projectColor } from "../../lib/brand";
 import { Kpi } from "../../components/ui";
 
 export function Overview() {
-  const { deals, cal } = useSales();
+  const { deals, sales, cancels, cal } = useSales();
   const f = funnel(deals);
-  const won = deals.filter((d) => d.outcome === "won");
-  const leadMed = median(won.map((d) => d.leadMin!).filter((x) => x !== null));
-  const cycleMed = median(won.map((d) => d.cycleMin!).filter((x) => x !== null));
-  const contractValue = deals.filter((d) => d.maxRank >= 4 && d.outcome !== "lost").reduce((s, d) => s + (d.apt.total ?? 0), 0);
+  const leadMed = median(sales.map((d) => d.leadMin!).filter((x) => x !== null));
+  const cycleMed = median(sales.map((d) => d.cycleMin!).filter((x) => x !== null));
+  const salesValue = sales.reduce((s, d) => s + (d.apt.total ?? 0), 0);
+  const weekOf = (day: string) => {
+    const t = new Date(day + "T00:00:00Z");
+    return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+  };
 
   const weekly = useMemo(() => {
-    const m = new Map<string, { week: string; created: number; contracted: number }>();
-    for (const d of deals) {
-      const day = new Date(localDay(d.createdMs) + "T00:00:00Z");
-      const dow = (day.getUTCDay() + 6) % 7;
-      const wk = new Date(day.getTime() - dow * 864e5).toISOString().slice(0, 10);
-      const e = m.get(wk) ?? { week: wk, created: 0, contracted: 0 };
-      e.created++; if (d.maxRank >= 4) e.contracted++;
-      m.set(wk, e);
-    }
+    const m = new Map<string, { week: string; created: number; sold: number }>();
+    const at = (wk: string) => { const e = m.get(wk) ?? { week: wk, created: 0, sold: 0 }; m.set(wk, e); return e; };
+    for (const d of deals) at(weekOf(localDay(d.createdMs))).created++;
+    for (const d of sales) at(weekOf(d.contract_date!)).sold++;
     return [...m.values()].sort((a, b) => a.week.localeCompare(b.week)).map((x) => ({ ...x, label: x.week.slice(5).split("-").reverse().join(".") }));
-  }, [deals]);
+  }, [deals, sales]);
 
-  const byProject = useMemo(() => [...groupBy(deals.filter((d) => d.maxRank >= 4), (d) => d.project)]
+  const byProject = useMemo(() => [...groupBy(sales, (d) => d.project)]
     .map(([project, xs]) => ({ project, count: xs.length, value: xs.reduce((s, d) => s + (d.apt.total ?? 0), 0) }))
-    .sort((a, b) => b.count - a.count), [deals]);
+    .sort((a, b) => b.count - a.count), [sales]);
 
   const bySource = useMemo(() => [...groupBy(deals, (d) => d.source)].map(([source, xs]) => {
     const fc = funnel(xs);
@@ -38,30 +36,35 @@ export function Overview() {
   }).sort((a, b) => b.leads - a.leads), [deals]);
   const maxLeads = Math.max(1, ...bySource.map((s) => s.leads));
 
-  const byResp = useMemo(() => [...groupBy(deals, (d) => d.responsible)].map(([name, xs]) => {
-    const fc = funnel(xs);
-    const w = xs.filter((d) => d.outcome === "won");
-    return { name, ...fc, lead: median(w.map((d) => d.leadMin!)), cycle: median(w.map((d) => d.cycleMin!).filter((x) => x !== null)) };
-  }).sort((a, b) => b.contracted - a.contracted || b.leads - a.leads), [deals]);
+  const byResp = useMemo(() => {
+    const sold = groupBy(sales, (d) => d.responsible);
+    const names = new Set([...groupBy(deals, (d) => d.responsible).keys(), ...sold.keys()]);
+    return [...names].map((name) => {
+      const xs = deals.filter((d) => d.responsible === name);
+      const w = sold.get(name) ?? [];
+      return { name, ...funnel(xs), sold: w.length, lead: median(w.map((d) => d.leadMin!).filter((x) => x !== null)), cycle: median(w.map((d) => d.cycleMin!).filter((x) => x !== null)) };
+    }).sort((a, b) => b.sold - a.sold || b.leads - a.leads);
+  }, [deals, sales]);
 
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="grid g4">
-        <Kpi label="გარიგებები (ლიდები)" value={fmtNum(f.leads)} foot="შექმნილი შერჩეულ პერიოდში" />
-        <Kpi label="აქტიურ ეტაპამდე მისული" value={fmtNum(f.active)} foot={`${fmtPct(pct(f.active, f.leads))} ლიდებიდან`} />
-        <Kpi label="დაჯავშნილი" value={fmtNum(f.booked)} foot={`${fmtPct(pct(f.booked, f.active))} აქტიურიდან`} />
-        <Kpi tone="accent" label="კონტრაქტი" value={fmtNum(f.contracted)} foot={`კონვერსია ლიდიდან ${fmtPct(pct(f.contracted, f.leads))}`} />
+        <Kpi tone="accent" label="გაყიდვები (ხელშეკრულებები)" value={fmtNum(sales.length)} foot="ხელშეკრულების გაფორმების თარიღით · ეტაპი „კონტრაქტი“" />
+        <Kpi label="გაყიდვების ღირებულება" value={fmtMoney(salesValue)} foot="ჯამი ბინების ფასებით" />
+        <Kpi tone="dark" label="Lead Time (მედიანა)" value={fmtWork(leadMed, cal, true)} foot="გაყიდვებზე: შექმნიდან კონტრაქტამდე · სამუშაო დრო" />
+        <Kpi tone="dark" label="Cycle Time (მედიანა)" value={fmtWork(cycleMed, cal, true)} foot="გაყიდვებზე: აქტიური ეტაპიდან კონტრაქტამდე" />
       </div>
-      <div className="grid g3">
-        <Kpi tone="dark" label="Lead Time (მედიანა, კონტრაქტი)" value={fmtWork(leadMed, cal, true)} foot="შექმნიდან კონტრაქტამდე · სამუშაო დრო" />
-        <Kpi tone="dark" label="Cycle Time (მედიანა, კონტრაქტი)" value={fmtWork(cycleMed, cal, true)} foot="აქტიური ეტაპიდან კონტრაქტამდე · სამუშაო დრო" />
-        <Kpi label="კონტრაქტების ღირებულება" value={fmtMoney(contractValue)} foot={`${won.length} კონტრაქტის ეტაპზე ახლა`} />
+      <div className="grid g4">
+        <Kpi label="ახალი გარიგებები (ლიდები)" value={fmtNum(f.leads)} foot="შექმნილი შერჩეულ პერიოდში" />
+        <Kpi label="აქტიურ ეტაპამდე მისული" value={fmtNum(f.active)} foot={`${fmtPct(pct(f.active, f.leads))} ამ ლიდებიდან`} />
+        <Kpi label="დაჯავშნამდე / კონტრაქტამდე" value={`${fmtNum(f.booked)} / ${fmtNum(f.contracted)}`} foot={`კონვერსია ლიდიდან კონტრაქტამდე ${fmtPct(pct(f.contracted, f.leads))}`} />
+        <Kpi label="გაუქმებული ხელშეკრულებები" value={fmtNum(cancels.length)} foot="გაუქმების თარიღით შერჩეულ პერიოდში" />
       </div>
 
       <div className="grid g2">
         <div className="card">
-          <h3>ახალი გარიგებები კვირების მიხედვით</h3>
-          <div className="sub">კვირა იწყება ორშაბათს · გარიგების შექმნის თარიღით</div>
+          <h3>ახალი გარიგებები და გაყიდვები კვირების მიხედვით</h3>
+          <div className="sub">კვირა იწყება ორშაბათს · გარიგებები შექმნის თარიღით, გაყიდვები ხელშეკრულების თარიღით</div>
           <div style={{ height: 240 }}>
             <ResponsiveContainer>
               <LineChart data={weekly} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
@@ -70,16 +73,16 @@ export function Overview() {
                 <YAxis {...axisProps} allowDecimals={false} />
                 <Tooltip content={<ChartTip />} cursor={{ stroke: "#d6cca4" }} />
                 <Line type="monotone" dataKey="created" name="ახალი გარიგებები" stroke={SERIES.primary} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                <Line type="monotone" dataKey="contracted" name="მათგან კონტრაქტამდე" stroke={SERIES.accent} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                <Line type="monotone" dataKey="sold" name="გაყიდვები" stroke={SERIES.accent} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <div className="legend"><span><i style={{ background: SERIES.primary }} />ახალი გარიგებები</span><span><i style={{ background: SERIES.accent }} />მათგან კონტრაქტამდე მისული</span></div>
+          <div className="legend"><span><i style={{ background: SERIES.primary }} />ახალი გარიგებები</span><span><i style={{ background: SERIES.accent }} />გაყიდვები (ხელშეკრულებები)</span></div>
         </div>
 
         <div className="card">
-          <h3>კონტრაქტები პროექტების მიხედვით</h3>
-          <div className="sub">ფერი = პროექტის ბრენდის ფერი</div>
+          <h3>გაყიდვები პროექტების მიხედვით</h3>
+          <div className="sub">ხელშეკრულების თარიღით · ფერი = პროექტის ბრენდის ფერი</div>
           <div style={{ height: 264 }}>
             <ResponsiveContainer>
               <BarChart data={byProject} margin={{ top: 8, right: 12, left: -18, bottom: 0 }} barCategoryGap="22%">
@@ -87,7 +90,7 @@ export function Overview() {
                 <XAxis dataKey="project" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 10 }} />
                 <YAxis {...axisProps} allowDecimals={false} />
                 <Tooltip content={<ChartTip fmt={(v: number, p: any) => `${v} · ${fmtMoney(p.payload.value)}`} />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
-                <Bar dataKey="count" name="კონტრაქტი" radius={[4, 4, 0, 0]}>
+                <Bar dataKey="count" name="გაყიდვები" radius={[4, 4, 0, 0]}>
                   {byProject.map((p) => <Cell key={p.project} fill={projectColor(p.project)} />)}
                 </Bar>
               </BarChart>
@@ -99,7 +102,7 @@ export function Overview() {
       <div className="grid g2">
         <div className="card">
           <h3>წყაროები</h3>
-          <div className="sub">ლიდები და კონტრაქტამდე მისული გარიგებები</div>
+          <div className="sub">პერიოდში შექმნილი ლიდები და მათგან კონტრაქტამდე მისული</div>
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table className="t">
               <thead><tr><th>წყარო</th><th className="r">ლიდები</th><th className="r">კონტრაქტი</th><th className="r">კონვერსია</th></tr></thead>
@@ -116,14 +119,14 @@ export function Overview() {
         </div>
         <div className="card">
           <h3>პასუხისმგებელი პირები</h3>
-          <div className="sub">დროები — მედიანა კონტრაქტამდე მისულ გარიგებებზე</div>
+          <div className="sub">გაყიდვები ხელშეკრულების თარიღით · ლიდები და კონვერსია შექმნის თარიღით · დროები — მედიანა გაყიდვებზე</div>
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table className="t">
-              <thead><tr><th>პასუხისმგებელი</th><th className="r">ლიდები</th><th className="r">კონტრ.</th><th className="r">კონვ.</th><th className="r">Lead Time</th><th className="r">Cycle Time</th></tr></thead>
+              <thead><tr><th>პასუხისმგებელი</th><th className="r">გაყიდვები</th><th className="r">ლიდები</th><th className="r">კონვ.</th><th className="r">Lead Time</th><th className="r">Cycle Time</th></tr></thead>
               <tbody>
                 {byResp.map((r) => (
                   <tr key={r.name}>
-                    <td>{r.name}</td><td className="r">{r.leads}</td><td className="r">{r.contracted}</td>
+                    <td>{r.name}</td><td className="r"><b>{r.sold}</b></td><td className="r">{r.leads}</td>
                     <td className="r">{fmtPct(pct(r.contracted, r.leads))}</td>
                     <td className="r">{fmtWork(r.lead, cal, true)}</td><td className="r">{fmtWork(r.cycle, cal, true)}</td>
                   </tr>

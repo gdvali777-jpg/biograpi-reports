@@ -47,11 +47,15 @@ export function SalesPage({ tab }: { tab: string }) {
     const u = (f: (d: typeof all[number]) => string) => [...new Set(all.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
     return { projects: u((d) => d.project), resp: u((d) => d.responsible), sources: u((d) => d.source), channels: u((d) => d.channelLabel) };
   }, [all]);
-  const deals = useMemo(() => all.filter((d) => {
-    const day = localDay(d.createdMs);
-    return (!from || day >= from) && (!to || day <= to) && (!project || d.project === project) && (!resp || d.responsible === resp)
-      && (!source || d.source === source) && (!channel || d.channelLabel === channel) && (!grp || d.grp === grp);
-  }), [all, from, to, project, resp, source, channel, grp]);
+  // თარიღის გარდა ყველა ფილტრი
+  const base = useMemo(() => all.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
+    && (!source || d.source === source) && (!channel || d.channelLabel === channel)), [all, project, resp, source, channel]);
+  const inRange = (day: string | null) => !!day && (!from || day >= from) && (!to || day <= to);
+  // ლიდები / ფანელი — შექმნის თარიღით
+  const deals = useMemo(() => base.filter((d) => inRange(localDay(d.createdMs)) && (!grp || d.grp === grp)), [base, from, to, grp]);
+  // გაყიდვები — ხელშეკრულების გაფორმების თარიღით, ეტაპი „კონტრაქტი“ ჯგუფში (როგორც Bitrix-ის ანგარიშში)
+  const sales = useMemo(() => base.filter((d) => d.grp === "contracted" && inRange(d.contract_date)), [base, from, to]);
+  const cancels = useMemo(() => base.filter((d) => inRange(d.contract_cancel_date)), [base, from, to]);
 
   if (res.loading && !res.data) return <Loading text="მონაცემები იტვირთება…" />;
   if (res.error) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
@@ -61,11 +65,11 @@ export function SalesPage({ tab }: { tab: string }) {
   const anyFilter = project || resp || source || channel || grp;
 
   return (
-    <SalesContext.Provider value={{ data: res.data, cal, all, deals, openDeal: setDealId }}>
+    <SalesContext.Provider value={{ data: res.data, cal, all, deals, sales, cancels, openDeal: setDealId }}>
       <div className="page-head">
         <div>
           <h1>გაყიდვები</h1>
-          <p className="muted">Bitrix24 · სამუშაო დრო: ორშ–პარ {res.data.settings.work_schedule.start}–{res.data.settings.work_schedule.end} · {deals.length} გარიგება შერჩეულ პერიოდში</p>
+          <p className="muted">Bitrix24 · სამუშაო დრო: ორშ–პარ {res.data.settings.work_schedule.start}–{res.data.settings.work_schedule.end} · {sales.length} გაყიდვა · {deals.length} ახალი გარიგება შერჩეულ პერიოდში</p>
         </div>
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>
@@ -95,7 +99,7 @@ export function SalesPage({ tab }: { tab: string }) {
           {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
         </select>
         {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSource(""); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
-        <span className="small muted" style={{ marginLeft: "auto" }}>თარიღი = გარიგების შექმნის თარიღი</span>
+        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვები — ხელშეკრულების გაფორმების თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
       </div>
 
       {t === "overview" && <Overview />}

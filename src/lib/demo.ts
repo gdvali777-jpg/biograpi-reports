@@ -99,6 +99,9 @@ export function demoSalesData(): SalesData {
       comments: r() < 0.3 ? pick(r, ["დაინტერესებულია ზედა სართულით", "სურს განვადება 24 თვით", "ხედი ქალაქზე", "მეორედ მოვა ოფისში"]) : null,
       utm_source: null, utm_campaign: null,
       date_create: new Date(created).toISOString(), date_modify: new Date(t).toISOString(), closedate: null, closed: stage_id === "WON",
+      contract_date: ["UC_TDFF5K", "UC_41XZPE", "WON"].includes(stage_id)
+        ? new Date(times[path.findIndex((x) => ["UC_TDFF5K", "UC_41XZPE", "WON"].includes(x))] + 4 * 3600e3).toISOString().slice(0, 10) : null,
+      contract_cancel_date: null,
     });
     path.forEach((s, k) => history.push({ id: hid++, deal_id: id, stage_id: s, type_id: k ? 2 : 1, created_time: new Date(times[k]).toISOString() }));
     if (sold && area && sqm) products.push({ row_id: pid++, deal_id: id, product_id: null, product_name: `ბინა ${deals[deals.length - 1].apartment_no}`, price: sqm, quantity: area, measure: "მ²", sum: total });

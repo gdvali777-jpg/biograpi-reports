@@ -46,7 +46,7 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,project_raw,block,floor,apartment_no,apt_type,area,price_sqm,total_price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed";
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,project_raw,block,floor,apartment_no,apt_type,area,price_sqm,total_price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date";
 
 let cache: { at: number; p: Promise<SalesData> } | null = null;
 
