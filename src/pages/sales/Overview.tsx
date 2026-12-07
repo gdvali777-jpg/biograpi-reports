@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useSales, ChartTip, axisProps, SERIES } from "./common";
 import { funnel, groupBy, median } from "../../lib/metrics";
 import { fmtWork } from "../../lib/worktime";
@@ -84,15 +84,16 @@ export function Overview() {
         <div className="card">
           <h3>გაყიდვები პროექტების მიხედვით</h3>
           <div className="sub">ხელშეკრულების თარიღით · ფერი = პროექტის ბრენდის ფერი</div>
-          <div style={{ height: 264 }}>
+          <div style={{ height: Math.max(160, byProject.length * 34 + 16) }}>
             <ResponsiveContainer>
-              <BarChart data={byProject} margin={{ top: 8, right: 12, left: -18, bottom: 0 }} barCategoryGap="22%">
-                <CartesianGrid stroke="#eee7cf" vertical={false} />
-                <XAxis dataKey="project" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 10 }} />
-                <YAxis {...axisProps} allowDecimals={false} />
+              <BarChart data={byProject} layout="vertical" margin={{ top: 4, right: 44, left: 0, bottom: 4 }} barCategoryGap="22%">
+                <CartesianGrid stroke="#eee7cf" horizontal={false} />
+                <XAxis type="number" hide allowDecimals={false} />
+                <YAxis type="category" dataKey="project" {...axisProps} width={84} interval={0} tick={{ ...axisProps.tick, fontSize: 11, fontWeight: 700 }} />
                 <Tooltip content={<ChartTip fmt={(v: number, p: any) => `${v} · ${fmtMoney(p.payload.value)}`} />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
-                <Bar dataKey="count" name="გაყიდვები" radius={[4, 4, 0, 0]}>
+                <Bar dataKey="count" name="გაყიდვები" radius={[0, 4, 4, 0]} minPointSize={3}>
                   {byProject.map((p) => <Cell key={p.project} fill={projectColor(p.project)} />)}
+                  <LabelList dataKey="count" position="right" style={{ fill: "#1a1120", fontSize: 12, fontWeight: 700 }} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
