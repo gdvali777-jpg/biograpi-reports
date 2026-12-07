@@ -30,10 +30,11 @@ export function Overview() {
     .map(([project, xs]) => ({ project, count: xs.length, value: xs.reduce((s, d) => s + (d.apt.total ?? 0), 0) }))
     .sort((a, b) => b.count - a.count), [sales]);
 
-  const bySource = useMemo(() => [...groupBy(deals, (d) => d.source)].map(([source, xs]) => {
-    const fc = funnel(xs);
-    return { source, ...fc };
-  }).sort((a, b) => b.leads - a.leads), [deals]);
+  const bySource = useMemo(() => {
+    const ld = groupBy(deals, (d) => d.source), sd = groupBy(sales, (d) => d.source);
+    return [...new Set([...ld.keys(), ...sd.keys()])].map((source) => ({ source, leads: ld.get(source)?.length ?? 0, contracted: sd.get(source)?.length ?? 0 }))
+      .sort((a, b) => b.leads - a.leads || b.contracted - a.contracted);
+  }, [deals, sales]);
   const maxLeads = Math.max(1, ...bySource.map((s) => s.leads));
 
   const byResp = useMemo(() => {
@@ -57,7 +58,7 @@ export function Overview() {
       <div className="grid g4">
         <Kpi label="ახალი გარიგებები (ლიდები)" value={fmtNum(f.leads)} foot="შექმნილი შერჩეულ პერიოდში" />
         <Kpi label="აქტიურ ეტაპამდე მისული" value={fmtNum(f.active)} foot={`${fmtPct(pct(f.active, f.leads))} ამ ლიდებიდან`} />
-        <Kpi label="დაჯავშნამდე / კონტრაქტამდე" value={`${fmtNum(f.booked)} / ${fmtNum(f.contracted)}`} foot={`კონვერსია ლიდიდან კონტრაქტამდე ${fmtPct(pct(f.contracted, f.leads))}`} />
+        <Kpi label="დაჯავშნამდე მისული" value={fmtNum(f.booked)} foot={`${fmtPct(pct(f.booked, f.active))} აქტიურიდან · გაყიდვა/ლიდი ${fmtPct(pct(sales.length, f.leads))}`} />
         <Kpi label="გაუქმებული ხელშეკრულებები" value={fmtNum(cancels.length)} foot="გაუქმების თარიღით შერჩეულ პერიოდში" />
       </div>
 
@@ -102,7 +103,7 @@ export function Overview() {
       <div className="grid g2">
         <div className="card">
           <h3>წყაროები</h3>
-          <div className="sub">პერიოდში შექმნილი ლიდები და მათგან კონტრაქტამდე მისული</div>
+          <div className="sub">ლიდები შექმნის თარიღით · კონტრაქტი ხელშეკრულების გაფორმების თარიღით</div>
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table className="t">
               <thead><tr><th>წყარო</th><th className="r">ლიდები</th><th className="r">კონტრაქტი</th><th className="r">კონვერსია</th></tr></thead>

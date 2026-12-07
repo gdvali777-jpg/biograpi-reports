@@ -9,25 +9,30 @@ type Dim = "sourceGroup" | "source" | "channelLabel" | "project" | "responsible"
 const DIMS: [Dim, string][] = [["sourceGroup", "არხების ჯგუფი"], ["source", "წყარო"], ["channelLabel", "რა არხით გაიგო"], ["project", "პროექტი"], ["responsible", "პასუხისმგებელი"]];
 
 export function FunnelView() {
-  const { deals } = useSales();
+  const { deals, sales } = useSales();
   const [dim, setDim] = useState<Dim>("sourceGroup");
   const [sort, setSort] = useState<SortState>({ key: "leads", dir: -1 });
-  const f = funnel(deals);
+  // ლიდები/აქტიური/დაჯავშნილი — პერიოდში შექმნილი გარიგებები; კონტრაქტი — გაყიდვები ხელშეკრულების გაფორმების თარიღით
+  const f = { ...funnel(deals), contracted: sales.length };
   const steps = [
     { label: "ლიდები (ყველა)", n: f.leads },
     { label: "აქტიური", n: f.active },
     { label: "დაჯავშნილი", n: f.booked },
-    { label: "კონტრაქტი", n: f.contracted },
+    { label: "კონტრაქტი (ხელშ. თარიღით)", n: f.contracted },
   ];
 
-  const rows = useMemo(() => [...groupBy(deals, (d) => String((d as EnrichedDeal)[dim]))].map(([key, xs]) => {
-    const c = funnel(xs);
+  const rows = useMemo(() => {
+    const key = (d: EnrichedDeal) => String(d[dim]);
+    const byDeals = groupBy(deals, key), bySales = groupBy(sales, key);
+    return [...new Set([...byDeals.keys(), ...bySales.keys()])].map((k) => [k, byDeals.get(k) ?? [], bySales.get(k)?.length ?? 0] as const);
+  }, [deals, sales, dim]).map(([key, xs, sold]) => {
+    const c = { ...funnel(xs), contracted: sold };
     return {
       key, ...c,
       la: pct(c.active, c.leads), ab: pct(c.booked, c.active), bc: pct(c.contracted, c.booked), lc: pct(c.contracted, c.leads),
       share: pct(c.contracted, f.contracted),
     };
-  }), [deals, dim, f.contracted]);
+  });
   const sorted = sortRows(rows, sort, (r: any, k) => r[k]);
   const dimLabel = DIMS.find((d) => d[0] === dim)![1];
 
@@ -42,7 +47,7 @@ export function FunnelView() {
     <div className="stack" style={{ gap: 16 }}>
       <div className="card">
         <h3>საერთო ფანელი</h3>
-        <div className="sub">გარიგება ითვლება ეტაპზე, თუ ისტორიაში ოდესმე მიაღწია ამ ეტაპს (ან შემდეგს) — მაშინაც, თუ მერე წაიგო.</div>
+        <div className="sub">ლიდები, აქტიური და დაჯავშნილი — პერიოდში შექმნილი გარიგებები, რომლებმაც ოდესმე მიაღწიეს ამ ეტაპს (ან შემდეგს). კონტრაქტი — გაყიდვები ხელშეკრულების გაფორმების თარიღით, ეტაპები: გადასამოწმებელი ხელშეკრულება, დახარვეზებული ხელშეკრულება, გადამოწმებული/პირველი ტრანში, დასრულება.</div>
         {steps.map((s, i) => (
           <div className="funnel-row" key={s.label}>
             <b>{s.label}</b>
