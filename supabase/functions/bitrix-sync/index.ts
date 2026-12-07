@@ -501,14 +501,18 @@ async function remapAll(db: any, fromId = 0) {
   let cursor = fromId, total = 0;
   for (;;) {
     if (Date.now() - t0 > 90_000) return { ok: true, done: false, next_id: cursor, remapped: total };
-    const { data, error } = await db.from("deals").select("id,raw,contact_name").gt("id", cursor).order("id").limit(300);
+    const { data, error } = await db.from("deals").select("id,raw,contact_name").gt("id", cursor).order("id").limit(200);
     if (error) throw error;
     if (!data?.length) break;
-    const rows = data.map((d: any) => ({ ...mapDeal(ctx, d.raw), contact_name: d.contact_name }));
-    await upsert(db, "deals", rows);
+    // raw-ს ხელახლა არ ვწერთ (დიდი JSON) — მხოლოდ გამოთვლილ სვეტებს
+    const rows = data.map((d: any) => {
+      const { raw: _raw, synced_at: _s, ...m } = mapDeal(ctx, d.raw) as any;
+      return { ...m, contact_name: d.contact_name };
+    });
+    for (const part of chunk(rows, 100)) await upsert(db, "deals", part);
     total += rows.length;
     cursor = data[data.length - 1].id;
-    if (data.length < 300) break;
+    if (data.length < 200) break;
   }
   return { ok: true, done: true, remapped: total };
 }
