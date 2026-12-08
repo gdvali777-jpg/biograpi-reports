@@ -44,7 +44,7 @@ declare j record; post text;
 begin
   select jobid, command into j from cron.job where jobname = 'bitrix-sync';
   if j.jobid is null then return; end if;
-  post := rtrim(j.command, '; ');
+  post := rtrim(btrim(j.command, E' \n\r\t'), ';');
   perform cron.unschedule(jobid) from cron.job where jobname in ('bitrix-sync', 'bitrix-sync-cont');
   perform cron.schedule('bitrix-sync', '0 18 * * *', post || ';');
   perform cron.schedule('bitrix-sync-cont', '5-55/5 18-19 * * *',
