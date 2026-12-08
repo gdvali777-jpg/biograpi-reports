@@ -100,7 +100,7 @@ export const api = {
     return data ?? [];
   },
   async syncSchedule(): Promise<number> {
-    if (isDemo) return 15;
+    if (isDemo) return 1440;
     const { data } = await sb().rpc("bitrix_sync_schedule");
     return Number(data ?? 0);
   },

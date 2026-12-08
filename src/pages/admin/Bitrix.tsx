@@ -4,6 +4,8 @@ import { fmtDateTime } from "../../lib/format";
 import { GROUP_LABEL, GROUP_ORDER, Group, Settings, Stage } from "../../lib/types";
 import { Alert, Loading, useAsync } from "../../components/ui";
 
+const schedLabel = (m: number) => (m >= 1440 ? "ყოველდღე 22:00-ზე (თბილისის დრო)" : `ყოველ ${m} წუთში`);
+
 export function BitrixAdmin() {
   const runs = useAsync(() => api.syncRuns(), []);
   const sched = useAsync(() => api.syncSchedule(), []);
@@ -11,11 +13,11 @@ export function BitrixAdmin() {
   const data = useAsync(() => api.salesData(), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
-  const [minutes, setMinutes] = useState(15);
+  const [minutes, setMinutes] = useState(1440);
   const [since, setSince] = useState("");
   const [cats, setCats] = useState("0");
 
-  useEffect(() => { if (sched.data !== undefined) setMinutes(sched.data || 15); }, [sched.data]);
+  useEffect(() => { if (sched.data !== undefined) setMinutes(sched.data || 1440); }, [sched.data]);
   useEffect(() => { if (data.data) { setSince(data.data.settings.sync.since); setCats(data.data.settings.sync.categories.join(",")); } }, [data.data]);
 
   async function runFull() {
@@ -52,12 +54,13 @@ export function BitrixAdmin() {
             <label className="field" style={{ flex: 1 }}>ავტომატური სინქრონიზაცია
               <select className="input" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
                 <option value={0}>გამორთული</option>
+                <option value={1440}>ყოველ 24 საათში (22:00-ზე)</option>
                 {[5, 10, 15, 30].map((m) => <option key={m} value={m}>ყოველ {m} წუთში</option>)}
               </select>
             </label>
-            <button className="btn" style={{ alignSelf: "end" }} disabled={!!busy} onClick={() => simple("sched", () => api.sync("schedule", { minutes }), (r) => r.result === "disabled" ? "ავტომატური სინქრონიზაცია გამოირთო" : `ჩაირთო: ყოველ ${minutes} წუთში`)}>შენახვა</button>
+            <button className="btn" style={{ alignSelf: "end" }} disabled={!!busy} onClick={() => simple("sched", () => api.sync("schedule", { minutes }), (r) => r.result === "disabled" ? "ავტომატური სინქრონიზაცია გამოირთო" : `ჩაირთო: ${schedLabel(minutes)}`)}>შენახვა</button>
           </div>
-          <div className="small muted">ახლა: {sched.data ? `ყოველ ${sched.data} წუთში` : "გამორთულია"} · ისტორიის რეჟიმი: {state.data?.history_mode === "snapshot" ? "სნეპშოტი (stagehistory მიუწვდომელია)" : "Bitrix stage history"}</div>
+          <div className="small muted">ახლა: {sched.data ? schedLabel(sched.data) : "გამორთულია"} · ისტორიის რეჟიმი: {state.data?.history_mode === "snapshot" ? "სნეპშოტი (stagehistory მიუწვდომელია)" : "Bitrix stage history"}</div>
         </div>
 
         <div className="card stack">
