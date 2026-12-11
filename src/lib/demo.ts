@@ -106,8 +106,20 @@ export function demoSalesData(): SalesData {
     path.forEach((s, k) => history.push({ id: hid++, deal_id: id, stage_id: s, type_id: k ? 2 : 1, created_time: new Date(times[k]).toISOString() }));
     if (sold && area && sqm) products.push({ row_id: pid++, deal_id: id, product_id: null, product_name: `ბინა ${deals[deals.length - 1].apartment_no}`, price: sqm, quantity: area, measure: "მ²", sum: total });
   }
+  // სადემონსტრაციო 24 სთ ტასკები ბოლო 30 დღის გარიგებებზე
+  const tasks: SalesData["tasks"] = [];
+  let tid = 1;
+  for (const d of deals) {
+    const c = Date.parse(d.date_create);
+    if (Date.now() - c > 30 * 864e5) continue;
+    const dl = c + 864e5;
+    const done = r() < 0.8 ? c + r() * 1.6 * 864e5 : null;
+    tasks.push({ id: tid++, deal_id: d.id, kind: "24h", title: `24 სთ — პირველი კონტაქტი: ${d.title}`, responsible_id: null, status: done ? 5 : 2,
+      created_at: new Date(c + 5000).toISOString(), deadline: new Date(dl).toISOString(), closed_at: done && done < Date.now() ? new Date(done).toISOString() : null });
+  }
+  for (let i = 1; i < deals.length; i += 9) { deals[i].contact_id = 5000 + i; deals[i - 1].contact_id = 5000 + i; }
   return {
-    deals, stages, history, products, holidays: [],
+    deals, stages, history, products, holidays: [], tasks,
     fieldMap: [
       { key: "project", field_code: "UF_CRM_DEMO_1", label_ka: "პროექტი" },
       { key: "channel", field_code: "UF_CRM_DEMO_2", label_ka: "რა არხით გაიგო ინფორმაცია" },

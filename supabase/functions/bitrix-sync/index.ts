@@ -407,6 +407,15 @@ async function runSync(db: any, trigger: string, force: boolean) {
     }
 
     if (st.phase === "finish") {
+      // ტასკები (24 სთ / Follow-up) — შეცდომა მთავარ სინქრონიზაციას არ აჩერებს
+      try {
+        const tr = await syncTasks(db, persist, outOfTime);
+        st.stats.tasks = (st.stats.tasks ?? 0) + tr.count;
+        persist.tasks_error = null;
+        if (!tr.done) { await save("partial", "ტასკები გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
+      } catch (e) {
+        persist.tasks_error = (e as Error).message;
+      }
       persist.last_modify = st.max_modify ?? persist.last_modify;
       st.phase = "done";
       await save("done", `${st.stats.deals} გარიგება, ${st.stats.history} ისტორიის ჩანაწერი`);
@@ -421,6 +430,44 @@ async function runSync(db: any, trigger: string, force: boolean) {
     await setState(db, "lock", { until: null });
     throw e;
   }
+}
+
+/** გარიგებაზე მიბმული 24 სთ / Follow-up ტასკები (BP „24 სთ ტასკი და Follow-up“). საჭიროებს webhook-ზე task უფლებას. */
+const TASK_KINDS: [string, string][] = [["24 სთ —", "24h"], ["Follow-up —", "followup"]];
+async function syncTasks(db: any, persist: any, outOfTime: () => boolean): Promise<{ done: boolean; count: number }> {
+  const from: string = persist.tasks_from ?? "2026-12-01T00:00:00+04:00";
+  persist.tasks_cursor = persist.tasks_cursor ?? { kind: 0, start: 0, max: from };
+  const cur = persist.tasks_cursor;
+  let count = 0;
+  while (cur.kind < TASK_KINDS.length) {
+    if (outOfTime()) return { done: false, count };
+    const [prefix, kind] = TASK_KINDS[cur.kind];
+    const r = await bx("tasks.task.list", {
+      order: { ID: "ASC" },
+      filter: { "%TITLE": prefix, ">=CHANGED_DATE": from },
+      select: ["ID", "TITLE", "STATUS", "RESPONSIBLE_ID", "CREATED_DATE", "DEADLINE", "CLOSED_DATE", "CHANGED_DATE", "UF_CRM_TASK"],
+      start: cur.start,
+    });
+    const tasks: any[] = r.result?.tasks ?? [];
+    const rows = tasks.flatMap((t) => {
+      if (!String(t.title ?? "").startsWith(prefix)) return [];
+      const ref = (Array.isArray(t.ufCrmTask) ? t.ufCrmTask : []).find((x: string) => /^D_\d+$/.test(x));
+      if (!ref) return [];
+      if (t.changedDate && t.changedDate > cur.max) cur.max = t.changedDate;
+      return [{
+        id: Number(t.id), deal_id: Number(ref.slice(2)), kind, title: t.title, responsible_id: Number(t.responsibleId) || null,
+        status: Number(t.status) || null, created_at: dt(t.createdDate), deadline: dt(t.deadline), closed_at: dt(t.closedDate),
+        changed_at: dt(t.changedDate), synced_at: new Date().toISOString(),
+      }];
+    });
+    if (rows.length) await upsert(db, "deal_tasks", rows);
+    count += rows.length;
+    if (r.next) cur.start = Number(r.next);
+    else { cur.kind++; cur.start = 0; }
+  }
+  persist.tasks_from = cur.max;
+  persist.tasks_cursor = null;
+  return { done: true, count };
 }
 
 /** history_mode = snapshot (თუ crm.stagehistory.list მიუწვდომელია): ეტაპის ცვლილებას თავად ვაფიქსირებთ. */

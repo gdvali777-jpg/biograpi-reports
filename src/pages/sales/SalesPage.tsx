@@ -11,9 +11,10 @@ import { DealsTable } from "./DealsTable";
 import { Timing } from "./Timing";
 import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
+import { SalesReport } from "./SalesReport";
 import { go } from "../../router";
 
-type Tab = "overview" | "deals" | "timing" | "funnel";
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report";
 
 function preset(p: string): [string, string] {
   const today = localDay(Date.now());
@@ -61,7 +62,7 @@ export function SalesPage({ tab }: { tab: string }) {
   if (res.error) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
   if (!res.data || !cal) return null;
 
-  const t = (["overview", "deals", "timing", "funnel"].includes(tab) ? tab : "overview") as Tab;
+  const t = (["overview", "deals", "timing", "funnel", "report"].includes(tab) ? tab : "overview") as Tab;
   const anyFilter = project || resp || source || channel || grp;
 
   return (
@@ -74,7 +75,7 @@ export function SalesPage({ tab }: { tab: string }) {
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>
 
-      <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={[["overview", "მიმოხილვა"], ["funnel", "ფანელი"], ["timing", "Lead / Cycle Time"], ["deals", "გარიგებები"]]} />
+      <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={[["overview", "მიმოხილვა"], ["funnel", "ფანელი"], ["timing", "Lead / Cycle Time"], ["deals", "გარიგებები"], ["report", "Sales რეპორტი"]]} />
 
       <div className="filters" role="search">
         <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(preset(e.target.value)); }}>
@@ -106,6 +107,7 @@ export function SalesPage({ tab }: { tab: string }) {
       {t === "funnel" && <FunnelView />}
       {t === "timing" && <Timing />}
       {t === "deals" && <DealsTable />}
+      {t === "report" && <SalesReport />}
       {dealId !== null && <DealDrawer id={dealId} onClose={() => setDealId(null)} />}
     </SalesContext.Provider>
   );

@@ -46,8 +46,13 @@ export type Profile = { id: string; email: string; full_name: string; role: "adm
 
 export type AdminUser = Profile & { invited_at?: string; confirmed_at?: string; last_sign_in_at?: string; created_at?: string };
 
+export type DealTask = {
+  id: number; deal_id: number; kind: "24h" | "followup"; title: string | null; responsible_id: number | null;
+  status: number | null; created_at: string | null; deadline: string | null; closed_at: string | null;
+};
+
 export type SalesData = {
-  deals: Deal[]; stages: Stage[]; history: HistoryRow[]; products: ProductRow[];
+  deals: Deal[]; stages: Stage[]; history: HistoryRow[]; products: ProductRow[]; tasks: DealTask[];
   settings: Settings; holidays: string[]; fieldMap: { key: string; field_code: string | null; label_ka: string }[];
 };
 

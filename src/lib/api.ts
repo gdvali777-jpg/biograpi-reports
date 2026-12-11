@@ -62,7 +62,7 @@ export const api = {
   },
 
   async _loadSales(): Promise<SalesData> {
-    const [deals, stages, history, products, settings, holidays, fieldMap] = await Promise.all([
+    const [deals, stages, history, products, settings, holidays, fieldMap, tasks] = await Promise.all([
       fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
       fetchAll<Stage>("bx_stages", "*", (q) => q.order("sort")),
       fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time,source", (q) => q.order("id")),
@@ -70,8 +70,9 @@ export const api = {
       loadSettings(),
       fetchAll<any>("holidays", "day"),
       fetchAll<any>("bx_field_map", "key,field_code,label_ka"),
+      fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
     ]);
-    return { deals, stages, history, products, settings, holidays: holidays.map((h) => h.day), fieldMap };
+    return { deals, stages, history, products, settings, holidays: holidays.map((h) => h.day), fieldMap, tasks };
   },
 
   invalidate() { cache = null; },

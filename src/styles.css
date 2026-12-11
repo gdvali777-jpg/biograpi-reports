@@ -192,6 +192,7 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
 .pill.g-waitlist, .pill.g-other { background: #e9e3ea; color: #4b3d52; }
 .pill.ok { background: #dcefd9; color: #1f5a29; }
 .pill.warn { background: #fbe7c7; color: #7a4a00; }
+.pill.bad { background: #f3d9d2; color: #84251f; }
 .pill.off { background: #e9e3ea; color: #4b3d52; }
 
 /* ---------------- Tables ---------------- */

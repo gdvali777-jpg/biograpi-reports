@@ -9,7 +9,7 @@ const t = (s: string) => new Date(s + "+04:00").toISOString();
 
 const base: SalesData = {
   stages: [st("NEW", "lead", 1), st("ACT", "active", 2), st("BOOK", "booked", 3), st("WON", "contracted", 4), st("LOSE", "lost", 5)],
-  deals: [], history: [], products: [], holidays: [], fieldMap: [],
+  deals: [], history: [], products: [], tasks: [], holidays: [], fieldMap: [],
   settings: { work_schedule: { days: [1, 2, 3, 4, 5], start: "10:00", end: "18:00", tz_offset_min: 240 }, cycle_start_group: "active", sync: { categories: [0], since: "2026-01-01" }, source_groups: {}, project_aliases: {}, bitrix_portal_url: "" },
 };
 const deal = (id: number, stage: string, created: string): any => ({ id, stage_id: stage, date_create: t(created), date_modify: t(created), project_raw: "Hisni", source_name: "ზარი" });
