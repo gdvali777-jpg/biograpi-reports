@@ -97,7 +97,9 @@ export const api = {
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
     const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;
+    performance.mark("sales:stamp+idb");
     if (!force && stamp && cached && cached.stamp === stamp) big = cached.data;
+    const cachedBig = big;
     if (!big) {
       const [deals, history, products, tasks] = await Promise.all([
         fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
@@ -109,6 +111,7 @@ export const api = {
       if (stamp) void idbSet(key, { stamp, data: big });
     }
     const [stages, settings, holidays, fieldMap] = await small;
+    performance.mark(big === cachedBig ? "sales:data-cache" : "sales:data-network");
     return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap };
   },
 

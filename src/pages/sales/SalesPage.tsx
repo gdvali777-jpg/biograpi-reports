@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
@@ -43,7 +43,14 @@ export function SalesPage({ tab }: { tab: string }) {
   const [dealId, setDealId] = useState<number | null>(null);
 
   const cal = useMemo(() => res.data ? makeCalendar(res.data.settings.work_schedule, res.data.holidays) : null, [res.data]);
-  const all = useMemo(() => (res.data && cal ? enrich(res.data, cal) : []), [res.data, cal]);
+  const all = useMemo(() => {
+    if (!res.data || !cal) return [];
+    performance.mark("sales:enrich-start");
+    const r = enrich(res.data, cal);
+    performance.mark("sales:enrich-end");
+    return r;
+  }, [res.data, cal]);
+  useEffect(() => { if (res.data) requestAnimationFrame(() => performance.mark("sales:rendered")); }, [res.data]);
   const opts = useMemo(() => {
     const u = (f: (d: typeof all[number]) => string) => [...new Set(all.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
     return { projects: u((d) => d.project), resp: u((d) => d.responsible), sources: u((d) => d.source), channels: u((d) => d.channelLabel) };
