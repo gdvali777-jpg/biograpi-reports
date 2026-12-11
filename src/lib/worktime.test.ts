@@ -39,3 +39,23 @@ describe("workMinutes (ორშ–პარ 10:00–18:00, UTC+4)", () => {
     expect(fmtWork(2400, cal, true)).toBe("5 დღე");
   });
 });
+
+describe("workMinutes (სწრაფი) = დღე-დღე ვერსია", () => {
+  it("შემთხვევით 3000 შუალედზე ემთხვევა, დასვენების დღეებით და მის გარეშე", async () => {
+    const { makeCalendar, workMinutes, workMinutesSlow } = await import("./worktime");
+    let seed = 7;
+    const r = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const cals = [
+      makeCalendar(),
+      makeCalendar(undefined, ["2026-01-01", "2026-01-02", "2026-01-07", "2026-03-03", "2026-05-26", "2026-08-28", "2026-12-31"]),
+      makeCalendar({ days: [1, 2, 3, 4, 5, 6], start: "09:30", end: "19:15", tz_offset_min: 240 }, ["2026-04-17"]),
+    ];
+    const base = Date.parse("2025-12-01T00:00:00Z");
+    for (let k = 0; k < 3000; k++) {
+      const cal = cals[k % cals.length];
+      const a = base + Math.floor(r() * 400 * 864e5);
+      const b = a + Math.floor((r() < 0.3 ? r() * 2 : r() * 300) * 864e5);
+      expect(Math.abs(workMinutes(a, b, cal) - workMinutesSlow(a, b, cal))).toBeLessThan(1e-6);
+    }
+  });
+});

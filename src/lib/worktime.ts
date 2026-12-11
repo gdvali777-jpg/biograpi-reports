@@ -33,15 +33,13 @@ export function makeCalendar(s: WorkSchedule = DEFAULT_SCHEDULE, holidays: strin
   };
 }
 
-/** სამუშაო წუთები ორ მომენტს შორის (ms, UTC). */
-export function workMinutes(fromMs: number, toMs: number, cal: Calendar): number {
+/** სამუშაო წუთები ორ მომენტს შორის (ms, UTC) — მითითებითი (დღე-დღე) ვერსია, ტესტებისთვის. */
+export function workMinutesSlow(fromMs: number, toMs: number, cal: Calendar): number {
   if (!(toMs > fromMs) || cal.dayMinutes === 0) return 0;
-  // ლოკალურ „ფსევდო-UTC“ დროზე გადაყვანა
   const a = fromMs + cal.offsetMs, b = toMs + cal.offsetMs;
   let day = Math.floor(a / DAY_MS) * DAY_MS;
   const lastDay = Math.floor(b / DAY_MS) * DAY_MS;
   let total = 0;
-  // სრული კვირების სწრაფი გამოტოვება გრძელი პერიოდებისთვის
   for (; day <= lastDay; day += DAY_MS) {
     const d = new Date(day);
     const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
@@ -50,6 +48,50 @@ export function workMinutes(fromMs: number, toMs: number, cal: Calendar): number
     const ws = day + cal.startMin * 60_000, we = day + cal.endMin * 60_000;
     const s = Math.max(ws, a), e = Math.min(we, b);
     if (e > s) total += (e - s) / 60_000;
+  }
+  return total;
+}
+
+// სწრაფი ვერსიის დამხმარე მონაცემები (კალენდარზე ერთხელ)
+type Fast = { work: boolean[]; perWeek: number; hol: number[] };
+const fastCache = new WeakMap<Calendar, Fast>();
+function fastOf(cal: Calendar): Fast {
+  let f = fastCache.get(cal);
+  if (!f) {
+    // work[r] — დღის ინდექსი (ms/DAY), r = idx mod 7; 1970-01-01 (idx 0) ხუთშაბათია
+    const work = Array.from({ length: 7 }, (_, r) => { const u = (r + 4) % 7; return cal.days.has(u === 0 ? 7 : u); });
+    const hol = [...cal.holidays].map((h) => Math.floor(Date.parse(h + "T00:00:00Z") / DAY_MS))
+      .filter((i) => Number.isFinite(i) && work[((i % 7) + 7) % 7]).sort((x, y) => x - y);
+    f = { work, perWeek: work.filter(Boolean).length, hol };
+    fastCache.set(cal, f);
+  }
+  return f;
+}
+const lowerBound = (xs: number[], v: number) => { let lo = 0, hi = xs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] < v) lo = m + 1; else hi = m; } return lo; };
+
+/** სამუშაო წუთები ორ მომენტს შორის (ms, UTC). O(log H) — დღე-დღე გავლის გარეშე. */
+export function workMinutes(fromMs: number, toMs: number, cal: Calendar): number {
+  if (!(toMs > fromMs) || cal.dayMinutes === 0) return 0;
+  const f = fastOf(cal);
+  const a = fromMs + cal.offsetMs, b = toMs + cal.offsetMs;
+  const isWork = (i: number) => f.work[((i % 7) + 7) % 7] && !(f.hol.length && f.hol[lowerBound(f.hol, i)] === i);
+  const overlap = (i: number, s0: number, e0: number) => {
+    if (!isWork(i)) return 0;
+    const ws = i * DAY_MS + cal.startMin * 60_000, we = i * DAY_MS + cal.endMin * 60_000;
+    const s = Math.max(ws, s0), e = Math.min(we, e0);
+    return e > s ? (e - s) / 60_000 : 0;
+  };
+  const dA = Math.floor(a / DAY_MS), dB = Math.floor(b / DAY_MS);
+  if (dA === dB) return overlap(dA, a, b);
+  let total = overlap(dA, a, b) + overlap(dB, a, b);
+  // სრული დღეები (dA, dB)
+  const x = dA + 1, y = dB - 1;
+  if (y >= x) {
+    const n = y - x + 1;
+    let cnt = Math.floor(n / 7) * f.perWeek;
+    for (let i = x + Math.floor(n / 7) * 7; i <= y; i++) if (f.work[((i % 7) + 7) % 7]) cnt++;
+    if (f.hol.length) cnt -= lowerBound(f.hol, y + 1) - lowerBound(f.hol, x);
+    total += cnt * cal.dayMinutes;
   }
   return total;
 }
