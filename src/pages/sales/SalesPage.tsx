@@ -33,8 +33,8 @@ function preset(p: string): [string, string] {
 export function SalesPage({ tab }: { tab: string }) {
   const [force, setForce] = useState(0);
   const res = useAsync(() => api.salesData(force > 0), [force]);
-  const [period, setPeriod] = useState("year");
-  const [[from, to], setRange] = useState<[string, string]>(preset("year"));
+  const [period, setPeriod] = useState("month");
+  const [[from, to], setRange] = useState<[string, string]>(preset("month"));
   const [project, setProject] = useState("");
   const [resp, setResp] = useState("");
   const [source, setSource] = useState("");

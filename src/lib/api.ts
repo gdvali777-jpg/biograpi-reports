@@ -1,5 +1,6 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
+import { idbClear, idbGet, idbSet } from "./idbcache";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
 
 let demoCache: SalesData | null = null;
@@ -28,8 +29,21 @@ async function fetchAll<T>(table: string, select: string, build?: (q: any) => an
       out[i] = (data ?? []) as T[];
     }
   }
-  await Promise.all(Array.from({ length: Math.min(6, pages) }, worker));
+  await Promise.all(Array.from({ length: Math.min(10, pages) }, worker));
   return out.flat();
+}
+
+/** მონაცემების „ვერსია“: ბოლო სინქრონიზაციის კვალი (გარიგებები, ისტორია, ტასკები). */
+async function dataStamp(): Promise<string | null> {
+  try {
+    const one = async (table: string, col: string) => {
+      const { data, error } = await sb().from(table).select(col).order(col, { ascending: false, nullsFirst: false }).limit(1);
+      if (error) return "x";
+      return String((data?.[0] as any)?.[col] ?? "");
+    };
+    const [d, h, t] = await Promise.all([one("deals", "synced_at"), one("deal_stage_history", "id"), one("deal_tasks", "synced_at")]);
+    return `${d}|${h}|${t}`;
+  } catch { return null; }
 }
 
 async function loadSettings(): Promise<Settings> {
@@ -55,27 +69,44 @@ export const api = {
   salesData(force = false): Promise<SalesData> {
     if (isDemo) return Promise.resolve(demo());
     if (!force && cache && Date.now() - cache.at < 120_000) return cache.p;
-    const p = api._loadSales();
+    const p = api._loadSales(force);
     cache = { at: Date.now(), p };
     p.catch(() => (cache = null));
     return p;
   },
 
-  async _loadSales(): Promise<SalesData> {
-    const [deals, stages, history, products, settings, holidays, fieldMap, tasks] = await Promise.all([
-      fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
+  /** მცირე ცხრილები ყოველთვის ახლიდან; დიდი (გარიგებები, ისტორია, პროდუქტები, ტასკები) —
+   *  ბრაუზერის ქეშიდან, თუ სინქრონიზაციის შემდეგ არაფერი შეცვლილა (stamp ემთხვევა). */
+  async _loadSales(force = false): Promise<SalesData> {
+    const small = Promise.all([
       fetchAll<Stage>("bx_stages", "*", (q) => q.order("sort")),
-      fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time,source", (q) => q.order("id")),
-      fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
       loadSettings(),
       fetchAll<any>("holidays", "day"),
       fetchAll<any>("bx_field_map", "key,field_code,label_ka"),
-      fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
     ]);
-    return { deals, stages, history, products, settings, holidays: holidays.map((h) => h.day), fieldMap, tasks };
+    const [{ data: sess }, stamp] = await Promise.all([sb().auth.getSession(), dataStamp()]);
+    const key = `sales:v1:${sess.session?.user.id ?? "anon"}`;
+    type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
+    let big: Big | null = null;
+    if (!force && stamp) {
+      const c = await idbGet<{ stamp: string; data: Big }>(key);
+      if (c && c.stamp === stamp) big = c.data;
+    }
+    if (!big) {
+      const [deals, history, products, tasks] = await Promise.all([
+        fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
+        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time", (q) => q.order("id")),
+        fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
+        fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
+      ]);
+      big = { deals, history, products, tasks };
+      if (stamp) void idbSet(key, { stamp, data: big });
+    }
+    const [stages, settings, holidays, fieldMap] = await small;
+    return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap };
   },
 
-  invalidate() { cache = null; },
+  invalidate() { cache = null; void idbClear(); },
 
   // ---------------- users (admin)
   async users(): Promise<AdminUser[]> {
@@ -92,6 +123,7 @@ export const api = {
   // ---------------- sync (admin)
   sync: (action: "run" | "reset" | "remap" | "test" | "schedule", extra: Record<string, unknown> = {}) => {
     cache = null;
+    if (action === "run" || action === "reset" || action === "remap") api.invalidate();
     return isDemo ? demoOk({ done: true, stats: { deals: 0 } }) : fn("bitrix-sync", { action, ...extra });
   },
   async syncRuns() {
