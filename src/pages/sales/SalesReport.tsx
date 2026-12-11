@@ -72,6 +72,8 @@ export function SalesReport() {
       const idx = list.findIndex((x) => x.id === d.id);
       return {
         ...d,
+        // prototype getter-ები spread-ით არ კოპირდება — ცალკე
+        leadMin: d.leadMin, cycleMin: d.cycleMin, closedAt: d.closedAt, cycleStart: d.cycleStart, maxRank: d.maxRank, segments: d.segments,
         task,
         taskRegMs: task?.created_at ? Date.parse(task.created_at) : null,
         taskDueMs: task?.deadline ? Date.parse(task.deadline) : null,

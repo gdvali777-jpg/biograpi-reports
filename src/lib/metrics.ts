@@ -40,11 +40,21 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
     if (a) a.push(p); else prodBy.set(p.deal_id, [p]);
   }
   const cycleRank = GROUP_RANK[data.settings.cycle_start_group] ?? 2;
+  const projMemo = new Map<string | null, string>();
+  const projectOf = (raw: string | null) => {
+    let v = projMemo.get(raw);
+    if (v === undefined) { v = normalizeProject(raw, data.settings.project_aliases); projMemo.set(raw, v); }
+    return v;
+  };
   const grpOf = (id: string): Group => stages.get(id)?.grp ?? (id === UNKNOWN_STAGE ? "lead" : "other");
   const nameOf = (id: string) => (id === UNKNOWN_STAGE ? "(უცნობი ეტაპი)" : stages.get(id)?.name ?? id);
 
-  return data.deals.map((d) => {
-    const created = Date.parse(d.date_create);
+  type Heavy = Pick<EnrichedDeal, "segments" | "leadMin" | "cycleMin" | "cycleStart" | "closedAt" | "maxRank">;
+
+  // მძიმე ნაწილი (ისტორია → ეტაპები, Lead/Cycle Time) — მხოლოდ საჭიროებისას, თითო გარიგებაზე ერთხელ
+  function computeHeavy(d: any): Heavy {
+    const created: number = d.createdMs;
+    const outcome: EnrichedDeal["outcome"] = d.outcome;
     const hist = (histBy.get(d.id) ?? []).slice().sort((a, b) => Date.parse(a.created_time) - Date.parse(b.created_time) || a.id - b.id);
     const events: { stage_id: string; t: number }[] = hist.map((h) => ({ stage_id: h.stage_id, t: Date.parse(h.created_time) }));
     if (!events.length) events.push({ stage_id: d.stage_id, t: created });
@@ -55,9 +65,6 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
     }
     // ზედიზედ იგივე ეტაპის გაერთიანება
     const ev = events.filter((e, i) => i === 0 || e.stage_id !== events[i - 1].stage_id);
-
-    const grp = grpOf(d.stage_id);
-    const outcome: EnrichedDeal["outcome"] = grp === "contracted" ? "won" : grp === "lost" ? "lost" : "open";
 
     let closedAt: number | null = null;
     if (outcome === "won") closedAt = ev.find((e) => grpOf(e.stage_id) === "contracted")?.t ?? null;
@@ -83,29 +90,44 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
 
     const cs = ev.find((e) => (GROUP_RANK[grpOf(e.stage_id)] ?? 0) >= cycleRank)?.t ?? null;
     const cycleStart = cs !== null && cs <= endMs ? cs : null;
+    return {
+      segments, maxRank, closedAt, cycleStart,
+      leadMin: workMinutes(created, endMs, cal),
+      cycleMin: cycleStart !== null ? workMinutes(cycleStart, endMs, cal) : null,
+    };
+  }
+
+  // getter-ები prototype-ზე (თითო ობიექტზე ხარჯი არ აქვს). ყურადღება: {...deal} ამ ველებს არ აკოპირებს.
+  class EDeal { __h?: Heavy; }
+  for (const k of ["segments", "leadMin", "cycleMin", "cycleStart", "closedAt", "maxRank"] as const) {
+    Object.defineProperty(EDeal.prototype, k, { get(this: any) { return (this.__h ??= computeHeavy(this))[k]; }, enumerable: false, configurable: true });
+  }
+
+  return data.deals.map((d) => {
+    const created = Date.parse(d.date_create);
+    const grp = grpOf(d.stage_id);
+    const outcome: EnrichedDeal["outcome"] = grp === "contracted" ? "won" : grp === "lost" ? "lost" : "open";
 
     const products = prodBy.get(d.id) ?? [];
-    const sqmRow = products.find((p) => /მ²|მ2|კვ|m2|m²|sq/i.test(p.measure ?? "") && (p.quantity ?? 0) > 1);
+    const sqmRow = products.length ? products.find((p) => /მ²|მ2|კვ|m2|m²|sq/i.test(p.measure ?? "") && (p.quantity ?? 0) > 1) : undefined;
     const area = d.area ?? sqmRow?.quantity ?? null;
     const priceSqm = d.price_sqm ?? sqmRow?.price ?? (area && d.total_price ? d.total_price / area : null);
     const productsTotal = products.reduce((s, p) => s + (p.sum ?? 0), 0);
     const total = d.total_price ?? (productsTotal || null) ?? d.amount ?? null;
 
     const source = d.source_name || "(არ არის მითითებული)";
-    return {
-      ...d,
-      project: normalizeProject(d.project_raw, data.settings.project_aliases),
+    return Object.assign(new EDeal(), d, {
+      project: projectOf(d.project_raw),
       source,
       sourceGroup: data.settings.source_groups[source] ?? "სხვა",
       channelLabel: d.channel || "(არ არის შევსებული)",
       responsible: d.assigned_name || "(უცნობი)",
       stageName: nameOf(d.stage_id),
-      grp, outcome, maxRank, segments,
-      leadMin: workMinutes(created, endMs, cal), leadOpen: outcome === "open",
-      cycleMin: cycleStart !== null ? workMinutes(cycleStart, endMs, cal) : null, cycleOpen: outcome === "open",
-      cycleStart, closedAt, createdMs: created,
+      grp, outcome,
+      leadOpen: outcome === "open", cycleOpen: outcome === "open",
+      createdMs: created,
       apt: { area, priceSqm, total: total ?? (d.amount || null), products },
-    };
+    }) as unknown as EnrichedDeal;
   });
 }
 
