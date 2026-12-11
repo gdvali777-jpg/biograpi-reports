@@ -78,20 +78,26 @@ export const api = {
   /** მცირე ცხრილები ყოველთვის ახლიდან; დიდი (გარიგებები, ისტორია, პროდუქტები, ტასკები) —
    *  ბრაუზერის ქეშიდან, თუ სინქრონიზაციის შემდეგ არაფერი შეცვლილა (stamp ემთხვევა). */
   async _loadSales(force = false): Promise<SalesData> {
+    // მცირე ცხრილები — თითო ერთი მოთხოვნით (1000 ჩანაწერზე ნაკლებია)
+    const plain = async <T,>(table: string, select: string, order?: string): Promise<T[]> => {
+      let q = sb().from(table).select(select);
+      if (order) q = q.order(order);
+      const { data, error } = await q;
+      if (error) throw new Error(`${table}: ${error.message}`);
+      return (data ?? []) as T[];
+    };
     const small = Promise.all([
-      fetchAll<Stage>("bx_stages", "*", (q) => q.order("sort")),
+      plain<Stage>("bx_stages", "*", "sort"),
       loadSettings(),
-      fetchAll<any>("holidays", "day"),
-      fetchAll<any>("bx_field_map", "key,field_code,label_ka"),
+      plain<any>("holidays", "day"),
+      plain<any>("bx_field_map", "key,field_code,label_ka"),
     ]);
-    const [{ data: sess }, stamp] = await Promise.all([sb().auth.getSession(), dataStamp()]);
+    const { data: sess } = await sb().auth.getSession();
     const key = `sales:v1:${sess.session?.user.id ?? "anon"}`;
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
+    const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;
-    if (!force && stamp) {
-      const c = await idbGet<{ stamp: string; data: Big }>(key);
-      if (c && c.stamp === stamp) big = c.data;
-    }
+    if (!force && stamp && cached && cached.stamp === stamp) big = cached.data;
     if (!big) {
       const [deals, history, products, tasks] = await Promise.all([
         fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
