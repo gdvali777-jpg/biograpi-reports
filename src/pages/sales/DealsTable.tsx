@@ -5,6 +5,8 @@ import { fmtWork, toWorkDays } from "../../lib/worktime";
 import { downloadCsv, fmtDate, fmtDay, fmtMoney, fmtNum } from "../../lib/format";
 import { GROUP_LABEL } from "../../lib/types";
 import { SortState, SortTh, sortRows } from "../../components/ui";
+import { useAuth } from "../../auth";
+import { canExport, canViewPii, displayPersonName } from "../../lib/domain";
 
 const PAGE = 50;
 
@@ -19,6 +21,7 @@ const get = (d: EnrichedDeal, k: string): unknown => {
 
 export function DealsTable() {
   const { deals: created, sales, cal, openDeal } = useSales();
+  const { profile } = useAuth();
   const [mode, setMode] = useState<"sales" | "created">("sales");
   const deals = mode === "sales" ? sales : created;
   const [q, setQ] = useState("");
@@ -27,9 +30,10 @@ export function DealsTable() {
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const f = s ? deals.filter((d) => [d.id, d.title, d.contact_name, d.apartment_no, d.comments, d.responsible, d.project].some((x) => String(x ?? "").toLowerCase().includes(s))) : deals;
+    const seePii = canViewPii(profile);
+    const f = s ? deals.filter((d) => [d.id, d.title, seePii ? d.contact_name : "", seePii ? d.personal_id : "", d.apartment_no, d.comments, d.responsible, d.project].some((x) => String(x ?? "").toLowerCase().includes(s))) : deals;
     return sortRows(f, sort, get);
-  }, [deals, q, sort]);
+  }, [deals, q, sort, profile]);
   const setModeReset = (m: "sales" | "created") => { setMode(m); setPage(0); setSort({ key: m === "sales" ? "contract_date" : "createdMs", dir: -1 }); };
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const view = rows.slice(page * PAGE, page * PAGE + PAGE);
@@ -39,7 +43,7 @@ export function DealsTable() {
     const d = (m: number | null) => (m === null ? "" : (toWorkDays(m, cal) ?? 0).toFixed(2));
     downloadCsv(mode === "sales" ? "gayidvebi.csv" : "garigebebi.csv", [
       ["ID", "სახელი", "შექმნის თარიღი", "ხელშეკრულების თარიღი", "ეტაპი", "ჯგუფი", "წყარო", "რა არხით გაიგო", "პასუხისმგებელი", "პროექტი", "ბლოკი", "სართული", "ბინის №", "ტიპი", "ფართი მ²", "ფასი 1 მ²", "ჯამური ფასი", "ვალუტა", "Lead Time (სამ. დღე)", "Cycle Time (სამ. დღე)", "ღიაა", "კონტაქტი", "კომენტარი"],
-      ...rows.map((x) => [x.id, x.title, fmtDate(x.date_create), x.contract_date ? fmtDay(x.contract_date) : "", x.stageName, GROUP_LABEL[x.grp], x.source, x.channelLabel, x.responsible, x.project, x.block, x.floor, x.apartment_no, x.apt_type, x.apt.area, x.apt.priceSqm, x.apt.total, x.currency, d(x.leadMin), d(x.cycleMin), x.outcome === "open" ? "კი" : "", x.contact_name, x.comments]),
+      ...rows.map((x) => [x.id, x.title, fmtDate(x.date_create), x.contract_date ? fmtDay(x.contract_date) : "", x.stageName, GROUP_LABEL[x.grp], x.source, x.channelLabel, x.responsible, x.project, x.block, x.floor, x.apartment_no, x.apt_type, x.apt.area, x.apt.priceSqm, x.apt.total, x.currency, d(x.leadMin), d(x.cycleMin), x.outcome === "open" ? "კი" : "", displayPersonName(profile, x.contact_name), x.comments]),
     ]);
   }
 
@@ -52,7 +56,7 @@ export function DealsTable() {
         </div>
         <input className="input grow" style={{ flex: "1 1 260px" }} placeholder="ძებნა: ID, კონტაქტი, ბინის №, კომენტარი…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         <span className="muted small">{rows.length} გარიგება</span>
-        <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>
+        {canExport(profile) && <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>}
       </div>
       <div className="table-wrap" style={{ maxHeight: "70vh" }}>
         <table className="t">

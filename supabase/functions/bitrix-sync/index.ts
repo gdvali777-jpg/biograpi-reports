@@ -9,6 +9,7 @@
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
+import { BITRIX_FIELDS, CANCEL_STAGE_ID, CHANGE_STAGE_ID, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber } from "../_shared/domain.ts";
 
 const BUDGET_MS = 110_000;
 /** webhook-ის ბაზა: https://portal/rest/<user>/<code>/ — ზედმეტი (მაგ. profile.json) იჭრება. */
@@ -73,34 +74,42 @@ async function bxBatch(cmds: Record<string, string>): Promise<Record<string, any
 const cmd = (method: string, params: Record<string, unknown>) => `${method}?${toQuery(params).join("&")}`;
 
 // ------------------------------------------------------------------ helpers
-function defaultGroup(id: string, name: string, semantics: string | null): string {
-  const n = name.trim();
-  if (/მომლოდინე/.test(n)) return "waitlist";
-  if (/გაუქმება|ცვლილება/.test(n)) return "other";
-  if (semantics === "F" || /(^|:)LOSE$/.test(id) || /^trash$/i.test(n)) return "lost";
-  if (semantics === "S" || /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/.test(n)) return "contracted";
-  if (/ბინის დაჯავშნა|ხელშეკრულების გაფორმება|ბე-?ს შეთანხმება/.test(n)) return "booked";
-  if (/აქტიური მოლაპარაკება|ჯავშნის რიგი/.test(n)) return "active";
-  return "lead";
-}
-
 const FIELD_RULES: Record<string, (l: string) => boolean> = {
   channel: (l) => l.includes("რა არხით"),
+  info_channel: (l) => l.includes("რა არხით"),
   project: (l) => l === "პროექტი" || l.startsWith("პროექტ"),
   apartment_no: (l) => l.includes("ბინის №") || l.includes("ბინის ნომერი") || l === "ბინა №",
+  apartment: (l) => l.includes("ბინის №") || l.includes("ბინის ნომერი") || l === "ბინა №",
   block: (l) => l === "ბლოკი" || l.startsWith("ბლოკ"),
   floor: (l) => l.includes("სართული") && !l.includes("სართულიან"),
   apt_type: (l) => l.includes("ბინის ტიპ") || l.includes("ოთახ"),
   price_sqm: (l) => (l.includes("კვ") || l.includes("მ²") || l.includes("m2")) && (l.includes("ფას") || l.includes("ღირ")),
   area: (l) => l.includes("ფართ") && !l.includes("კომერც"),
-  total_price: (l) => l.includes("ჯამური") || l.includes("სრული ღირებულება"),
+  sq_m: (l) => l.includes("ფართ") && !l.includes("კომერც"),
+  total_price: (l) => l.includes("ჯამური") || l.includes("სრული ღირებულება") || l.includes("ბინის ღირებულება"),
+  price: (l) => l.includes("ბინის ღირებულება") || l.includes("ჯამური") || l.includes("სრული ღირებულება"),
+  personal_id: (l) => l.includes("პირადი ნომერი") || l.includes("საიდენტიფიკაციო"),
+  commission: (l) => l.includes("საკომისიო"),
+  changed_deal_id: (l) => l.includes("changed deal") || l.includes("შეცვლილ") || l.includes("ძველი ხელშ") || l.includes("ცვლილების გარიგ"),
+  change_type: (l) => l.includes("ცვლილების ტიპ") || l.includes("change type") || l === "type" || l === "ტიპი",
 };
 
-function num(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
-  const s = String(Array.isArray(v) ? v[0] : v).split("|")[0].replace(/\s/g, "").replace(",", ".");
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : null;
+/** იგივე Bitrix-ის ველი რამდენიმე ლოგიკურ სვეტს ავსებს (Excel-ის სქემა + ძველი სახელები). */
+const FIELD_ALIASES: [string, string][] = [
+  ["info_channel", "channel"],
+  ["apartment", "apartment_no"],
+  ["sq_m", "area"],
+  ["price", "total_price"],
+];
+
+const num = (v: unknown) => parseBitrixNumber(v);
+const day = (v: unknown) => {
+  if (!v) return null;
+  const m = String(v).match(/\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : null;
+};
+function mappedCode(ctx: Ctx, key: string): string | null {
+  return ctx.map[key] || (BITRIX_FIELDS as Record<string, string>)[key] || null;
 }
 const dt = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
 const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -115,7 +124,7 @@ Deno.serve(async (req) => {
   const viaCron = !!SYNC_SECRET && req.headers.get("x-sync-secret") === SYNC_SECRET;
   if (!viaCron) {
     const me = await callerProfile(req, db);
-    if (!me || me.role !== "admin") return json({ error: "წვდომა აკრძალულია" }, 403);
+    if (!canManageUsers(me)) return json({ error: "წვდომა აკრძალულია" }, 403);
   }
   const action = body.action ?? "run";
 
@@ -204,25 +213,48 @@ function fieldValue(ctx: Ctx, raw: any, code: string | null): string | null {
 }
 
 function mapDeal(ctx: Ctx, d: any) {
-  const fv = (k: string) => fieldValue(ctx, d, ctx.map[k] ?? null);
+  const fv = (k: string) => fieldValue(ctx, d, mappedCode(ctx, k));
+  const categoryId = Number(d.CATEGORY_ID ?? 0);
+  const stageId = d.STAGE_ID ?? null;
+  const changedDealId = normalizeChangedDealId(fv("changed_deal_id"));
+  const changeType = fv("change_type");
+  const infoChannel = fv("info_channel") ?? fv("channel");
+  const apartment = fv("apartment") ?? fv("apartment_no");
+  const sqm = num(fv("sq_m")) ?? num(fv("area"));
+  const opportunity = num(d.OPPORTUNITY);
+  const price = opportunity ?? num(fv("price")) ?? num(fv("total_price"));
   return {
     id: Number(d.ID),
     title: d.TITLE ?? null,
-    category_id: Number(d.CATEGORY_ID ?? 0),
-    stage_id: d.STAGE_ID ?? null,
+    category_id: categoryId,
+    stage_id: stageId,
     type_id: d.TYPE_ID ?? null,
     source_id: d.SOURCE_ID ?? null,
     source_name: d.SOURCE_ID ? (ctx.sources.get(d.SOURCE_ID) ?? d.SOURCE_ID) : null,
-    channel: fv("channel"),
+    channel: fv("channel") ?? infoChannel,
+    info_channel: infoChannel,
     project_raw: fv("project"),
     block: fv("block"),
     floor: fv("floor"),
-    apartment_no: fv("apartment_no"),
+    apartment_no: fv("apartment_no") ?? apartment,
+    apartment,
     apt_type: fv("apt_type"),
-    area: num(fv("area")),
+    area: num(fv("area")) ?? sqm,
+    sq_m: sqm,
     price_sqm: num(fv("price_sqm")),
-    total_price: num(fv("total_price")),
-    amount: num(d.OPPORTUNITY),
+    total_price: num(fv("total_price")) ?? price,
+    price,
+    personal_id: fv("personal_id"),
+    commission: num(fv("commission")),
+    cancel_commission: num(fv("cancel_commission")),
+    cancel_penalty: num(fv("cancel_penalty")),
+    cancel_type: fv("cancel_type"),
+    product_type: fv("product_type"),
+    changed_deal_id: changedDealId,
+    change_type: changeType,
+    change_date: day(fv("change_date")),
+    deal_type: classifyDealType({ stageId, categoryId }),
+    amount: opportunity,
     currency: d.CURRENCY_ID ?? null,
     assigned_by_id: d.ASSIGNED_BY_ID ? Number(d.ASSIGNED_BY_ID) : null,
     assigned_name: d.ASSIGNED_BY_ID ? (ctx.users.get(Number(d.ASSIGNED_BY_ID)) ?? null) : null,
@@ -262,7 +294,7 @@ async function phaseMeta(db: any, cats: number[]) {
   const ex = new Map((existing ?? []).map((x: any) => [x.id, x]));
   await upsert(db, "bx_stages", stages.map((s) => {
     const e: any = ex.get(s.id);
-    return { ...s, grp: e?.grp_locked ? e.grp : defaultGroup(s.id, s.name, s.semantics), grp_locked: e?.grp_locked ?? false };
+    return { ...s, grp: e?.grp_locked ? e.grp : classifyStageGroup(s.id, s.name, s.semantics, s.category_id), grp_locked: e?.grp_locked ?? false };
   }));
 
   // წყაროები
@@ -289,7 +321,15 @@ async function phaseMeta(db: any, cats: number[]) {
     if (hit) used.add(hit.code);
     if ((hit?.code ?? null) !== m.field_code) {
       await db.from("bx_field_map").update({ field_code: hit?.code ?? null }).eq("key", m.key);
+      m.field_code = hit?.code ?? null;
     }
+  }
+  const byKey = new Map((fmap ?? []).map((m: any) => [m.key, m]));
+  for (const [alias, primary] of FIELD_ALIASES) {
+    const row = byKey.get(alias);
+    const source = byKey.get(primary);
+    if (!row?.auto || row.field_code || !source?.field_code) continue;
+    await db.from("bx_field_map").update({ field_code: source.field_code }).eq("key", alias);
   }
 
   // თანამშრომლები
@@ -317,7 +357,8 @@ async function runSync(db: any, trigger: string, force: boolean) {
   await setState(db, "lock", { until: new Date(Date.now() + BUDGET_MS + 30_000).toISOString() });
 
   const { data: syncSet } = await db.from("app_settings").select("value").eq("key", "sync").maybeSingle();
-  const cats: number[] = syncSet?.value?.categories ?? [0];
+  const configured = syncSet?.value?.categories;
+  const cats: number[] = Array.isArray(configured) && configured.length ? configured.map(Number) : [...DEFAULT_SYNC_PIPELINES];
   const since: string = syncSet?.value?.since ?? "2026-01-01";
   const sinceIso = `${since}T00:00:00+04:00`;
 
@@ -331,7 +372,7 @@ async function runSync(db: any, trigger: string, force: boolean) {
   if (st.phase === "done") {
     const { data: run } = await db.from("sync_runs").insert({ trigger, phase: "meta" }).select("id").single();
     runId = run.id;
-    st = { phase: "meta", run_id: runId, deal_cursor: 0, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
+    st = { phase: "meta", run_id: runId, deal_cursor: 0, events_cursor: 0, events_done: false, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
   }
   const save = async (status = "running", message?: string) => {
     await setState(db, "cycle", st);
@@ -351,9 +392,26 @@ async function runSync(db: any, trigger: string, force: boolean) {
 
     let ctx = await loadCtx(db);
 
-    while (st.phase === "deals" && !outOfTime()) {
-      const filter: Record<string, unknown> = { ">ID": st.deal_cursor, ">=DATE_CREATE": sinceIso, CATEGORY_ID: cats };
-      if (st.modify_from) filter[">=DATE_MODIFY"] = st.modify_from;
+    while (st.phase === "deals" && !st.events_done && !outOfTime()) {
+      // ეტაპი 30/31 — DATE_CREATE-ის გარეშე, რომ 2026-მდე შექმნილი გაუქმება/სვოპი არ დაიკარგოს.
+      const filter = bitrixDealListFilter({ cursorId: st.events_cursor ?? 0, categories: [0], sinceIso, stageIds: [CANCEL_STAGE_ID, CHANGE_STAGE_ID] });
+      const r = await bx("crm.deal.list", { order: { ID: "ASC" }, filter, select: ["*", "UF_*", "UTM_*"], start: -1 });
+      const list: any[] = r.result ?? [];
+      if (list.length) {
+        const rows = list.map((d) => mapDeal(ctx, d));
+        if (persist.history_mode === "snapshot") await snapshotHistory(db, rows);
+        await upsert(db, "deals", rows);
+        st.events_cursor = Number(list[list.length - 1].ID);
+        st.pending.push(...rows.map((row) => row.id));
+        st.stats.deals += rows.length;
+        for (const row of rows) if (row.date_modify && (!st.max_modify || row.date_modify > st.max_modify)) st.max_modify = row.date_modify;
+      }
+      if (list.length < 50) st.events_done = true;
+      await save();
+    }
+
+    while (st.phase === "deals" && st.events_done && !outOfTime()) {
+      const filter = bitrixDealListFilter({ cursorId: st.deal_cursor, categories: cats, sinceIso, modifyFrom: st.modify_from });
       const r = await bx("crm.deal.list", { order: { ID: "ASC" }, filter, select: ["*", "UF_*", "UTM_*"], start: -1 });
       const list: any[] = r.result ?? [];
       if (list.length) {

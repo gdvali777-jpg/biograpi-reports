@@ -68,7 +68,7 @@ export function BitrixAdmin() {
           <label className="field">საიდან წამოვიღოთ გარიგებები <span className="hint">შექმნის თარიღი — შეცვლისას სრული ხელახალი სინქრონიზაცია მოხდება</span>
             <input className="input" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
           </label>
-          <label className="field">ფანელის (კატეგორიის) ID-ები <span className="hint">0 = ძირითადი გაყიდვების ფანელი; რამდენიმე — მძიმით</span>
+          <label className="field">ფანელის (კატეგორიის) ID-ები <span className="hint">0 = გაყიდვები, 3 = After Sale, 4 = გაუქმებული ხელშეკრულებები. რამდენიმე — მძიმით. ნაგულისხმევი: 0, 3, 4</span>
             <input className="input" value={cats} onChange={(e) => setCats(e.target.value)} />
           </label>
           <div className="row">

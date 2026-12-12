@@ -1,4 +1,6 @@
-export type Group = "lead" | "active" | "booked" | "contracted" | "lost" | "waitlist" | "other";
+export type Group = "lead" | "active" | "booked" | "contracted" | "lost" | "waitlist" | "cancel" | "change" | "aftersale" | "other";
+export type DealType = "sale" | "cancel" | "change" | "other";
+export type Role = "super_admin" | "executive" | "department_head" | "viewer" | "admin" | "user";
 
 export const GROUP_LABEL: Record<Group, string> = {
   lead: "ლიდი / დამუშავება",
@@ -7,9 +9,12 @@ export const GROUP_LABEL: Record<Group, string> = {
   contracted: "კონტრაქტი",
   lost: "წაგებული",
   waitlist: "მომლოდინეთა სია",
+  cancel: "გაუქმება",
+  change: "ბინის ცვლილება",
+  aftersale: "გაყიდვის შემდეგ",
   other: "სხვა",
 };
-export const GROUP_ORDER: Group[] = ["lead", "active", "booked", "contracted", "lost", "waitlist", "other"];
+export const GROUP_ORDER: Group[] = ["lead", "active", "booked", "contracted", "cancel", "change", "aftersale", "lost", "waitlist", "other"];
 /** ფანელის რანგი — წინსვლა მხოლოდ ამ 4 ჯგუფით. */
 export const GROUP_RANK: Partial<Record<Group, number>> = { lead: 1, active: 2, booked: 3, contracted: 4 };
 
@@ -21,13 +26,24 @@ export type Stage = {
 export type Deal = {
   id: number; title: string | null; category_id: number; stage_id: string; type_id: string | null;
   source_id: string | null; source_name: string | null; channel: string | null; project_raw: string | null;
-  block: string | null; floor: string | null; apartment_no: string | null; apt_type: string | null;
-  area: number | null; price_sqm: number | null; total_price: number | null; amount: number | null; currency: string | null;
-  assigned_by_id: number | null; assigned_name: string | null; contact_id: number | null; contact_name: string | null;
+  block: string | null; floor: string | null; apartment_no: string | null; apartment: string | null; apt_type: string | null;
+  area: number | null; sq_m: number | null; price_sqm: number | null; total_price: number | null; price: number | null; amount: number | null; currency: string | null;
+  assigned_by_id: number | null; assigned_name: string | null;   contact_id: number | null; contact_name: string | null;
   comments: string | null; utm_source: string | null; utm_campaign: string | null;
   date_create: string; date_modify: string | null; closedate: string | null; closed: boolean | null;
   contract_date: string | null;        // ხელშეკრულების გაფორმების თარიღი (YYYY-MM-DD)
   contract_cancel_date: string | null; // კონტრაქტის გაუქმების თარიღი
+  change_date: string | null;          // გადაცვლის თარიღი
+  personal_id: string | null;
+  info_channel: string | null;
+  commission: number | null;
+  cancel_commission: number | null;
+  cancel_penalty: number | null;
+  cancel_type: string | null;
+  product_type: string | null;
+  changed_deal_id: string | null;
+  change_type: string | null;
+  deal_type: DealType;
 };
 
 export type HistoryRow = { id: number; deal_id: number; stage_id: string; type_id: number | null; created_time: string; source?: string };
@@ -36,13 +52,16 @@ export type ProductRow = { row_id: number; deal_id: number; product_id: number |
 export type Settings = {
   work_schedule: { days: number[]; start: string; end: string; tz_offset_min: number };
   cycle_start_group: Group;
-  sync: { categories: number[]; since: string };
+  sync: { categories: number[]; since: string }; // categories: 0 გაყიდვები, 3 After Sale, 4 გაუქმებული
   source_groups: Record<string, string>;
   project_aliases: Record<string, string>;
   bitrix_portal_url: string;
 };
 
-export type Profile = { id: string; email: string; full_name: string; role: "admin" | "user"; modules: string[]; active: boolean };
+export type Profile = {
+  id: string; email: string; full_name: string; role: Role; modules: string[]; active: boolean;
+  reports: string[]; project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+};
 
 export type AdminUser = Profile & { invited_at?: string; confirmed_at?: string; last_sign_in_at?: string; created_at?: string };
 
@@ -60,4 +79,5 @@ export const MODULES = [
   { key: "sales", name: "გაყიდვები", enabled: true },
   { key: "marketing", name: "მარკეტინგი", enabled: false },
   { key: "finance", name: "ფინანსები", enabled: false },
+  { key: "operations", name: "ოპერაციები", enabled: false },
 ];

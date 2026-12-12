@@ -4,6 +4,11 @@ import { AdminUser, MODULES } from "../../lib/types";
 import { fmtDateTime } from "../../lib/format";
 import { Alert, Loading, Modal, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
+import { PROJECT_COLORS } from "../../lib/brand";
+import {
+  MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, ROLE_LABEL,
+  AppRole, defaultGrants, isProtectedSuperAdmin, normalizeRole,
+} from "../../lib/domain";
 
 function status(u: AdminUser) {
   if (!u.active) return <span className="pill off">გათიშული</span>;
@@ -16,6 +21,8 @@ function genPassword() {
   const b = new Uint32Array(14); crypto.getRandomValues(b);
   return [...b].map((x) => a[x % a.length]).join("");
 }
+
+const PROJECTS = Object.keys(PROJECT_COLORS);
 
 export function UsersAdmin() {
   const { profile } = useAuth();
@@ -33,7 +40,7 @@ export function UsersAdmin() {
   return (
     <div className="stack" style={{ gap: 14 }}>
       <div className="row">
-        <p className="muted" style={{ margin: 0 }}>მომხმარებელი იღებს მოწვევას ელ-ფოსტაზე, ბმულიდან თავად აყენებს პაროლს. ადმინისტრატორს ნებისმიერისთვის შეუძლია პაროლის დაყენება.</p>
+        <p className="muted" style={{ margin: 0 }}>ოთხი როლი: სუპერ ადმინი, აღმასრულებელი, დეპარტამენტის ხელმძღვანელი, დამკვირვებელი. მიმართულება, რეპორტი, პროექტი და ექსპორტი/პერსონალური მონაცემი ცალ-ცალკე ირთვება. G.dvali@biograpi.ge ყოველთვის სუპერ ადმინია.</p>
         <span className="spacer" />
         <button className="btn primary" onClick={() => setInvite(true)}>+ მომხმარებლის მოწვევა</button>
       </div>
@@ -42,23 +49,30 @@ export function UsersAdmin() {
         <div className="card" style={{ padding: 8 }}>
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>მომხმარებელი</th><th>როლი</th><th>მიმართულებები</th><th>სტატუსი</th><th>ბოლო შესვლა</th><th className="r">მოქმედებები</th></tr></thead>
+              <thead><tr><th>მომხმარებელი</th><th>როლი</th><th>მიმართულებები</th><th>რეპორტები</th><th>პროექტი</th><th>ქმედება</th><th>სტატუსი</th><th>ბოლო შესვლა</th><th className="r">მოქმედებები</th></tr></thead>
               <tbody>
-                {res.data!.map((u) => (
-                  <tr key={u.id}>
-                    <td><b>{u.full_name || "—"}</b><div className="small muted">{u.email}</div></td>
-                    <td>{u.role === "admin" ? <span className="pill" style={{ background: "var(--bl-red)", color: "var(--bl-warm)" }}>ადმინი</span> : "მომხმარებელი"}</td>
-                    <td>{u.role === "admin" ? <span className="muted small">ყველა</span> : u.modules.length ? u.modules.map((m) => <span key={m} className="pill" style={{ marginRight: 4 }}>{MODULES.find((x) => x.key === m)?.name ?? m}</span>) : <span className="muted small">არცერთი</span>}</td>
-                    <td>{status(u)}</td>
-                    <td className="small muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : "—"}</td>
-                    <td className="r" style={{ whiteSpace: "nowrap" }}>
-                      <button className="btn sm" onClick={() => setEdit(u)}>წვდომა</button>{" "}
-                      <button className="btn sm" onClick={() => setPw(u)}>პაროლი</button>{" "}
-                      {!u.confirmed_at && !u.last_sign_in_at && <><button className="btn sm ghost" onClick={() => act(() => api.resend(u.id), `მოწვევა ხელახლა გაეგზავნა: ${u.email}`)}>ხელახლა გაგზავნა</button>{" "}</>}
-                      {u.id !== profile?.id && <button className="btn sm ghost" onClick={() => act(() => api.updateUser(u.id, { active: !u.active }), u.active ? "მომხმარებელი გაითიშა" : "მომხმარებელი ჩაირთო")}>{u.active ? "გათიშვა" : "ჩართვა"}</button>}
-                    </td>
-                  </tr>
-                ))}
+                {res.data!.map((u) => {
+                  const locked = isProtectedSuperAdmin(u.email);
+                  const role = normalizeRole(u.role);
+                  return (
+                    <tr key={u.id}>
+                      <td><b>{u.full_name || "—"}</b><div className="small muted">{u.email}</div></td>
+                      <td>{role === "super_admin" || locked ? <span className="pill" style={{ background: "var(--bl-red)", color: "var(--bl-warm)" }}>{ROLE_LABEL.super_admin}</span> : ROLE_LABEL[u.role] ?? u.role}</td>
+                      <td>{role === "super_admin" || locked ? <span className="muted small">ყველა</span> : u.modules.length ? u.modules.map((m) => <span key={m} className="pill" style={{ marginRight: 4 }}>{MODULES.find((x) => x.key === m)?.name ?? MODULE_LABEL[m as keyof typeof MODULE_LABEL] ?? m}</span>) : <span className="muted small">არცერთი</span>}</td>
+                      <td className="small">{role === "super_admin" || locked ? "ყველა" : `${u.reports?.length ?? 0} / ${REPORT_KEYS.length}`}</td>
+                      <td className="small">{role === "super_admin" || locked || !u.project_scope?.length ? "ყველა" : u.project_scope.join(", ")}</td>
+                      <td className="small">{(role === "super_admin" || locked || u.can_export) ? "ექსპორტი" : "—"} · {(role === "super_admin" || locked || u.can_view_pii) ? "პერსონალური" : "დამალული"}</td>
+                      <td>{status(u)}</td>
+                      <td className="small muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : "—"}</td>
+                      <td className="r" style={{ whiteSpace: "nowrap" }}>
+                        <button className="btn sm" onClick={() => setEdit(u)}>წვდომა</button>{" "}
+                        <button className="btn sm" onClick={() => setPw(u)}>პაროლი</button>{" "}
+                        {!u.confirmed_at && !u.last_sign_in_at && <><button className="btn sm ghost" onClick={() => act(() => api.resend(u.id), `მოწვევა ხელახლა გაეგზავნა: ${u.email}`)}>ხელახლა გაგზავნა</button>{" "}</>}
+                        {u.id !== profile?.id && !locked && <button className="btn sm ghost" onClick={() => act(() => api.updateUser(u.id, { active: !u.active }), u.active ? "მომხმარებელი გაითიშა" : "მომხმარებელი ჩაირთო")}>{u.active ? "გათიშვა" : "ჩართვა"}</button>}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -67,55 +81,120 @@ export function UsersAdmin() {
 
       {invite && <UserForm title="მომხმარებლის მოწვევა" onClose={() => setInvite(false)} onSave={async (v) => { await api.invite(v); setInvite(false); setMsg({ kind: "ok", text: `მოწვევა გაეგზავნა: ${v.email}` }); res.reload(); }} />}
       {edit && <UserForm title="წვდომის რედაქტირება" user={edit} self={edit.id === profile?.id} onClose={() => setEdit(null)}
-        onDelete={edit.id !== profile?.id ? async () => { if (confirm(`წავშალო ${edit.email}?`)) { await api.deleteUser(edit.id); setEdit(null); res.reload(); } } : undefined}
-        onSave={async (v) => { await api.updateUser(edit.id, { full_name: v.full_name, role: v.role as any, modules: v.modules }); setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload(); }} />}
+        onDelete={edit.id !== profile?.id && !isProtectedSuperAdmin(edit.email) ? async () => { if (confirm(`წავშალო ${edit.email}?`)) { await api.deleteUser(edit.id); setEdit(null); res.reload(); } } : undefined}
+        onSave={async (v) => { await api.updateUser(edit.id, v); setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload(); }} />}
       {pw && <PasswordForm user={pw} onClose={() => setPw(null)} onDone={() => { setPw(null); setMsg({ kind: "ok", text: `პაროლი დაყენდა: ${pw.email}` }); }} />}
     </div>
   );
 }
 
+type FormValue = {
+  email: string; full_name: string; role: AppRole; modules: string[]; reports: string[];
+  project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+};
+
 function UserForm({ title, user, self, onClose, onSave, onDelete }: {
   title: string; user?: AdminUser; self?: boolean; onClose: () => void;
-  onSave: (v: { email: string; full_name: string; role: string; modules: string[] }) => Promise<void>; onDelete?: () => Promise<void>;
+  onSave: (v: FormValue) => Promise<void>; onDelete?: () => Promise<void>;
 }) {
+  const locked = isProtectedSuperAdmin(user?.email);
+  const initialRole = locked ? "super_admin" : normalizeRole(user?.role ?? "viewer");
+  const initial = defaultGrants(initialRole);
   const [email, setEmail] = useState(user?.email ?? "");
   const [name, setName] = useState(user?.full_name ?? "");
-  const [role, setRole] = useState(user?.role ?? "user");
-  const [mods, setMods] = useState<string[]>(user?.modules ?? ["sales"]);
+  const [role, setRole] = useState<AppRole>(initialRole);
+  const [mods, setMods] = useState<string[]>(user ? user.modules : initial.modules);
+  const [reports, setReports] = useState<string[]>(user?.reports ?? initial.reports);
+  const [allProjects, setAllProjects] = useState(!user?.project_scope?.length);
+  const [projects, setProjects] = useState<string[]>(user?.project_scope ?? []);
+  const [canExportFlag, setCanExportFlag] = useState(user ? user.can_export : initial.can_export);
+  const [canPii, setCanPii] = useState(user ? user.can_view_pii : initial.can_view_pii);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const superRole = role === "super_admin" || locked;
+
+  const applyRole = (next: AppRole) => {
+    setRole(next);
+    if (user) return;
+    const grant = defaultGrants(next);
+    setMods(grant.modules);
+    setReports(grant.reports);
+    setCanExportFlag(grant.can_export);
+    setCanPii(grant.can_view_pii);
+    setAllProjects(true);
+    setProjects([]);
+  };
+
+  const toggle = (list: string[], set: (v: string[]) => void, key: string, on: boolean) => set(on ? [...list, key] : list.filter((item) => item !== key));
   const save = async () => {
     setBusy(true); setErr(null);
-    try { await onSave({ email, full_name: name, role, modules: mods }); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    try {
+      await onSave({
+        email, full_name: name, role: superRole ? "super_admin" : role,
+        modules: superRole ? [...MODULE_KEYS] : mods,
+        reports: superRole ? [...REPORT_KEYS] : reports,
+        project_scope: superRole || allProjects ? [] : projects,
+        can_export: superRole ? true : canExportFlag,
+        can_view_pii: superRole ? true : canPii,
+      });
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
-    <Modal title={title} onClose={onClose} actions={<>
+    <Modal title={title} wide onClose={onClose} actions={<>
       {onDelete && <button className="btn ghost" style={{ marginRight: "auto", color: "var(--bl-red)" }} onClick={() => onDelete().catch((e) => setErr(e.message))}>წაშლა</button>}
       <button className="btn" onClick={onClose}>გაუქმება</button>
       <button className="btn primary" disabled={busy || (!user && !email)} onClick={save}>{busy ? "…" : user ? "შენახვა" : "მოწვევის გაგზავნა"}</button>
     </>}>
       <div className="stack">
         {err && <Alert kind="err">{err}</Alert>}
+        {locked && <Alert>G.dvali@biograpi.ge სუპერ ადმინია — სრული წვდომა, ექსპორტი, პერსონალური მონაცემები და მომხმარებლების მართვა ვერ შეიზღუდება.</Alert>}
         <label className="field">ელ-ფოსტა<input className="input" type="email" value={email} disabled={!!user} onChange={(e) => setEmail(e.target.value)} placeholder="name@biograpi.ge" /></label>
         <label className="field">სახელი და გვარი<input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">როლი
-          <select className="input" value={role} disabled={self} onChange={(e) => setRole(e.target.value as any)}>
-            <option value="user">მომხმარებელი — მხოლოდ მონიშნული მიმართულებები</option>
-            <option value="admin">ადმინისტრატორი — ყველა მიმართულება + მართვა</option>
+          <select className="input" value={role} disabled={self || locked} onChange={(e) => applyRole(e.target.value as AppRole)}>
+            <option value="super_admin">სუპერ ადმინი — ყველა მიმართულება, რეპორტი და მომხმარებლების მართვა</option>
+            <option value="executive">აღმასრულებელი — ტოგლებით, მომხმარებლების მართვის გარეშე</option>
+            <option value="department_head">დეპარტამენტის ხელმძღვანელი — თავისი მიმართულება და რეპორტები</option>
+            <option value="viewer">დამკვირვებელი — ნახვა, ექსპორტისა და პერსონალური მონაცემის გარეშე</option>
           </select>
         </label>
-        {role !== "admin" && (
-          <div className="field">მიმართულებები
-            <div className="row">
-              {MODULES.map((m) => (
-                <label key={m.key} className="check">
-                  <input type="checkbox" checked={mods.includes(m.key)} onChange={(e) => setMods(e.target.checked ? [...mods, m.key] : mods.filter((x) => x !== m.key))} />
-                  {m.name}{!m.enabled && <span className="muted small">(მალე)</span>}
-                </label>
-              ))}
-            </div>
+
+        <div className="perm-block">
+          <h4>მიმართულებები</h4>
+          <div className="row">
+            {MODULE_KEYS.map((key) => (
+              <label key={key} className="check">
+                <input type="checkbox" disabled={superRole} checked={superRole || mods.includes(key)} onChange={(e) => toggle(mods, setMods, key, e.target.checked)} />
+                {MODULE_LABEL[key]}{MODULES.find((item) => item.key === key && !item.enabled) ? <span className="muted small"> (მალე)</span> : null}
+              </label>
+            ))}
           </div>
-        )}
+          <h4>რეპორტები</h4>
+          <div className="row">
+            {REPORT_KEYS.map((key) => (
+              <label key={key} className="check">
+                <input type="checkbox" disabled={superRole} checked={superRole || reports.includes(key)} onChange={(e) => toggle(reports, setReports, key, e.target.checked)} />
+                {REPORT_LABEL[key]}
+              </label>
+            ))}
+          </div>
+          <h4>პროექტები</h4>
+          <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || allProjects} onChange={(e) => { setAllProjects(e.target.checked); if (e.target.checked) setProjects([]); }} />ყველა პროექტი</label>
+          {!superRole && !allProjects && <div className="row">
+            {PROJECTS.map((project) => (
+              <label key={project} className="check">
+                <input type="checkbox" checked={projects.includes(project)} onChange={(e) => toggle(projects, setProjects, project, e.target.checked)} />
+                {project}
+              </label>
+            ))}
+          </div>}
+          <h4>ქმედებები და პერსონალური მონაცემები</h4>
+          <div className="row">
+            <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || canExportFlag} onChange={(e) => setCanExportFlag(e.target.checked)} />ექსპორტი (CSV / Excel)</label>
+            <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || canPii} onChange={(e) => setCanPii(e.target.checked)} />პერსონალური მონაცემები (სახელი და პირადი ნომერი)</label>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>პერსონალური მონაცემის გარეშე სახელი და პირადი ნომერი იფარება. სუპერ ადმინს ეს შეზღუდვა არ ეხება.</p>
+        </div>
       </div>
     </Modal>
   );

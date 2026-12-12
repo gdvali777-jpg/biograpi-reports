@@ -5,6 +5,8 @@ import { fmtWork, toWorkDays } from "../../lib/worktime";
 import { downloadCsv, fmtDate, fmtDateTime } from "../../lib/format";
 import { DealTask } from "../../lib/types";
 import { SortState, SortTh, sortRows } from "../../components/ui";
+import { useAuth } from "../../auth";
+import { canExport, canViewPii } from "../../lib/domain";
 
 const PAGE = 50;
 const DAY = 864e5;
@@ -37,6 +39,7 @@ const fmtAging = (ms: number) => {
 
 export function SalesReport() {
   const { deals, all, data, cal, openDeal } = useSales();
+  const { profile } = useAuth();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "createdMs", dir: -1 });
   const [page, setPage] = useState(0);
@@ -87,9 +90,10 @@ export function SalesReport() {
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const f = s ? rowsAll.filter((d) => [d.id, d.title, d.contact_name, d.responsible, d.project].some((x) => String(x ?? "").toLowerCase().includes(s))) : rowsAll;
+    const seePii = canViewPii(profile);
+    const f = s ? rowsAll.filter((d) => [d.id, d.title, seePii ? d.contact_name : "", d.responsible, d.project].some((x) => String(x ?? "").toLowerCase().includes(s))) : rowsAll;
     return sortRows(f, sort, (r, k) => (k === "sla" ? r.sla : (r as any)[k]));
-  }, [rowsAll, q, sort]);
+  }, [rowsAll, q, sort, profile]);
 
   const withTask = rowsAll.filter((r) => r.sla !== "none");
   const decided = withTask.filter((r) => r.sla === "ok" || r.sla === "late" || r.sla === "overdue");
@@ -110,13 +114,15 @@ export function SalesReport() {
 
   return (
     <div className="card">
+      <h3>24 საათის დავალებები</h3>
+      <div className="sub">ახალ გარიგებაზე Bitrix-ის „24 სთ“ ტასკი დროულად დაიხურა თუ არა</div>
       <div className="row" style={{ marginBottom: 12 }}>
         <input className="input grow" style={{ flex: "1 1 260px" }} placeholder="ძებნა: ID, გარიგება, კონტაქტი, პასუხისმგებელი…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
         <span className="muted small">
           {rows.length} გარიგება · 24 სთ ჩაჯდა: {decided.length ? `${ok} / ${decided.length} (${Math.round((ok / decided.length) * 100)}%)` : "—"}
           {withTask.length < rowsAll.length ? ` · ${rowsAll.length - withTask.length} გარიგებაზე 24 სთ ტასკი არ არის` : ""}
         </span>
-        <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>
+        {canExport(profile) && <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>}
       </div>
       <div className="table-wrap" style={{ maxHeight: "70vh" }}>
         <table className="t">

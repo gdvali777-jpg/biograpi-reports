@@ -50,7 +50,7 @@ export function Overview() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="grid g4">
-        <Kpi tone="accent" label="გაყიდვები (ხელშეკრულებები)" value={fmtNum(sales.length)} foot="ხელშეკრულების გაფორმების თარიღით · ეტაპი „კონტრაქტი“" />
+        <Kpi tone="accent" label="გაყიდვები (ხელშეკრულებები)" value={fmtNum(sales.length)} foot="გაფორმების თარიღით · გაუქმება და ბინის ცვლილება არ ემატება" />
         <Kpi label="გაყიდვების ღირებულება" value={fmtMoney(salesValue)} foot="ჯამი ბინების ფასებით" />
         <Kpi tone="dark" label="Lead Time (მედიანა)" value={fmtWork(leadMed, cal, true)} foot="გაყიდვებზე: შექმნიდან კონტრაქტამდე · სამუშაო დრო" />
         <Kpi tone="dark" label="Cycle Time (მედიანა)" value={fmtWork(cycleMed, cal, true)} foot="გაყიდვებზე: აქტიური ეტაპიდან კონტრაქტამდე" />

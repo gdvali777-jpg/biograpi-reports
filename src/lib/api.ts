@@ -1,5 +1,7 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
+import { getDemoActor } from "./demoSession";
+import { canManageUsers } from "./domain";
 import { idbClear, idbGet, idbSet } from "./idbcache";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
 
@@ -41,7 +43,7 @@ async function dataStamp(): Promise<string | null> {
       if (error) return "x";
       return String((data?.[0] as any)?.[col] ?? "");
     };
-    const [d, h, t] = await Promise.all([one("deals", "synced_at"), one("deal_stage_history", "id"), one("deal_tasks", "synced_at")]);
+    const [d, h, t] = await Promise.all([one("deals_safe", "synced_at"), one("deal_stage_history", "id"), one("deal_tasks", "synced_at")]);
     return `${d}|${h}|${t}`;
   } catch { return null; }
 }
@@ -53,14 +55,14 @@ async function loadSettings(): Promise<Settings> {
   return {
     work_schedule: s.work_schedule ?? { days: [1, 2, 3, 4, 5], start: "10:00", end: "18:00", tz_offset_min: 240 },
     cycle_start_group: s.cycle_start_group ?? "active",
-    sync: s.sync ?? { categories: [0], since: "2026-01-01" },
+    sync: s.sync ?? { categories: [0, 3, 4], since: "2026-01-01" },
     source_groups: s.source_groups ?? {},
     project_aliases: s.project_aliases ?? {},
     bitrix_portal_url: s.bitrix_portal_url ?? "https://crm.biograpi.ge",
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,project_raw,block,floor,apartment_no,apt_type,area,price_sqm,total_price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date";
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type";
 
 let cache: { at: number; p: Promise<SalesData> } | null = null;
 
@@ -93,7 +95,7 @@ export const api = {
       plain<any>("bx_field_map", "key,field_code,label_ka"),
     ]);
     const { data: sess } = await sb().auth.getSession();
-    const key = `sales:v1:${sess.session?.user.id ?? "anon"}`;
+    const key = `sales:v2:${sess.session?.user.id ?? "anon"}`;
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
     const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;
@@ -102,7 +104,7 @@ export const api = {
     const cachedBig = big;
     if (!big) {
       const [deals, history, products, tasks] = await Promise.all([
-        fetchAll<any>("deals", DEAL_COLS, (q) => q.order("id")),
+        fetchAll<any>("deals_safe", DEAL_COLS, (q) => q.order("id")),
         fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time", (q) => q.order("id")),
         fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
         fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
@@ -119,10 +121,13 @@ export const api = {
 
   // ---------------- users (admin)
   async users(): Promise<AdminUser[]> {
-    if (isDemo) return demoUsers;
+    if (isDemo) {
+      if (!canManageUsers(getDemoActor())) throw new Error("მომხმარებლების მართვა მხოლოდ სუპერ ადმინისტრატორს შეუძლია");
+      return demoUsers;
+    }
     return (await fn("admin-users", { action: "list" })).users;
   },
-  invite: (p: { email: string; full_name: string; role: string; modules: string[] }) =>
+  invite: (p: { email: string; full_name: string; role: string; modules: string[]; reports?: string[]; project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean }) =>
     isDemo ? demoOk() : fn("admin-users", { action: "invite", redirect_to: siteUrl(), ...p }),
   updateUser: (user_id: string, patch: Partial<AdminUser>) => (isDemo ? demoOk() : fn("admin-users", { action: "update", user_id, ...patch })),
   setPassword: (user_id: string, password: string) => (isDemo ? demoOk() : fn("admin-users", { action: "set_password", user_id, password })),
