@@ -1,7 +1,12 @@
 import { normalizeProject } from "./brand";
 import {
+  bookingCommentText,
   bookingFacts,
+  displayPersonName,
   medianNumber,
+  SLA_STATUS_LABEL,
+  tbilisiDay,
+  type AccessProfile,
   type BookingFacts,
   type HistoryStamp,
 } from "./domain";
@@ -37,7 +42,8 @@ export function buildBookingRows(
   const stages = new Map(data.stages.map((stage) => [stage.id, stage]));
   const history = new Map<number, HistoryStamp[]>();
   for (const row of data.history) {
-    const item: HistoryStamp = { stage_id: row.stage_id, created_time: row.created_time };
+    if (row.category_id != null && row.category_id !== 0) continue;
+    const item: HistoryStamp = { stage_id: row.stage_id, created_time: row.created_time, category_id: row.category_id ?? 0 };
     const list = history.get(row.deal_id);
     if (list) list.push(item);
     else history.set(row.deal_id, [item]);
@@ -100,4 +106,38 @@ export function bookingBreachNotices(rows: BookingRow[]): BookingNotice[] {
       manager: row.manager,
     }))
     .sort((a, b) => b.days - a.days || a.id - b.id);
+}
+
+function floorApt(floor: string | null, apartment: string | null) {
+  const level = floor ? `სართ. ${floor}` : "სართ. —";
+  const apt = apartment ? `№ ${apartment}` : "№ —";
+  return `${level} / ${apt}`;
+}
+
+/** CSV/Excel სტრიქონები. კლიენტი იფარება, როცა პერსონალური მონაცემი გამორთულია. */
+export function bookingCsvRows(
+  rows: BookingRow[],
+  profile: AccessProfile | null | undefined,
+  commentOf?: (row: BookingRow) => string | null,
+): (string | number | null)[][] {
+  const header = ["Deal ID", "პროექტი", "სართული / ბინა", "კლიენტი", "მენეჯერი", "ეტაპი", "ჯავშნის თარიღი", "ჯავშნის დღეები", "SLA სტატუსი", "რეზერვაციის ვადა", "შემდეგ ეტაპზე გადასვლის დრო", "exit_type", "ძველი ჯავშანი", "კომენტარი"];
+  return [
+    header,
+    ...rows.map((row) => [
+      row.id,
+      row.project,
+      floorApt(row.floor, row.apartment),
+      displayPersonName(profile, row.clientName),
+      row.manager,
+      row.stageName,
+      row.bookedAt ? tbilisiDay(row.bookedAt) : "",
+      row.daysInBooking,
+      row.sla ? SLA_STATUS_LABEL[row.sla] : "",
+      row.reservationDeadline ?? "",
+      row.nextStageDays,
+      row.exitType ?? "",
+      row.legacy ? "ძველი ჯავშანი" : "",
+      bookingCommentText(commentOf ? commentOf(row) : row.commentStored),
+    ]),
+  ];
 }

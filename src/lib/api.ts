@@ -62,7 +62,7 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type,booked_at,reservation_deadline,booking_comment";
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type,booked_at,reservation_deadline,booking_comment,booking_comment_by,booking_comment_at";
 
 let cache: { at: number; p: Promise<SalesData> } | null = null;
 
@@ -95,7 +95,7 @@ export const api = {
       plain<any>("bx_field_map", "key,field_code,label_ka"),
     ]);
     const { data: sess } = await sb().auth.getSession();
-    const key = `sales:v3:${sess.session?.user.id ?? "anon"}`;
+    const key = `sales:v4:${sess.session?.user.id ?? "anon"}`;
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
     const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;
@@ -105,7 +105,7 @@ export const api = {
     if (!big) {
       const [deals, history, products, tasks] = await Promise.all([
         fetchAll<any>("deals_safe", DEAL_COLS, (q) => q.order("id")),
-        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time", (q) => q.order("id")),
+        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,category_id,type_id,created_time", (q) => q.order("id")),
         fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
         fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
       ]);
@@ -229,7 +229,7 @@ export const api = {
     }
     const { error } = await sb().rpc("set_booking_comment", { p_deal_id: dealId, p_comment: text });
     if (error) throw error;
-    cache = null;
+    api.invalidate();
   },
 };
 

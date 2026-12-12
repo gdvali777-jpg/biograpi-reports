@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../auth";
 import { Kpi, SortState, SortTh, sortRows } from "../../components/ui";
 import { api } from "../../lib/api";
-import { BookingRow, bookingKpis, buildBookingRows } from "../../lib/bookingSla";
+import { BookingRow, bookingCsvRows, bookingKpis, buildBookingRows } from "../../lib/bookingSla";
 import {
   BOOKED_STAGE_IDS,
   BOOKED_STAGE_LABEL,
@@ -12,6 +12,7 @@ import {
   bookingCommentText,
   canExport,
   displayPersonName,
+  effectiveAccess,
   tbilisiDay,
   type BookingExitType,
   type BookedStageId,
@@ -100,7 +101,8 @@ export function BookingSlaReport() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const view = filtered.slice(page * PAGE, page * PAGE + PAGE);
   const allowExport = canExport(profile);
-  const sheet = exportRows(filtered, profile, comments);
+  const canEdit = ["super_admin", "executive", "department_head"].includes(effectiveAccess(profile)?.role ?? "");
+  const sheet = bookingCsvRows(filtered, profile, (row) => storedOf(row, comments));
   const s = (key: string, label: string, right?: boolean) => (
     <SortTh k={key} label={label} sort={sort} setSort={(next) => { setSort(next); setPage(0); }} right={right} />
   );
@@ -201,6 +203,7 @@ export function BookingSlaReport() {
                     <CommentCell
                       dealId={row.id}
                       stored={storedOf(row, comments)}
+                      editable={canEdit}
                       onSaved={(id, value) => setComments((prev) => ({ ...prev, [id]: value }))}
                     />
                   </td>
@@ -233,30 +236,7 @@ function storedOf(row: BookingRow, comments: Record<number, string | null>) {
   return Object.prototype.hasOwnProperty.call(comments, row.id) ? comments[row.id] : row.commentStored;
 }
 
-function exportRows(rows: BookingRow[], profile: ReturnType<typeof useAuth>["profile"], comments: Record<number, string | null>) {
-  const header = ["Deal ID", "პროექტი", "სართული / ბინა", "კლიენტი", "მენეჯერი", "ეტაპი", "ჯავშნის თარიღი", "ჯავშნის დღეები", "SLA სტატუსი", "რეზერვაციის ვადა", "შემდეგ ეტაპზე გადასვლის დრო", "exit_type", "ძველი ჯავშანი", "კომენტარი"];
-  return [
-    header,
-    ...rows.map((row) => [
-      row.id,
-      row.project,
-      floorApt(row.floor, row.apartment),
-      displayPersonName(profile, row.clientName),
-      row.manager,
-      row.stageName,
-      row.bookedAt ? tbilisiDay(row.bookedAt) : "",
-      row.daysInBooking,
-      row.sla ? SLA_STATUS_LABEL[row.sla] : "",
-      row.reservationDeadline ?? "",
-      row.nextStageDays,
-      row.exitType ?? "",
-      row.legacy ? "ძველი ჯავშანი" : "",
-      bookingCommentText(storedOf(row, comments)),
-    ]),
-  ];
-}
-
-function CommentCell({ dealId, stored, onSaved }: { dealId: number; stored: string | null; onSaved: (id: number, value: string | null) => void }) {
+function CommentCell({ dealId, stored, editable, onSaved }: { dealId: number; stored: string | null; editable: boolean; onSaved: (id: number, value: string | null) => void }) {
   const shown = bookingCommentText(stored);
   const [value, setValue] = useState(shown);
   const [busy, setBusy] = useState(false);
@@ -266,7 +246,7 @@ function CommentCell({ dealId, stored, onSaved }: { dealId: number; stored: stri
   async function save() {
     const next = value.trim();
     const normalized = !next || next === DEFAULT_BOOKING_COMMENT ? "" : next;
-    if (normalized === (stored ?? "").trim()) return;
+    if (!editable || normalized === (stored ?? "").trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -285,7 +265,8 @@ function CommentCell({ dealId, stored, onSaved }: { dealId: number; stored: stri
         className="input"
         aria-label={`კომენტარი ${dealId}`}
         value={value}
-        disabled={busy}
+        disabled={busy || !editable}
+        readOnly={!editable}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); } }}
         onBlur={() => void save()}

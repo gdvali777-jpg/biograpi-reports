@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBookingRows } from "./bookingSla";
+import { bookingBreachNotices, bookingCsvRows, bookingKpis, buildBookingRows } from "./bookingSla";
 import { demoSalesData } from "./demo";
 import {
   BOOKED_STAGE_IDS,
@@ -10,12 +10,16 @@ import {
   bookingExitType,
   bookingFacts,
   calendarDaysBetween,
+  canSeeReport,
+  defaultGrants,
   isLegacyStuckBooking,
   nextStageAfterBooking,
   resolveBookedAt,
   slaStatus,
   undatedDealListFilter,
 } from "./domain";
+import { neutralizeSpreadsheetFormula, toCsv } from "./format";
+import type { Deal, HistoryRow, SalesData, Stage } from "./types";
 
 const booked = (stageId: string, created: string, categoryId = 0) => ({ stage_id: stageId, created_time: created, category_id: categoryId });
 
@@ -191,5 +195,108 @@ describe("სადემონსტრაციო ჯავშნები", 
     expect(byId.get(72002)).toMatchObject({ exitType: "lost", nextStageDays: 9 });
     expect(byId.get(72003)).toMatchObject({ exitType: "back", nextStageDays: 6 });
     expect(byId.get(72004)).toMatchObject({ exitType: "other", nextStageDays: 9 });
+  });
+});
+
+describe("booking_sla წვდომა", () => {
+  it("სუპერ ადმინი, აღმასრულებელი და ხელმძღვანელი ხედავს, დამკვირვებელი არა", () => {
+    expect(canSeeReport({ email: "admin@biograpi.ge", role: "super_admin", active: true, reports: [] }, "booking_sla")).toBe(true);
+    const executive = defaultGrants("executive");
+    expect(canSeeReport({ email: "executive@biograpi.ge", role: "executive", active: true, reports: executive.reports }, "booking_sla")).toBe(true);
+    expect(canSeeReport({ email: "executive@biograpi.ge", role: "executive", active: true, reports: ["overview"] }, "booking_sla")).toBe(false);
+    const head = defaultGrants("department_head");
+    expect(canSeeReport({ email: "head@biograpi.ge", role: "department_head", active: true, reports: head.reports }, "booking_sla")).toBe(true);
+    expect(canSeeReport({ email: "head@biograpi.ge", role: "department_head", active: true, reports: ["deals"] }, "booking_sla")).toBe(false);
+    const viewer = defaultGrants("viewer");
+    expect(viewer.reports.includes("booking_sla")).toBe(false);
+    expect(canSeeReport({ email: "viewer@biograpi.ge", role: "viewer", active: true, reports: viewer.reports }, "booking_sla")).toBe(false);
+  });
+});
+
+function stage(id: string, name: string, grp: Stage["grp"], semantics: string | null = "P", category = 0): Stage {
+  return { id, name, grp, sort: 1, category_id: category, semantics, color: null, grp_locked: false };
+}
+
+function deal(partial: Partial<Deal> & Pick<Deal, "id" | "stage_id" | "category_id">): Deal {
+  return {
+    title: `გარიგება #${partial.id}`, type_id: null, source_id: null, source_name: null, channel: null, project_raw: "HISNI",
+    block: null, floor: "5", apartment_no: "12", apartment: "12", apt_type: null,
+    area: null, sq_m: null, price_sqm: null, total_price: null, price: null, amount: null, currency: null,
+    assigned_by_id: null, assigned_name: "მენეჯერი ა", contact_id: null, contact_name: "ნინო ბერიძე",
+    comments: null, utm_source: null, utm_campaign: null,
+    date_create: "2026-11-01T06:00:00.000Z", date_modify: "2026-12-01T06:00:00.000Z", closedate: null, closed: false,
+    contract_date: null, contract_cancel_date: null, change_date: null,
+    personal_id: "01001000123", info_channel: null, commission: null, cancel_commission: null, cancel_penalty: null, cancel_type: null,
+    product_type: null, changed_deal_id: null, change_type: null, deal_type: "other",
+    ...partial,
+  };
+}
+
+describe("buildBookingRows, KPI და შეტყობინებები", () => {
+  const now = "2026-12-12T12:00:00+04:00";
+  const data: Pick<SalesData, "deals" | "history" | "stages" | "settings"> = {
+    stages: [
+      stage("UC_CJOUU6", "ბინის დაჯავშნა", "booked"),
+      stage("1", "ფასი", "lost", "F"),
+      stage("C3:WON", "დასრულება", "aftersale", "S", 3),
+    ],
+    settings: {
+      work_schedule: { days: [1, 2, 3, 4, 5], start: "10:00", end: "18:00", tz_offset_min: 240 },
+      cycle_start_group: "active",
+      sync: { categories: [0, 3, 4], since: "2026-01-01" },
+      source_groups: {},
+      project_aliases: {},
+      bitrix_portal_url: "",
+    },
+    deals: [
+      deal({ id: 1, category_id: 0, stage_id: "UC_CJOUU6", booked_at: "2026-12-05T10:00:00+04:00" }),
+      deal({ id: 2, category_id: 0, stage_id: "UC_CJOUU6", booked_at: "2026-12-04T10:00:00+04:00", booking_comment: "=cmd|'/c calc'!A0" }),
+      deal({ id: 3, category_id: 0, stage_id: "1", booked_at: "2026-11-01T10:00:00+04:00" }),
+      deal({ id: 4, category_id: 3, stage_id: "UC_CJOUU6", booked_at: "2025-06-01T10:00:00+04:00", contact_name: "After Sale" }),
+      deal({ id: 5, category_id: 4, stage_id: "UC_CJOUU6", booked_at: "2025-06-01T10:00:00+04:00", contact_name: "Pipeline 4" }),
+    ],
+    history: [
+      { id: 1, deal_id: 1, stage_id: "UC_CJOUU6", category_id: 0, type_id: 2, created_time: "2026-12-05T10:00:00+04:00" },
+      { id: 2, deal_id: 2, stage_id: "UC_CJOUU6", category_id: 0, type_id: 2, created_time: "2026-12-04T10:00:00+04:00" },
+      { id: 3, deal_id: 3, stage_id: "UC_CJOUU6", category_id: 0, type_id: 2, created_time: "2026-11-01T10:00:00+04:00" },
+      { id: 4, deal_id: 3, stage_id: "C3:WON", category_id: 3, type_id: 2, created_time: "2026-11-02T10:00:00+04:00" },
+      { id: 5, deal_id: 3, stage_id: "1", category_id: 0, type_id: 2, created_time: "2026-11-10T10:00:00+04:00" },
+      { id: 6, deal_id: 4, stage_id: "UC_CJOUU6", category_id: 3, type_id: 2, created_time: "2025-06-01T10:00:00+04:00" },
+    ] as HistoryRow[],
+  };
+  const rows = buildBookingRows(data, now);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  it("მილსადენი 3 და 4 არ შედის, სხვა მილსადენის ისტორია გასვლას არ ცვლის", () => {
+    expect([...byId.keys()].sort()).toEqual([1, 2, 3]);
+    expect(byId.get(1)).toMatchObject({ active: true, daysInBooking: 7, sla: "ok" });
+    expect(byId.get(2)).toMatchObject({ active: true, daysInBooking: 8, sla: "breach" });
+    expect(byId.get(3)).toMatchObject({ active: false, exitType: "lost", exitStageId: "1" });
+  });
+
+  it("KPI და ზარი მხოლოდ აქტიურ 7 დღეზე მეტ ჯავშანს თვლის დარღვევად", () => {
+    expect(bookingKpis(rows)).toMatchObject({ active: 2, breach: 1, ok: 1, legacy: 0 });
+    const notices = bookingBreachNotices(rows);
+    expect(notices.map((item) => item.id)).toEqual([2]);
+    expect(notices[0].days).toBe(8);
+  });
+
+  it("CSV ფარავს კლიენტს და ფორმულას ბრჭყალს უსვამს", () => {
+    const hidden = { email: "viewer@biograpi.ge", role: "viewer", active: true, can_view_pii: false, reports: ["booking_sla"], modules: ["sales"] };
+    const sheet = bookingCsvRows([byId.get(2)!], hidden);
+    expect(sheet[1][3]).toBe("ნ. ბ.");
+    expect(sheet[1][3]).not.toBe("ნინო ბერიძე");
+    const csv = toCsv(sheet);
+    expect(csv).toContain("ნ. ბ.");
+    expect(csv).not.toContain("ნინო ბერიძე");
+    expect(csv).toContain("'=cmd|'/c calc'!A0");
+    expect(csv).not.toMatch(/(^|,)=cmd/);
+    expect(neutralizeSpreadsheetFormula("=1+1")).toBe("'=1+1");
+    expect(neutralizeSpreadsheetFormula("+1")).toBe("'+1");
+    expect(neutralizeSpreadsheetFormula("-1")).toBe("'-1");
+    expect(neutralizeSpreadsheetFormula("@sum")).toBe("'@sum");
+    expect(neutralizeSpreadsheetFormula("\t=1")).toBe("'\t=1");
+    expect(neutralizeSpreadsheetFormula("\r=1")).toBe("'\r=1");
+    expect(neutralizeSpreadsheetFormula("შეთანხმებულია ჯავშნის ხანგრძლივობა")).toBe("შეთანხმებულია ჯავშნის ხანგრძლივობა");
   });
 });

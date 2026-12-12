@@ -606,15 +606,32 @@ function mapHistoryRows(items: any[]) {
   }));
 }
 
+/** PostgREST 1000 სტრიქონზე ჩუმად ჭრის. გვერდები range-ით მოდის. */
+async function selectInPages(db: any, table: string, select: string, column: string, ids: number[], orderCol: string) {
+  const out: any[] = [];
+  const page = 1000;
+  for (const part of chunk(ids, 25)) {
+    if (!part.length) continue;
+    let from = 0;
+    for (;;) {
+      const { data, error } = await db.from(table).select(select).in(column, part).order(orderCol).range(from, from + page - 1);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      const rows = data ?? [];
+      out.push(...rows);
+      if (rows.length < page) break;
+      from += page;
+    }
+  }
+  return out;
+}
+
 /** booked_at მხოლოდ უფრო ადრეულ მნიშვნელობაზე ინაცვლებს. შიდა გადასვლა და ხელახალი შესვლა არ ანულებს. */
 async function refreshBookedAt(db: any, ids: number[]) {
   const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
-  for (const part of chunk(unique, 200)) {
+  for (const part of chunk(unique, 25)) {
     if (!part.length) continue;
-    const { data: deals, error } = await db.from("deals").select("id,category_id,booked_at,raw").in("id", part);
-    if (error) throw new Error(`deals: ${error.message}`);
-    const { data: hist, error: histError } = await db.from("deal_stage_history").select("deal_id,stage_id,category_id,created_time").in("deal_id", part);
-    if (histError) throw new Error(`deal_stage_history: ${histError.message}`);
+    const deals = await selectInPages(db, "deals", "id,category_id,booked_at,raw", "id", part, "id");
+    const hist = await selectInPages(db, "deal_stage_history", "id,deal_id,stage_id,category_id,created_time", "deal_id", part, "id");
     const byDeal = new Map<number, any[]>();
     for (const row of hist ?? []) {
       const list = byDeal.get(row.deal_id) ?? [];

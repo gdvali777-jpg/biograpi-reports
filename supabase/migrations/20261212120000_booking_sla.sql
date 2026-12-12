@@ -4,7 +4,9 @@
 alter table public.deals
   add column if not exists booked_at timestamptz,
   add column if not exists reservation_deadline date,
-  add column if not exists booking_comment text;
+  add column if not exists booking_comment text,
+  add column if not exists booking_comment_by uuid,
+  add column if not exists booking_comment_at timestamptz;
 
 comment on column public.deals.booked_at is
   'Pipeline 0: სამ დაჯავშნილ ეტაპზე პირველი შესვლა. შიდა გადასვლა და ხელახალი შესვლა არ ანულებს.';
@@ -159,7 +161,15 @@ language plpgsql
 security definer
 set search_path = public as $$
 begin
-  if not public.has_module('sales') then
+  if not public.has_report('booking_sla') then
+    raise exception 'წვდომა აკრძალულია';
+  end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid()
+      and p.active
+      and p.role in ('super_admin', 'executive', 'department_head')
+  ) then
     raise exception 'წვდომა აკრძალულია';
   end if;
   if not exists (
@@ -171,7 +181,10 @@ begin
     raise exception 'გარიგება ვერ მოიძებნა';
   end if;
   update public.deals
-  set booking_comment = nullif(left(btrim(coalesce(p_comment, '')), 2000), '')
+  set booking_comment = nullif(left(btrim(coalesce(p_comment, '')), 2000), ''),
+      booking_comment_by = auth.uid(),
+      booking_comment_at = now(),
+      synced_at = now()
   where id = p_deal_id;
 end $$;
 
@@ -209,22 +222,29 @@ create policy booking_sla_reads_delete on public.booking_sla_notification_reads
 grant select, insert, update, delete on public.booking_sla_notification_reads to authenticated;
 grant all on public.booking_sla_notification_reads to service_role;
 
--- ახალი სვეტები ხედვის ბოლოს ემატება (create or replace view სვეტს შუაში ვერ სვამს).
-create or replace view public.deals_safe as
+-- security_barrier რჩება, სახელი/სათაური/კომენტარი/პირადი ნომერი იფარება.
+-- create or replace view reloption-ს ვერ ცვლის, ამიტომ ხედვა თავიდან იქმნება.
+drop view if exists public.deals_safe;
+create view public.deals_safe
+with (security_barrier = true) as
 select
-  d.id, d.title, d.category_id, d.stage_id, d.type_id, d.source_id, d.source_name,
+  d.id,
+  case when public.can_view_pii() then d.title else public.mask_person_name(d.title) end as title,
+  d.category_id, d.stage_id, d.type_id, d.source_id, d.source_name,
   d.channel, d.project_raw, d.block, d.floor, d.apartment_no, d.apt_type,
   d.area, d.price_sqm, d.total_price, d.amount, d.currency,
   d.assigned_by_id, d.assigned_name, d.contact_id,
   case when public.can_view_pii() then d.contact_name else public.mask_person_name(d.contact_name) end as contact_name,
-  d.comments, d.utm_source, d.utm_campaign,
+  case when public.can_view_pii() then d.comments else null end as comments,
+  d.utm_source, d.utm_campaign,
   d.date_create, d.date_modify, d.closedate, d.closed,
   d.contract_date, d.contract_cancel_date,
   case when public.can_view_pii() then d.personal_id else public.mask_personal_id(d.personal_id) end as personal_id,
   d.info_channel, d.commission, d.cancel_commission, d.cancel_penalty, d.cancel_type,
   d.changed_deal_id, d.change_type, d.change_date, d.product_type, d.deal_type,
   d.apartment, d.sq_m, d.price, d.synced_at,
-  d.booked_at, d.reservation_deadline, d.booking_comment
+  d.booked_at, d.reservation_deadline, d.booking_comment,
+  d.booking_comment_by, d.booking_comment_at
 from public.deals d
 where public.has_module('sales') and public.project_allowed(d.project_raw);
 
