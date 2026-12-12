@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSales } from "./common";
 import { EnrichedDeal } from "../../lib/metrics";
 import { fmtWork, toWorkDays } from "../../lib/worktime";
@@ -27,6 +27,7 @@ export function DealsTable() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "contract_date", dir: -1 });
   const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [deals, mode, q]);
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();

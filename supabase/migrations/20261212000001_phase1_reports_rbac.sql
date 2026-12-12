@@ -235,6 +235,7 @@ alter table public.profiles add column if not exists project_scope text[] not nu
 alter table public.profiles add column if not exists can_export boolean;
 alter table public.profiles add column if not exists can_view_pii boolean;
 
+-- არსებული მომხმარებლები (user → viewer-ის ჩათვლით) ექსპორტსა და პერსონალურ მონაცემს ინარჩუნებენ.
 update public.profiles set can_export = true where can_export is null;
 update public.profiles set can_view_pii = true where can_view_pii is null;
 alter table public.profiles alter column can_export set default false;
@@ -336,21 +337,89 @@ returns boolean language sql stable security definer set search_path = public as
   );
 $$;
 
+-- იგივე ნორმალიზება, რაც ფრონტის normalizeProject-ს (ზუსტი სახელი, არა ქვესტრიქონი).
+create or replace function public.normalize_project_name(raw text)
+returns text
+language plpgsql
+immutable
+as $$
+declare
+  part text;
+  token text;
+  tokens text[] := '{}';
+begin
+  if raw is null or btrim(raw) = '' then
+    return '(არ არის მითითებული)';
+  end if;
+  foreach part in array string_to_array(raw, ',')
+  loop
+    token := upper(btrim(part));
+    if token = '' or token in ('AFTER_HOURS', 'FU1_SENT', 'ALL PROJECT', 'ALL PROJECTS') then
+      continue;
+    end if;
+    token := btrim(regexp_replace(token, '[-\s]*REAL[-\s]*ESTATE([-\s]*NEW)?$', ''));
+    token := btrim(regexp_replace(token, '\s*PRE[-\s]?SALE$', ''));
+    token := case token
+      when 'LIBRETO' then 'LIBRETTO'
+      when 'CHANTANI' then 'CHANTAN'
+      when 'HISNI III' then 'HISNI'
+      when 'HISNI3' then 'HISNI'
+      else token
+    end;
+    if token <> '' and not token = any(tokens) then
+      tokens := tokens || token;
+    end if;
+  end loop;
+  if coalesce(cardinality(tokens), 0) = 0 then
+    return '(არ არის მითითებული)';
+  end if;
+  if cardinality(tokens) > 1 then
+    return 'რამდენიმე პროექტი';
+  end if;
+  return tokens[1];
+end $$;
+
 create or replace function public.project_allowed(project_raw text)
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.profiles p
-    where p.id = auth.uid() and p.active
+    where p.id = (select auth.uid()) and p.active
       and (
         p.role in ('super_admin','admin')
         or lower(p.email) = 'g.dvali@biograpi.ge'
         or coalesce(cardinality(p.project_scope), 0) = 0
         or exists (
           select 1 from unnest(p.project_scope) s
-          where s <> '' and strpos(upper(coalesce(project_raw, '')), upper(s)) > 0
+          where s <> ''
+            and public.normalize_project_name(project_raw) = upper(btrim(s))
         )
       )
   );
+$$;
+
+create or replace function public.sees_all_projects()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = (select auth.uid()) and p.active
+      and (
+        p.role in ('super_admin','admin')
+        or lower(p.email) = 'g.dvali@biograpi.ge'
+        or coalesce(cardinality(p.project_scope), 0) = 0
+      )
+  );
+$$;
+
+-- ერთხელ დათვლილი სია, არა can_read_deal(id) ყოველ სტრიქონზე.
+create or replace function public.visible_deal_ids()
+returns setof bigint
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select d.id from public.deals d
+  where public.project_allowed(d.project_raw);
 $$;
 
 create or replace function public.can_read_deal(p_deal_id bigint)
@@ -387,12 +456,15 @@ $$;
 -- authenticated-ს პირდაპირ deals აღარ აქვს, რომ პირადი ნომერი გვერდის ავლით არ წაიკითხოს.
 create or replace view public.deals_safe as
 select
-  d.id, d.title, d.category_id, d.stage_id, d.type_id, d.source_id, d.source_name,
+  d.id,
+  case when public.can_view_pii() then d.title else public.mask_person_name(d.title) end as title,
+  d.category_id, d.stage_id, d.type_id, d.source_id, d.source_name,
   d.channel, d.project_raw, d.block, d.floor, d.apartment_no, d.apt_type,
   d.area, d.price_sqm, d.total_price, d.amount, d.currency,
   d.assigned_by_id, d.assigned_name, d.contact_id,
   case when public.can_view_pii() then d.contact_name else public.mask_person_name(d.contact_name) end as contact_name,
-  d.comments, d.utm_source, d.utm_campaign,
+  case when public.can_view_pii() then d.comments else public.mask_person_name(d.comments) end as comments,
+  d.utm_source, d.utm_campaign,
   d.date_create, d.date_modify, d.closedate, d.closed,
   d.contract_date, d.contract_cancel_date,
   case when public.can_view_pii() then d.personal_id else public.mask_personal_id(d.personal_id) end as personal_id,
@@ -404,24 +476,49 @@ where public.has_module('sales') and public.project_allowed(d.project_raw);
 
 revoke all on public.deals_safe from public, anon;
 grant select on public.deals_safe to authenticated, service_role;
+alter view public.deals_safe set (security_barrier = true);
 
 revoke select on public.deals from authenticated, anon;
 
 drop policy if exists deals_read on public.deals;
 create policy deals_read on public.deals for select to authenticated
-  using (public.can_read_deal(id));
+  using (
+    (select public.has_module('sales'))
+    and (
+      (select public.sees_all_projects())
+      or public.project_allowed(project_raw)
+    )
+  );
 
 drop policy if exists deal_products_read on public.deal_products;
 create policy deal_products_read on public.deal_products for select to authenticated
-  using (public.can_read_deal(deal_id));
+  using (
+    (select public.has_module('sales'))
+    and (
+      (select public.sees_all_projects())
+      or deal_id in (select public.visible_deal_ids())
+    )
+  );
 
 drop policy if exists deal_stage_history_read on public.deal_stage_history;
 create policy deal_stage_history_read on public.deal_stage_history for select to authenticated
-  using (public.can_read_deal(deal_id));
+  using (
+    (select public.has_module('sales'))
+    and (
+      (select public.sees_all_projects())
+      or deal_id in (select public.visible_deal_ids())
+    )
+  );
 
 drop policy if exists deal_tasks_read on public.deal_tasks;
 create policy deal_tasks_read on public.deal_tasks for select to authenticated
-  using (public.can_read_deal(deal_id));
+  using (
+    (select public.has_module('sales'))
+    and (
+      (select public.sees_all_projects())
+      or deal_id in (select public.visible_deal_ids())
+    )
+  );
 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$

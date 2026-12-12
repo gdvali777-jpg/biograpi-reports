@@ -185,9 +185,8 @@ export function classifyDealType(input: {
 
 /**
  * სინქრონიზაციის ფილტრი.
- * ჩვეულებრივი სრული სინქი: DATE_CREATE >= since.
- * ინკრემენტული: მხოლოდ DATE_MODIFY — ძველად შექმნილი, 2026-ში შეცვლილი გარიგება არ იკარგება.
- * ეტაპი 30/31: DATE_CREATE საერთოდ არ იჭრება (ნოემბრის 6 გაუქმება და სვოპი 62055 2026-მდეა შექმნილი).
+ * სრული გავლაც და ინკრემენტიც DATE_MODIFY-ითაა: 2025-ში შექმნილი და 2026-ში დაკონტრაქტებული გარიგება არ იკარგება.
+ * ეტაპი 30/31 თარიღით საერთოდ არ იჭრება.
  */
 export function bitrixDealListFilter(input: {
   cursorId: number;
@@ -201,9 +200,21 @@ export function bitrixDealListFilter(input: {
     filter.STAGE_ID = input.stageIds;
     return filter;
   }
-  if (input.modifyFrom) filter[">=DATE_MODIFY"] = input.modifyFrom;
-  else filter[">=DATE_CREATE"] = input.sinceIso;
+  filter[">=DATE_MODIFY"] = input.modifyFrom || input.sinceIso;
   return filter;
+}
+
+function categoriesKey(categories: number[] | null | undefined): string {
+  return [...(categories ?? [])].map(Number).filter((n) => Number.isFinite(n)).sort((a, b) => a - b).join(",");
+}
+
+/** since ან მილსადენების სია რომ შეიცვალოს (მაგ. [0] → [0,3,4]), ისტორია და last_modify თავიდან იწერება. */
+export function syncPersistNeedsReset(
+  persist: { since?: string | null; categories?: number[] | null },
+  since: string,
+  categories: number[],
+): boolean {
+  return persist.since !== since || categoriesKey(persist.categories) !== categoriesKey(categories);
 }
 
 export function isActiveContractStage(name: string | null | undefined): boolean {
@@ -420,6 +431,21 @@ export function displayPersonName(profile: AccessProfile | null | undefined, nam
 export function displayPersonalId(profile: AccessProfile | null | undefined, id: string | null | undefined): string {
   if (!id) return "—";
   return canViewPii(profile) ? id : maskPersonalId(id);
+}
+
+/** IndexedDB გასაღები: უფლების ცვლილება დღიურ სინქს არ ელოდება. */
+export function accessCacheStamp(profile: (AccessProfile & { updated_at?: string | null }) | null | undefined): string {
+  if (!profile) return "anon";
+  const scope = [...(profile.project_scope ?? [])].map((item) => item.toUpperCase()).sort().join(",");
+  const reports = [...(profile.reports ?? [])].sort().join(",");
+  return [
+    profile.updated_at ?? "",
+    profile.role ?? "",
+    profile.can_view_pii ? "1" : "0",
+    profile.can_export ? "1" : "0",
+    scope,
+    reports,
+  ].join("|");
 }
 
 export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: ReportKey[]; can_export: boolean; can_view_pii: boolean } {

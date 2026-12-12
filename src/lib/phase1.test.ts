@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVE_CONTRACT_STAGES,
   DEFAULT_SYNC_PIPELINES,
+  accessCacheStamp,
   bitrixDealListFilter,
+  defaultGrants,
+  syncPersistNeedsReset,
   classifyDealType,
   classifyStageGroup,
   displayPersonName,
@@ -22,6 +25,7 @@ import {
   canManageUsers,
   canSeeReport,
 } from "./domain";
+import { csvEscape, toCsv } from "./format";
 import { monthlyCancellationStats, projectStats, saleDeals } from "./reports";
 import type { ReportDeal } from "./reports";
 import { demoSalesData } from "./demo";
@@ -73,8 +77,15 @@ describe("bitrix-sync — მილსადენები და ეტაპ�
     expect(bitrixDealListFilter({ cursorId: 0, categories: [0], sinceIso: "2026-01-01T00:00:00+04:00", stageIds: ["30", "31"] })).toEqual({
       ">ID": 0, CATEGORY_ID: [0], STAGE_ID: ["30", "31"],
     });
-    expect(bitrixDealListFilter({ cursorId: 10, categories: [0, 3, 4], sinceIso: "2026-01-01T00:00:00+04:00", modifyFrom: "2026-11-01T00:00:00+04:00" })[">=DATE_CREATE"]).toBeUndefined();
-    expect(bitrixDealListFilter({ cursorId: 10, categories: [0, 3, 4], sinceIso: "2026-01-01T00:00:00+04:00", modifyFrom: "2026-11-01T00:00:00+04:00" })[">=DATE_MODIFY"]).toBe("2026-11-01T00:00:00+04:00");
+    const full = bitrixDealListFilter({ cursorId: 0, categories: [0, 3, 4], sinceIso: "2026-01-01T00:00:00+04:00" });
+    expect(full[">=DATE_CREATE"]).toBeUndefined();
+    expect(full[">=DATE_MODIFY"]).toBe("2026-01-01T00:00:00+04:00");
+    const incremental = bitrixDealListFilter({ cursorId: 10, categories: [0, 3, 4], sinceIso: "2026-01-01T00:00:00+04:00", modifyFrom: "2026-11-01T00:00:00+04:00" });
+    expect(incremental[">=DATE_CREATE"]).toBeUndefined();
+    expect(incremental[">=DATE_MODIFY"]).toBe("2026-11-01T00:00:00+04:00");
+    expect(syncPersistNeedsReset({ since: "2026-01-01", categories: [0] }, "2026-01-01", [0, 3, 4])).toBe(true);
+    expect(syncPersistNeedsReset({ since: "2026-01-01", categories: [4, 0, 3] }, "2026-01-01", [0, 3, 4])).toBe(false);
+    expect(syncPersistNeedsReset({ since: "2025-01-01", categories: [0, 3, 4] }, "2026-01-01", [0, 3, 4])).toBe(true);
     expect(parseBitrixNumber("19,765.90")).toBe(19765.9);
     expect(excelPrice({ amount: 201917.2, price: 1, total_price: 9 })).toBe(201917.2);
     expect(productTypeLabel("420")).toBe("ბინა");
@@ -195,5 +206,74 @@ describe("წვდომა და პერსონალური მონ�
     expect(canSeeReport(profile, "cancellations_report")).toBe(true);
     expect(canSeeReport(profile, "apartment_changes_report")).toBe(false);
     expect(maskPersonName("ანა ბერიძე")).toBe("ა. ბ.");
+  });
+
+  it("დეპარტამენტის ხელმძღვანელს ნაგულისხმევი გაყიდვები აქვს და ტოგლები მოქმედებს", () => {
+    const grants = defaultGrants("department_head");
+    expect(grants.modules).toEqual(["sales"]);
+    expect(grants.can_export).toBe(true);
+    expect(grants.can_view_pii).toBe(true);
+    expect(grants.reports).toContain("cancellations_report");
+    const head = {
+      email: "head@biograpi.ge", role: "department_head", active: true, modules: ["sales"],
+      reports: ["overview", "sales_report"], project_scope: ["HISNI"], can_export: false, can_view_pii: true,
+      updated_at: "2026-12-12T00:00:00Z",
+    };
+    const access = effectiveAccess(head);
+    expect(access?.role).toBe("department_head");
+    expect(access?.manageUsers).toBe(false);
+    expect(access?.canExport).toBe(false);
+    expect(access?.canViewPii).toBe(true);
+    expect(projectAllowed(head, "HISNI")).toBe(true);
+    expect(projectAllowed(head, "GARDANI")).toBe(false);
+    expect(canSeeReport(head, "sales_report")).toBe(true);
+    expect(canSeeReport(head, "apartment_changes_report")).toBe(false);
+    const stamped = accessCacheStamp(head);
+    expect(stamped).toContain("department_head");
+    expect(stamped).not.toBe(accessCacheStamp({ ...head, can_view_pii: false }));
+    expect(stamped).not.toBe(accessCacheStamp({ ...head, project_scope: ["GARDANI"] }));
+    expect(stamped).not.toBe(accessCacheStamp({ ...head, updated_at: "2026-12-13T00:00:00Z" }));
+  });
+});
+
+describe("მილსადენი 3 და 4 KPI-ში არ შედის", () => {
+  it("ეტაპი 30/31 სხვა კატეგორიაში გაუქმებას და ცვლილებას არ ამატებს", () => {
+    const sale = row({ id: 1, project: "HISNI", contract_date: "2026-11-04", amount: 1000, sq_m: 10 });
+    const cancel = row({ id: 2, project: "HISNI", stage_id: "30", grp: "cancel", deal_type: "cancel", stageName: "გაუქმება", contract_cancel_date: "2026-11-04", amount: 100, sq_m: 5 });
+    const aliens = [3, 4].flatMap((category) => [
+      row({ id: category * 10, project: "HISNI", category_id: category, stage_id: "30", grp: "cancel", deal_type: "cancel", stageName: "გაუქმება", contract_cancel_date: "2026-11-04", amount: 90000, sq_m: 80 }),
+      row({ id: category * 10 + 1, project: "HISNI", category_id: category, stage_id: "31", grp: "change", deal_type: "change", stageName: "ბინის ცვლილება", change_date: "2026-11-04", amount: 80000, sq_m: 70 }),
+    ]);
+    for (const deal of aliens) {
+      expect(isCancelDeal(deal)).toBe(false);
+      expect(isChangeDeal(deal)).toBe(false);
+      expect(isSaleDeal(deal)).toBe(false);
+    }
+    const [nov] = monthlyCancellationStats([sale, cancel, ...aliens], "2026-11-01", "2026-11-30");
+    expect(nov.cancelCount).toBe(1);
+    expect(nov.cancelValue).toBe(100);
+    expect(nov.salesCount).toBe(1);
+  });
+});
+
+describe("CSV ექსპორტი", () => {
+  it("პერსონალური მონაცემის გარეშე სრული სახელი არ ჩანს და ფორმულა იჭრება", () => {
+    const hidden = { email: "viewer@biograpi.ge", role: "viewer", active: true, can_view_pii: false, can_export: true };
+    const visible = { ...hidden, can_view_pii: true };
+    const masked = displayPersonName(hidden, "ნინო ბერიძე");
+    expect(masked).toBe("ნ. ბ.");
+    expect(masked).not.toContain("ბერიძე");
+    expect(csvEscape(masked)).toBe("ნ. ბ.");
+    expect(displayPersonalId(hidden, "01001001001")).not.toContain("01001001001");
+    expect(csvEscape("=cmd")).toBe("'=cmd");
+    expect(toCsv([[displayPersonName(hidden, "ნინო ბერიძე")]])).not.toContain("ბერიძე");
+    expect(toCsv([[displayPersonName(visible, "=cmd")]])).toContain("'=cmd");
+    expect(csvEscape("+cmd")).toBe("'+cmd");
+    expect(csvEscape("-10+20")).toBe("'-10+20");
+    expect(csvEscape("@sum")).toBe("'@sum");
+    expect(csvEscape("\tcmd")).toBe("'\tcmd");
+    expect(csvEscape("\rcmd")).toBe("'\rcmd");
+    expect(csvEscape(-10)).toBe("-10");
+    expect(toCsv([["=cmd", "ნ. ბ."]]).includes("'=cmd")).toBe(true);
   });
 });

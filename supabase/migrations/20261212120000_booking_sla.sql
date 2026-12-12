@@ -235,7 +235,7 @@ select
   d.area, d.price_sqm, d.total_price, d.amount, d.currency,
   d.assigned_by_id, d.assigned_name, d.contact_id,
   case when public.can_view_pii() then d.contact_name else public.mask_person_name(d.contact_name) end as contact_name,
-  case when public.can_view_pii() then d.comments else null end as comments,
+  case when public.can_view_pii() then d.comments else public.mask_person_name(d.comments) end as comments,
   d.utm_source, d.utm_campaign,
   d.date_create, d.date_modify, d.closedate, d.closed,
   d.contract_date, d.contract_cancel_date,

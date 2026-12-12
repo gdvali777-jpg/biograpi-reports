@@ -46,8 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (!isDemo) return;
-    setDemoActor(profile);
+    if (isDemo) setDemoActor(profile);
+    api.noteAccess(profile);
   }, [profile]);
 
   useEffect(() => {
@@ -66,6 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "PASSWORD_RECOVERY") setNeedsPassword(true);
+      if (event === "SIGNED_OUT" || ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && !s)) {
+        void idbClear();
+        api.invalidate();
+      }
       setSession(s);
       setTimeout(() => loadProfile(s), 0);
     });

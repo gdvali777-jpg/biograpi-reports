@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
 import { SortState, SortTh, Kpi, sortRows } from "../../components/ui";
@@ -67,6 +67,7 @@ export function ContractsReport() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "contract_date", dir: -1 });
   const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [base, from, to, mode, q]);
 
   const rows = useMemo(() => {
     const sales = filterSalesStage(saleDeals(base, from, to) as EnrichedDeal[], mode);
@@ -161,6 +162,7 @@ export function CancellationsReport() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "contract_cancel_date", dir: -1 });
   const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [base, from, to, q]);
   const months = useMemo(() => monthlyCancellationStats(base, from, to), [base, from, to]);
   const list = useMemo(() => cancelDeals(base, from, to) as EnrichedDeal[], [base, from, to]);
   const byProject = useMemo(() => projectStats(list), [list]);
@@ -266,6 +268,7 @@ export function ChangesReport() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "contract_date", dir: -1 });
   const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [base, from, to, q]);
   const list = useMemo(() => changeDeals(base, from, to) as EnrichedDeal[], [base, from, to]);
   const byProject = useMemo(() => projectStats(list), [list]);
   const months = useMemo(() => {

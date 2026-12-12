@@ -30,12 +30,15 @@ export function neutralizeSpreadsheetFormula(value: unknown): string {
   return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
 }
 
+/** ფორმულის ინექცია ტექსტურ უჯრაში იჭრება. რიცხვი რიცხვად რჩება. */
+export function csvEscape(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  const s = neutralizeSpreadsheetFormula(value);
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
-  const esc = (v: unknown) => {
-    const s = typeof v === "number" && Number.isFinite(v) ? String(v) : neutralizeSpreadsheetFormula(v);
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "﻿" + rows.map((r) => r.map(esc).join(",")).join("\n");
+  return "﻿" + rows.map((r) => r.map(csvEscape).join(",")).join("\n");
 }
 
 export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
