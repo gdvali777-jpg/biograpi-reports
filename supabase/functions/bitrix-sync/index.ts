@@ -9,7 +9,7 @@
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, CANCEL_STAGE_ID, CHANGE_STAGE_ID, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, CANCEL_STAGE_ID, CHANGE_STAGE_ID, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, syncPersistNeedsReset } from "../_shared/domain.ts";
 
 const BUDGET_MS = 110_000;
 /** webhook-ის ბაზა: https://portal/rest/<user>/<code>/ — ზედმეტი (მაგ. profile.json) იჭრება. */
@@ -363,9 +363,13 @@ async function runSync(db: any, trigger: string, force: boolean) {
   const sinceIso = `${since}T00:00:00+04:00`;
 
   let st = await getState(db, "cycle", { phase: "done" });
-  const persist = await getState(db, "persist", { last_modify: null, history_cursor: 0, history_mode: "bitrix", since: null });
-  if (persist.since !== since) { // საწყისი თარიღი შეიცვალა → სრული ხელახალი სინქრონიზაცია
-    persist.last_modify = null; persist.history_cursor = 0; persist.since = since;
+  const persist = await getState(db, "persist", { last_modify: null, history_cursor: 0, history_mode: "bitrix", since: null, categories: null });
+  if (syncPersistNeedsReset(persist, since, cats)) {
+    persist.last_modify = null;
+    persist.history_cursor = 0;
+    persist.since = since;
+    persist.categories = cats;
+    st = { phase: "done" };
   }
 
   let runId = st.run_id;

@@ -4,12 +4,15 @@ import { EnrichedDeal, funnel, groupBy } from "../../lib/metrics";
 import { downloadCsv, fmtPct, pct } from "../../lib/format";
 import { projectColor } from "../../lib/brand";
 import { SortState, SortTh, Tabs, sortRows } from "../../components/ui";
+import { useAuth } from "../../auth";
+import { canExport } from "../../lib/domain";
 
 type Dim = "sourceGroup" | "source" | "channelLabel" | "project" | "responsible";
 const DIMS: [Dim, string][] = [["sourceGroup", "არხების ჯგუფი"], ["source", "წყარო"], ["channelLabel", "რა არხით გაიგო"], ["project", "პროექტი"], ["responsible", "პასუხისმგებელი"]];
 
 export function FunnelView() {
   const { deals, sales } = useSales();
+  const { profile } = useAuth();
   const [dim, setDim] = useState<Dim>("sourceGroup");
   const [sort, setSort] = useState<SortState>({ key: "leads", dir: -1 });
   // ლიდები/აქტიური/დაჯავშნილი — პერიოდში შექმნილი გარიგებები; კონტრაქტი — გაყიდვები ხელშეკრულების გაფორმების თარიღით
@@ -64,7 +67,7 @@ export function FunnelView() {
         <div className="row" style={{ marginBottom: 10 }}>
           <h3>ფანელი ჭრილში</h3>
           <span className="spacer" />
-          <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>
+          {canExport(profile) && <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>}
         </div>
         <Tabs<Dim> value={dim} onChange={setDim} items={DIMS} />
         <div className="table-wrap">

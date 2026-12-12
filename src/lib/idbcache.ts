@@ -38,6 +38,25 @@ export async function idbSet(key: string, value: unknown): Promise<void> {
   });
 }
 
+export async function idbDeletePrefix(prefix: string): Promise<void> {
+  const db = await open();
+  if (!db) return;
+  await new Promise<void>((res) => {
+    try {
+      const tx = db.transaction(STORE, "readwrite");
+      const req = tx.objectStore(STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (String(cursor.key).startsWith(prefix)) cursor.delete();
+        cursor.continue();
+      };
+      tx.oncomplete = () => res();
+      tx.onerror = () => res();
+    } catch { res(); }
+  });
+}
+
 export async function idbClear(): Promise<void> {
   const db = await open();
   if (!db) return;

@@ -1,8 +1,8 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
-import { canManageUsers } from "./domain";
-import { idbClear, idbGet, idbSet } from "./idbcache";
+import { accessCacheStamp, canManageUsers } from "./domain";
+import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
 
 let demoCache: SalesData | null = null;
@@ -64,22 +64,43 @@ async function loadSettings(): Promise<Settings> {
 
 const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type";
 
-let cache: { at: number; p: Promise<SalesData> } | null = null;
+let cache: { at: number; key: string; p: Promise<SalesData> } | null = null;
+let accessSeen = "";
+let purgedLegacy = false;
+
+async function salesCacheKey(): Promise<string> {
+  const { data: sess } = await sb().auth.getSession();
+  const uid = sess.session?.user.id ?? "anon";
+  if (!sess.session?.user.id) return `sales:v3:${uid}:anon`;
+  const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
+  return `sales:v3:${uid}:${accessCacheStamp(data)}`;
+}
 
 export const api = {
   /** გაყიდვების მონაცემები — 2 წუთით ქეშირდება (ადმინის ცვლილებები ქეშს ასუფთავებს). */
+  noteAccess(profile: { updated_at?: string | null; role?: string | null; can_view_pii?: boolean | null; can_export?: boolean | null; project_scope?: string[] | null; reports?: string[] | null } | null) {
+    const next = accessCacheStamp(profile);
+    if (next !== accessSeen) {
+      accessSeen = next;
+      cache = null;
+    }
+  },
+
   salesData(force = false): Promise<SalesData> {
     if (isDemo) return Promise.resolve(demo());
-    if (!force && cache && Date.now() - cache.at < 120_000) return cache.p;
-    const p = api._loadSales(force);
-    cache = { at: Date.now(), p };
-    p.catch(() => (cache = null));
-    return p;
+    return (async () => {
+      const key = await salesCacheKey();
+      if (!force && cache && cache.key === key && Date.now() - cache.at < 120_000) return cache.p;
+      const p = api._loadSales(force, key);
+      cache = { at: Date.now(), key, p };
+      p.catch(() => { if (cache?.p === p) cache = null; });
+      return p;
+    })();
   },
 
   /** მცირე ცხრილები ყოველთვის ახლიდან; დიდი (გარიგებები, ისტორია, პროდუქტები, ტასკები) —
    *  ბრაუზერის ქეშიდან, თუ სინქრონიზაციის შემდეგ არაფერი შეცვლილა (stamp ემთხვევა). */
-  async _loadSales(force = false): Promise<SalesData> {
+  async _loadSales(force = false, cacheKey?: string): Promise<SalesData> {
     // მცირე ცხრილები — თითო ერთი მოთხოვნით (1000 ჩანაწერზე ნაკლებია)
     const plain = async <T,>(table: string, select: string, order?: string): Promise<T[]> => {
       let q = sb().from(table).select(select);
@@ -94,8 +115,11 @@ export const api = {
       plain<any>("holidays", "day"),
       plain<any>("bx_field_map", "key,field_code,label_ka"),
     ]);
-    const { data: sess } = await sb().auth.getSession();
-    const key = `sales:v2:${sess.session?.user.id ?? "anon"}`;
+    if (!purgedLegacy) {
+      purgedLegacy = true;
+      void idbDeletePrefix("sales:v1:");
+    }
+    const key = cacheKey ?? await salesCacheKey();
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
     const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;

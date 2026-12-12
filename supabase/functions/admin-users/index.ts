@@ -138,9 +138,23 @@ Deno.serve(async (req) => {
       }
 
       case "set_password": {
+        const userId = String(body.user_id ?? "");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+          return json({ error: "არასწორი მომხმარებელი" }, 400);
+        }
         const pw = String(body.password ?? "");
         if (pw.length < 8) return json({ error: "პაროლი მინიმუმ 8 სიმბოლო უნდა იყოს" }, 400);
-        const { error } = await admin.auth.admin.updateUserById(body.user_id, { password: pw, email_confirm: true });
+        const { data: target, error: readError } = await admin.from("profiles").select("id,email,role").eq("id", userId).maybeSingle();
+        if (readError) throw readError;
+        if (!target) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
+        if (isProtectedSuperAdmin(target.email) && me.id !== target.id) {
+          return json({ error: "ამ ანგარიშის პაროლს მხოლოდ თავად შეცვლის" }, 403);
+        }
+        const targetIsSuper = normalizeRole(target.role) === "super_admin" || isProtectedSuperAdmin(target.email);
+        if (targetIsSuper && me.id !== target.id && !isProtectedSuperAdmin(me.email)) {
+          return json({ error: "სხვა სუპერ ადმინის პაროლს მხოლოდ დაცული სუპერ ადმინი შეცვლის" }, 403);
+        }
+        const { error } = await admin.auth.admin.updateUserById(userId, { password: pw, email_confirm: true });
         if (error) throw error;
         return json({ ok: true });
       }

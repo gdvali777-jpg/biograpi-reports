@@ -24,13 +24,20 @@ function saveBlob(filename: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** ფორმულის ინექცია (= + - @ tab CR) ტექსტურ უჯრაში ბრჭყალით იჭრება. რიცხვი რიცხვად რჩება. */
+export function csvEscape(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  let s = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(rows: (string | number | null | undefined)[][]): string {
+  return "﻿" + rows.map((r) => r.map(csvEscape).join(",")).join("\n");
+}
+
 export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
-  const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = "﻿" + rows.map((r) => r.map(esc).join(",")).join("\n");
-  saveBlob(filename, new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  saveBlob(filename, new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
 }
 
 /** Excel-ში პირდაპირ გახსნადი ცხრილი, დამატებითი ბიბლიოთეკის გარეშე. */

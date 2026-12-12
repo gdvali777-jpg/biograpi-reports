@@ -61,6 +61,7 @@ export type Settings = {
 export type Profile = {
   id: string; email: string; full_name: string; role: Role; modules: string[]; active: boolean;
   reports: string[]; project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+  updated_at?: string | null;
 };
 
 export type AdminUser = Profile & { invited_at?: string; confirmed_at?: string; last_sign_in_at?: string; created_at?: string };
