@@ -62,7 +62,7 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type";
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type,booked_at,reservation_deadline,booking_comment";
 
 let cache: { at: number; p: Promise<SalesData> } | null = null;
 
@@ -95,7 +95,7 @@ export const api = {
       plain<any>("bx_field_map", "key,field_code,label_ka"),
     ]);
     const { data: sess } = await sb().auth.getSession();
-    const key = `sales:v2:${sess.session?.user.id ?? "anon"}`;
+    const key = `sales:v3:${sess.session?.user.id ?? "anon"}`;
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
     const [stamp, cached] = await Promise.all([dataStamp(), force ? Promise.resolve(null) : idbGet<{ stamp: string; data: Big }>(key)]);
     let big: Big | null = null;
@@ -196,6 +196,41 @@ export const api = {
     if (isDemo) return demo().holidays.map((d) => ({ day: d, name: "" }));
     return fetchAll("holidays", "day,name", (q) => q.order("day"));
   },
+
+  async bookingReads(): Promise<number[]> {
+    if (isDemo) return readDemoBookingReads();
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) return [];
+    const { data, error } = await sb().from("booking_sla_notification_reads").select("deal_id").eq("user_id", userId);
+    if (error) throw error;
+    return (data ?? []).map((row: { deal_id: number }) => Number(row.deal_id));
+  },
+
+  async markBookingReads(dealIds: number[]) {
+    const ids = [...new Set(dealIds.map(Number).filter((id) => Number.isFinite(id)))];
+    if (!ids.length) return;
+    if (isDemo) { writeDemoBookingReads(ids); return; }
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) throw new Error("სესია ვერ მოიძებნა");
+    const rows = ids.map((deal_id) => ({ user_id: userId, deal_id, read_at: new Date().toISOString() }));
+    const { error } = await sb().from("booking_sla_notification_reads").upsert(rows);
+    if (error) throw error;
+  },
+
+  async setBookingComment(dealId: number, comment: string) {
+    const text = comment.trim();
+    if (isDemo) {
+      const deal = demo().deals.find((row) => row.id === dealId);
+      if (deal) deal.booking_comment = text || null;
+      demoCache = demo();
+      return;
+    }
+    const { error } = await sb().rpc("set_booking_comment", { p_deal_id: dealId, p_comment: text });
+    if (error) throw error;
+    cache = null;
+  },
 };
 
 async function fn(name: string, body: Record<string, unknown>) {
@@ -209,3 +244,16 @@ async function fn(name: string, body: Record<string, unknown>) {
   return data;
 }
 const demoOk = (x: any = { ok: true }) => new Promise<any>((r) => setTimeout(() => r(x), 300));
+
+const DEMO_READS_KEY = "biograpi-booking-sla-reads";
+function readDemoBookingReads(): number[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_READS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.map(Number).filter((id) => Number.isFinite(id)) : [];
+  } catch { return []; }
+}
+function writeDemoBookingReads(ids: number[]) {
+  const next = [...new Set([...readDemoBookingReads(), ...ids])];
+  try { localStorage.setItem(DEMO_READS_KEY, JSON.stringify(next)); } catch { /* */ }
+  window.dispatchEvent(new CustomEvent("booking-sla-reads"));
+}

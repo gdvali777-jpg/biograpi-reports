@@ -34,6 +34,9 @@ export type Deal = {
   contract_date: string | null;        // ხელშეკრულების გაფორმების თარიღი (YYYY-MM-DD)
   contract_cancel_date: string | null; // კონტრაქტის გაუქმების თარიღი
   change_date: string | null;          // გადაცვლის თარიღი
+  booked_at?: string | null;           // პირველი შესვლა სამ დაჯავშნილ ეტაპზე
+  reservation_deadline?: string | null;// რეზერვაციის ვადა (YYYY-MM-DD)
+  booking_comment?: string | null;     // ცარიელი = ნაგულისხმევი კომენტარი ინტერფეისში
   personal_id: string | null;
   info_channel: string | null;
   commission: number | null;

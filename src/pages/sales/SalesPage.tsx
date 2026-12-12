@@ -14,9 +14,10 @@ import { Timing } from "./Timing";
 import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
+import { BookingSlaReport } from "./BookingSlaReport";
 import { go } from "../../router";
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes";
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
 const TABS: [Tab, string, ReportKey][] = [
   ["overview", "მიმოხილვა", "overview"],
   ["funnel", "ფანელი", "funnel"],
@@ -25,6 +26,7 @@ const TABS: [Tab, string, ReportKey][] = [
   ["report", "გაყიდვების რეპორტი", "sales_report"],
   ["cancellations", "გაუქმებები", "cancellations_report"],
   ["changes", "ბინის ცვლილება", "apartment_changes_report"],
+  ["booking", "ჯავშანი / SLA", "booking_sla"],
 ];
 
 function preset(p: string): [string, string] {
@@ -103,7 +105,7 @@ export function SalesPage({ tab }: { tab: string }) {
 
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
-      <div className="filters" role="search">
+      {t !== "booking" && <div className="filters" role="search">
         <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(preset(e.target.value)); }}>
           <option value="month">მიმდინარე თვე</option>
           <option value="prev">წინა თვე</option>
@@ -127,7 +129,7 @@ export function SalesPage({ tab }: { tab: string }) {
         </select>
         {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSource(""); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
         <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
-      </div>
+      </div>}
 
       {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
       {t === "overview" && allowed.has("overview") && <Overview />}
@@ -137,6 +139,7 @@ export function SalesPage({ tab }: { tab: string }) {
       {t === "report" && allowed.has("report") && <ContractsReport />}
       {t === "cancellations" && allowed.has("cancellations") && <CancellationsReport />}
       {t === "changes" && allowed.has("changes") && <ChangesReport />}
+      {t === "booking" && allowed.has("booking") && <BookingSlaReport />}
       {dealId !== null && <DealDrawer id={dealId} onClose={() => setDealId(null)} />}
     </SalesContext.Provider>
   );
