@@ -1,5 +1,6 @@
 import { Calendar, workMinutes } from "./worktime";
 import { normalizeProject } from "./brand";
+import { excelPrice } from "./domain";
 import { Deal, Group, GROUP_RANK, HistoryRow, ProductRow, SalesData, Stage } from "./types";
 
 export type Segment = { stage_id: string; stage: string; grp: Group; from: number; to: number; minutes: number; open: boolean };
@@ -106,21 +107,21 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
   return data.deals.map((d) => {
     const created = Date.parse(d.date_create);
     const grp = grpOf(d.stage_id);
-    const outcome: EnrichedDeal["outcome"] = grp === "contracted" ? "won" : grp === "lost" ? "lost" : "open";
+    const outcome: EnrichedDeal["outcome"] = grp === "contracted" ? "won" : grp === "lost" || grp === "cancel" || grp === "change" ? "lost" : "open";
 
     const products = prodBy.get(d.id) ?? [];
     const sqmRow = products.length ? products.find((p) => /მ²|მ2|კვ|m2|m²|sq/i.test(p.measure ?? "") && (p.quantity ?? 0) > 1) : undefined;
-    const area = d.area ?? sqmRow?.quantity ?? null;
-    const priceSqm = d.price_sqm ?? sqmRow?.price ?? (area && d.total_price ? d.total_price / area : null);
+    const area = d.sq_m ?? d.area ?? sqmRow?.quantity ?? null;
+    const priceSqm = d.price_sqm ?? sqmRow?.price ?? (area && (d.price ?? d.total_price) ? (d.price ?? d.total_price)! / area : null);
     const productsTotal = products.reduce((s, p) => s + (p.sum ?? 0), 0);
-    const total = d.total_price ?? (productsTotal || null) ?? d.amount ?? null;
+    const total = excelPrice(d) ?? (productsTotal || null);
 
     const source = d.source_name || "(არ არის მითითებული)";
     return Object.assign(new EDeal(), d, {
       project: projectOf(d.project_raw),
       source,
       sourceGroup: data.settings.source_groups[source] ?? "სხვა",
-      channelLabel: d.channel || "(არ არის შევსებული)",
+      channelLabel: d.info_channel || d.channel || "(არ არის შევსებული)",
       responsible: d.assigned_name || "(უცნობი)",
       stageName: nameOf(d.stage_id),
       grp, outcome,

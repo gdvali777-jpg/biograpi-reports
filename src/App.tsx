@@ -1,7 +1,9 @@
 import { ReactNode, useState } from "react";
-import { AuthProvider, canSee, useAuth } from "./auth";
+import { AuthProvider, canSee, setDemoUser, useAuth } from "./auth";
 import { go, useRoute } from "./router";
 import { isDemo, configured } from "./lib/supabase";
+import { demoUsers } from "./lib/demo";
+import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
 import { Loading, Tabs } from "./components/ui";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
@@ -24,14 +26,15 @@ function Gate() {
   return <Shell />;
 }
 
-const ICON: Record<string, string> = { home: "◐", sales: "▲", marketing: "◆", finance: "●", admin: "✦" };
+const ICON: Record<string, string> = { home: "◐", sales: "▲", marketing: "◆", finance: "●", operations: "▣", admin: "✦" };
 
 function Shell() {
   const { profile, signOut } = useAuth();
   const [path] = useRoute();
   const seg = path.split("/").filter(Boolean);
   const top = seg[0] ?? "home";
-  const isAdmin = profile?.role === "admin";
+  const isAdmin = canManageUsers(profile) || canSeeModule(profile, "admin");
+  const managesUsers = canManageUsers(profile);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; }
   });
@@ -45,8 +48,8 @@ function Shell() {
 
   let page: ReactNode;
   if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
-  else if ((top === "marketing" || top === "finance") && canSee(profile, top)) page = <Soon module={top} />;
-  else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} />;
+  else if ((top === "marketing" || top === "finance" || top === "operations") && canSee(profile, top)) page = <Soon module={top} />;
+  else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} manageUsers={managesUsers} />;
   else page = <Home />;
 
   const Nav = ({ to, k, label, disabled, tag }: { to: string; k: string; label: string; disabled?: boolean; tag?: string }) => (
@@ -58,7 +61,13 @@ function Shell() {
 
   return (
     <>
-      {isDemo && <div className="demo-banner">სადემონსტრაციო რეჟიმი — გამოგონილი მონაცემები. {configured ? <a href={location.pathname}>რეალურ რეჟიმზე გადასვლა</a> : "Supabase ჯერ არ არის დაკავშირებული (config.js)."}</div>}
+      {isDemo && <div className="demo-banner">სადემონსტრაციო რეჟიმი — გამოგონილი მონაცემები. {configured ? <a href={location.pathname}>რეალურ რეჟიმზე გადასვლა</a> : "Supabase ჯერ არ არის დაკავშირებული (config.js)."}
+        <label> როლის გადახედვა
+          <select aria-label="სადემონსტრაციო როლი" value={profile?.id ?? "u0"} onChange={(e) => setDemoUser(e.target.value)}>
+            {demoUsers.map((user) => <option key={user.id} value={user.id}>{user.full_name} · {ROLE_LABEL[user.role] ?? user.role}</option>)}
+          </select>
+        </label>
+      </div>}
       <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <aside className="sidebar">
           <div className="side-head">
@@ -75,10 +84,10 @@ function Shell() {
           {MODULES.map((m) => canSee(profile, m.key) && <Nav key={m.key} to={`/${m.key}`} k={m.key} label={m.name} tag={m.enabled ? undefined : "მალე"} />)}
           {isAdmin && <><div className="section caps">მართვა</div><Nav to="/admin" k="admin" label="ადმინისტრირება" /></>}
           <div className="me">
-            <span className="avatar" title={`${who} · ${isAdmin ? "ადმინისტრატორი" : "მომხმარებელი"}`} aria-hidden>{initials}</span>
+            <span className="avatar" title={`${who} · ${ROLE_LABEL[profile?.role ?? ""] ?? "მომხმარებელი"}`} aria-hidden>{initials}</span>
             <div className="me-text">
               <b>{who}</b>
-              <span style={{ opacity: .65, fontSize: 12 }}>{isAdmin ? "ადმინისტრატორი" : "მომხმარებელი"}</span>
+              <span style={{ opacity: .65, fontSize: 12 }}>{ROLE_LABEL[profile?.role ?? ""] ?? "მომხმარებელი"}</span>
             </div>
             <button className="btn sm logout" style={{ borderColor: "rgba(240,235,212,.4)", color: "var(--bl-warm)" }} onClick={signOut} title="გასვლა" aria-label="გასვლა">
               <span className="logout-ico" aria-hidden>⎋</span><span className="label">გასვლა</span>
@@ -120,11 +129,12 @@ function Soon({ module }: { module: string }) {
 }
 
 type AdminTab = "users" | "bitrix" | "stages" | "fields" | "mapping" | "schedule";
-function AdminPage({ tab }: { tab: string }) {
+function AdminPage({ tab, manageUsers }: { tab: string; manageUsers: boolean }) {
   const t = (["users", "bitrix", "stages", "fields", "mapping", "schedule"].includes(tab) ? tab : "users") as AdminTab;
   return (
     <>
       <div className="page-head"><div><h1>ადმინისტრირება</h1><p className="muted">მომხმარებლები, წვდომები და Bitrix24-ის ინტეგრაცია</p></div></div>
+      {!manageUsers ? <p className="empty">ადმინისტრირების მოდული ჩართულია, მაგრამ მომხმარებლების მართვა, ექსპორტის პოლიტიკა და Bitrix24-ის სინქრონიზაცია მხოლოდ სუპერ ადმინისტრატორს შეუძლია.</p> : <>
       <Tabs<AdminTab> value={t} onChange={(v) => go(`/admin/${v}`)} items={[["users", "მომხმარებლები"], ["bitrix", "Bitrix24 სინქრონიზაცია"], ["stages", "ეტაპები"], ["fields", "ველები"], ["mapping", "წყაროები / პროექტები"], ["schedule", "სამუშაო დრო"]]} />
       {t === "users" && <UsersAdmin />}
       {t === "bitrix" && <BitrixAdmin />}
@@ -132,6 +142,7 @@ function AdminPage({ tab }: { tab: string }) {
       {t === "fields" && <FieldsAdmin />}
       {t === "mapping" && <MappingAdmin />}
       {t === "schedule" && <ScheduleAdmin />}
+      </>}
     </>
   );
 }

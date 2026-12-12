@@ -189,6 +189,9 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
 .pill.g-booked { background: #fbe7c7; color: #7a4a00; }
 .pill.g-contracted { background: #dcefd9; color: #1f5a29; }
 .pill.g-lost { background: #f3d9d2; color: #84251f; }
+.pill.g-cancel { background: #f3d9d2; color: #84251f; }
+.pill.g-change { background: #efe3c2; color: #6a4b12; }
+.pill.g-aftersale { background: #e4e7f2; color: #2c3a66; }
 .pill.g-waitlist, .pill.g-other { background: #e9e3ea; color: #4b3d52; }
 .pill.ok { background: #dcefd9; color: #1f5a29; }
 .pill.warn { background: #fbe7c7; color: #7a4a00; }
@@ -217,6 +220,10 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .overlay.center { align-items: center; justify-content: center; padding: 20px; }
 .drawer { width: min(640px, 100%); height: 100%; background: var(--bg); overflow: auto; padding: 24px; }
 .modal { width: min(520px, 100%); background: var(--bg); border-radius: var(--r-card); padding: 24px; max-height: 92vh; overflow: auto; }
+.modal.wide { width: min(760px, 100%); }
+.perm-block { display: grid; gap: 8px; }
+.perm-block h4 { margin: 10px 0 0; font-size: 13px; }
+.demo-banner select { margin-left: 8px; height: 26px; border-radius: 8px; border: 0; background: var(--bl-warm); color: var(--bl-black); font: inherit; font-size: 12px; }
 .modal h2 { margin-bottom: 14px; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .stack { display: grid; gap: 12px; }

@@ -3,7 +3,11 @@ import { Calendar } from "../../lib/worktime";
 import { EnrichedDeal } from "../../lib/metrics";
 import { SalesData } from "../../lib/types";
 
-export type SalesCtx = { data: SalesData; cal: Calendar; all: EnrichedDeal[]; deals: EnrichedDeal[]; sales: EnrichedDeal[]; cancels: EnrichedDeal[]; openDeal: (id: number) => void };
+export type SalesCtx = {
+  data: SalesData; cal: Calendar; all: EnrichedDeal[]; base: EnrichedDeal[];
+  deals: EnrichedDeal[]; sales: EnrichedDeal[]; cancels: EnrichedDeal[]; changes: EnrichedDeal[];
+  from: string; to: string; openDeal: (id: number) => void;
+};
 export const SalesContext = createContext<SalesCtx>(null as any);
 export const useSales = () => useContext(SalesContext);
 

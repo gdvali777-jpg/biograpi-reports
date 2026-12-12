@@ -6,11 +6,15 @@ import { fmtWork, toWorkDays } from "../../lib/worktime";
 import { downloadCsv } from "../../lib/format";
 import { GROUP_LABEL } from "../../lib/types";
 import { Kpi, SortState, SortTh, Tabs, sortRows } from "../../components/ui";
+import { SalesReport } from "./SalesReport";
+import { canExport } from "../../lib/domain";
+import { useAuth } from "../../auth";
 
 type Dim = "project" | "responsible" | "source" | "sourceGroup";
 
 export function Timing() {
   const { deals, cal, data } = useSales();
+  const { profile } = useAuth();
   const [scope, setScope] = useState<TimingScope>("won");
   const [dim, setDim] = useState<Dim>("project");
   const [sort, setSort] = useState<SortState>({ key: "n", dir: -1 });
@@ -74,7 +78,7 @@ export function Timing() {
       <div className="card">
         <div className="row" style={{ marginBottom: 10 }}>
           <h3>Lead / Cycle Time ჭრილში</h3><span className="spacer" />
-          <button className="btn sm" onClick={() => downloadCsv(`timing-${dim}.csv`, [["ჭრილი", "გარიგებები", "Lead საშ. (სამ. დღე)", "Lead მედიანა", "Cycle საშ.", "Cycle მედიანა"], ...sorted.map((r) => [r.key, r.n, days(r.la), days(r.lm), days(r.ca), days(r.cm)])])}>CSV ექსპორტი</button>
+          {canExport(profile) && <button className="btn sm" onClick={() => downloadCsv(`timing-${dim}.csv`, [["ჭრილი", "გარიგებები", "Lead საშ. (სამ. დღე)", "Lead მედიანა", "Cycle საშ.", "Cycle მედიანა"], ...sorted.map((r) => [r.key, r.n, days(r.la), days(r.lm), days(r.ca), days(r.cm)])])}>CSV ექსპორტი</button>}
         </div>
         <Tabs<Dim> value={dim} onChange={setDim} items={[["project", "პროექტი"], ["responsible", "პასუხისმგებელი"], ["source", "წყარო"], ["sourceGroup", "არხების ჯგუფი"]]} />
         <div className="table-wrap">
@@ -110,6 +114,7 @@ export function Timing() {
           </table>
         </div>
       </div>
+      <SalesReport />
     </div>
   );
 }

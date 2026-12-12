@@ -17,14 +17,41 @@ export const pct = (a: number, b: number) => (b ? a / b : null);
 /** YYYY-MM-DD თბილისის დროით */
 export const localDay = (ms: number) => new Date(ms + 4 * 3600_000).toISOString().slice(0, 10);
 
-export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
-  const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = "﻿" + rows.map((r) => r.map(esc).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+function saveBlob(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = filename; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** ფორმულის ინექცია (= + - @ tab CR) ტექსტურ უჯრაში ბრჭყალით იჭრება. რიცხვი რიცხვად რჩება. */
+export function csvEscape(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  let s = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(rows: (string | number | null | undefined)[][]): string {
+  return "﻿" + rows.map((r) => r.map(csvEscape).join(",")).join("\n");
+}
+
+export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
+  saveBlob(filename, new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+}
+
+/** Excel-ში პირდაპირ გახსნადი ცხრილი, დამატებითი ბიბლიოთეკის გარეშე. */
+export function downloadExcel(filename: string, rows: (string | number | null | undefined)[][], sheet = "რეპორტი") {
+  const xmlEsc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const cell = (v: string | number | null | undefined) => {
+    if (typeof v === "number" && Number.isFinite(v)) return `<Cell><Data ss:Type="Number">${v}</Data></Cell>`;
+    return `<Cell><Data ss:Type="String">${xmlEsc(v)}</Data></Cell>`;
+  };
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+<Worksheet ss:Name="${xmlEsc(sheet)}"><Table>
+${rows.map((r) => `<Row>${r.map(cell).join("")}</Row>`).join("")}
+</Table></Worksheet></Workbook>`;
+  saveBlob(filename.endsWith(".xls") ? filename : `${filename}.xls`, new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
 }

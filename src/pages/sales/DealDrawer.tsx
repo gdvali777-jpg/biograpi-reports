@@ -1,12 +1,15 @@
 import { useSales } from "./common";
 import { fmtWork } from "../../lib/worktime";
-import { fmtDate, fmtDateTime, fmtMoney, fmtNum } from "../../lib/format";
+import { fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtNum } from "../../lib/format";
 import { GROUP_LABEL } from "../../lib/types";
+import { useAuth } from "../../auth";
+import { displayPersonName, displayPersonalId, productTypeLabel } from "../../lib/domain";
 import { projectColor } from "../../lib/brand";
 import { Drawer } from "../../components/ui";
 
 export function DealDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const { all, cal, data } = useSales();
+  const { profile } = useAuth();
   const d = all.find((x) => x.id === id);
   if (!d) return null;
   const portal = (data.settings.bitrix_portal_url || "https://crm.biograpi.ge").replace(/\/$/, "");
@@ -19,7 +22,7 @@ export function DealDrawer({ id, onClose }: { id: number; onClose: () => void })
         <button className="btn sm ghost" onClick={onClose} aria-label="დახურვა">✕</button>
       </div>
       <h2>{d.title ?? `გარიგება #${d.id}`}</h2>
-      <p className="muted" style={{ marginTop: 4 }}>{d.contact_name ?? "—"} · შექმნილია {fmtDateTime(d.date_create)}</p>
+      <p className="muted" style={{ marginTop: 4 }}>{displayPersonName(profile, d.contact_name)} · შექმნილია {fmtDateTime(d.date_create)}</p>
 
       <div className="grid g2" style={{ margin: "16px 0" }}>
         <div className="kpi dark"><div className="label">Lead Time</div><div className="value" style={{ fontSize: 22 }}>{fmtWork(d.leadMin, cal)}</div><div className="foot">{d.outcome === "open" ? "ღიაა — დღემდე" : d.outcome === "won" ? "კონტრაქტამდე" : "წაგებამდე"}</div></div>
@@ -30,6 +33,13 @@ export function DealDrawer({ id, onClose }: { id: number; onClose: () => void })
         <h3 style={{ marginBottom: 10 }}>გარიგება</h3>
         <dl className="kv">
           <dt>ეტაპი</dt><dd>{d.stageName}</dd>
+          <dt>გარიგების ტიპი</dt><dd>{d.deal_type === "cancel" ? "გაუქმება" : d.deal_type === "change" ? "ბინის ცვლილება" : d.deal_type === "sale" ? "გაყიდვა" : "სხვა"}</dd>
+          <dt>პირადი ნომერი</dt><dd>{displayPersonalId(profile, d.personal_id)}</dd>
+          {d.deal_type === "change" && <><dt>changed Deal</dt><dd>{d.changed_deal_id || "—"}</dd><dt>გადაცვლის თარიღი</dt><dd>{fmtDay(d.change_date || d.contract_date)}</dd><dt>ტიპი</dt><dd>{productTypeLabel(d.product_type)}</dd><dt>საკომისიო</dt><dd>{fmtMoney(d.commission, d.currency ?? "USD")}</dd></>}
+          {d.contract_cancel_date && <><dt>გაუქმების თარიღი</dt><dd>{fmtDay(d.contract_cancel_date)}</dd></>}
+          {d.cancel_type && <><dt>გაუქმების ტიპი</dt><dd>{d.cancel_type}</dd></>}
+          {d.cancel_penalty != null && <><dt>ჯარიმა</dt><dd>{fmtMoney(d.cancel_penalty, d.currency ?? "USD")}</dd></>}
+          {d.cancel_commission != null && <><dt>მოშლის საკომისიო</dt><dd>{fmtMoney(d.cancel_commission, d.currency ?? "USD")}</dd></>}
           <dt>წყარო</dt><dd>{d.source}</dd>
           <dt>რა არხით გაიგო</dt><dd>{d.channelLabel}</dd>
           <dt>პასუხისმგებელი</dt><dd>{d.responsible}</dd>

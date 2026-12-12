@@ -4,17 +4,28 @@ import { enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
 import { localDay } from "../../lib/format";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
+import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
+import { useAuth } from "../../auth";
 import { SalesContext } from "./common";
 import { Overview } from "./Overview";
 import { DealsTable } from "./DealsTable";
 import { Timing } from "./Timing";
 import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
-import { SalesReport } from "./SalesReport";
+import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { go } from "../../router";
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report";
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes";
+const TABS: [Tab, string, ReportKey][] = [
+  ["overview", "მიმოხილვა", "overview"],
+  ["funnel", "ფანელი", "funnel"],
+  ["timing", "ლიდის / ციკლის დრო", "lead_cycle"],
+  ["deals", "გარიგებები", "deals"],
+  ["report", "გაყიდვების რეპორტი", "sales_report"],
+  ["cancellations", "გაუქმებები", "cancellations_report"],
+  ["changes", "ბინის ცვლილება", "apartment_changes_report"],
+];
 
 function preset(p: string): [string, string] {
   const today = localDay(Date.now());
@@ -31,6 +42,8 @@ function preset(p: string): [string, string] {
 }
 
 export function SalesPage({ tab }: { tab: string }) {
+  const { profile } = useAuth();
+  const visibleTabs = TABS.filter(([, , report]) => canSeeReport(profile, report));
   const [force, setForce] = useState(0);
   const res = useAsync(() => api.salesData(force > 0), [force]);
   const [period, setPeriod] = useState("month");
@@ -51,38 +64,44 @@ export function SalesPage({ tab }: { tab: string }) {
     return r;
   }, [res.data, cal]);
   useEffect(() => { if (res.data) requestAnimationFrame(() => performance.mark("sales:rendered")); }, [res.data]);
+  const scoped = useMemo(() => all.filter((d) => projectAllowed(profile, d.project)), [all, profile]);
   const opts = useMemo(() => {
-    const u = (f: (d: typeof all[number]) => string) => [...new Set(all.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
+    const u = (f: (d: typeof scoped[number]) => string) => [...new Set(scoped.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
     return { projects: u((d) => d.project), resp: u((d) => d.responsible), sources: u((d) => d.source), channels: u((d) => d.channelLabel) };
-  }, [all]);
-  // თარიღის გარდა ყველა ფილტრი
-  const base = useMemo(() => all.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
-    && (!source || d.source === source) && (!channel || d.channelLabel === channel)), [all, project, resp, source, channel]);
+  }, [scoped]);
+  // თარიღის გარდა ყველა ფილტრი. პროექტის სკოპი როლიდან მოდის.
+  const base = useMemo(() => scoped.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
+    && (!source || d.source === source) && (!channel || d.channelLabel === channel)), [scoped, project, resp, source, channel]);
   const inRange = (day: string | null) => !!day && (!from || day >= from) && (!to || day <= to);
   // ლიდები / ფანელი — შექმნის თარიღით
   const deals = useMemo(() => base.filter((d) => inRange(localDay(d.createdMs)) && (!grp || d.grp === grp)), [base, from, to, grp]);
-  // გაყიდვები — ხელშეკრულების გაფორმების თარიღით, ეტაპი „კონტრაქტი“ ჯგუფში (როგორც Bitrix-ის ანგარიშში)
-  const sales = useMemo(() => base.filter((d) => d.grp === "contracted" && inRange(d.contract_date)), [base, from, to]);
-  const cancels = useMemo(() => base.filter((d) => inRange(d.contract_cancel_date)), [base, from, to]);
+  // გაყიდვა = ოთხი აქტიური ხელშეკრულების ეტაპი. გაუქმება და ბინის ცვლილება ჯამში არ შედის.
+  const sales = useMemo(() => base.filter((d) => isSaleDeal(d) && inRange(d.contract_date)), [base, from, to]);
+  const cancels = useMemo(() => base.filter((d) => isCancelDeal(d) && inRange(d.contract_cancel_date)), [base, from, to]);
+  const changes = useMemo(() => base.filter((d) => isChangeDeal(d) && inRange(d.change_date || d.contract_date)), [base, from, to]);
+  const allowed = useMemo(() => new Set(visibleTabs.map(([key]) => key)), [profile]);
+  useEffect(() => {
+    if (visibleTabs.length && !allowed.has(tab as Tab)) go(`/sales/${visibleTabs[0][0]}`);
+  }, [tab, profile]);
 
   if (res.loading && !res.data) return <Loading text="მონაცემები იტვირთება…" />;
   if (res.error) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
   if (!res.data || !cal) return null;
 
-  const t = (["overview", "deals", "timing", "funnel", "report"].includes(tab) ? tab : "overview") as Tab;
+  const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "overview") as Tab;
   const anyFilter = project || resp || source || channel || grp;
 
   return (
-    <SalesContext.Provider value={{ data: res.data, cal, all, deals, sales, cancels, openDeal: setDealId }}>
+    <SalesContext.Provider value={{ data: res.data, cal, all: scoped, base, deals, sales, cancels, changes, from, to, openDeal: setDealId }}>
       <div className="page-head">
         <div>
           <h1>გაყიდვები</h1>
-          <p className="muted">Bitrix24 · სამუშაო დრო: ორშ–პარ {res.data.settings.work_schedule.start}–{res.data.settings.work_schedule.end} · {sales.length} გაყიდვა · {deals.length} ახალი გარიგება შერჩეულ პერიოდში</p>
+          <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · სამუშაო დრო: ორშ–პარ {res.data.settings.work_schedule.start}–{res.data.settings.work_schedule.end} · {sales.length} გაყიდვა · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
         </div>
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>
 
-      <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={[["overview", "მიმოხილვა"], ["funnel", "ფანელი"], ["timing", "Lead / Cycle Time"], ["deals", "გარიგებები"], ["report", "Sales რეპორტი"]]} />
+      {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
       <div className="filters" role="search">
         <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(preset(e.target.value)); }}>
@@ -107,14 +126,17 @@ export function SalesPage({ tab }: { tab: string }) {
           {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
         </select>
         {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSource(""); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
-        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვები — ხელშეკრულების გაფორმების თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
+        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
       </div>
 
-      {t === "overview" && <Overview />}
-      {t === "funnel" && <FunnelView />}
-      {t === "timing" && <Timing />}
-      {t === "deals" && <DealsTable />}
-      {t === "report" && <SalesReport />}
+      {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
+      {t === "overview" && allowed.has("overview") && <Overview />}
+      {t === "funnel" && allowed.has("funnel") && <FunnelView />}
+      {t === "timing" && allowed.has("timing") && <Timing />}
+      {t === "deals" && allowed.has("deals") && <DealsTable />}
+      {t === "report" && allowed.has("report") && <ContractsReport />}
+      {t === "cancellations" && allowed.has("cancellations") && <CancellationsReport />}
+      {t === "changes" && allowed.has("changes") && <ChangesReport />}
       {dealId !== null && <DealDrawer id={dealId} onClose={() => setDealId(null)} />}
     </SalesContext.Provider>
   );
