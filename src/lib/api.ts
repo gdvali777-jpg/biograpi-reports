@@ -62,7 +62,7 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type";
+const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type,booked_at,reservation_deadline,booking_comment,booking_comment_by,booking_comment_at";
 
 let cache: { at: number; key: string; p: Promise<SalesData> } | null = null;
 let accessSeen = "";
@@ -71,9 +71,9 @@ let purgedLegacy = false;
 async function salesCacheKey(): Promise<string> {
   const { data: sess } = await sb().auth.getSession();
   const uid = sess.session?.user.id ?? "anon";
-  if (!sess.session?.user.id) return `sales:v3:${uid}:anon`;
+  if (!sess.session?.user.id) return `sales:v4:${uid}:anon`;
   const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
-  return `sales:v3:${uid}:${accessCacheStamp(data)}`;
+  return `sales:v4:${uid}:${accessCacheStamp(data)}`;
 }
 
 export const api = {
@@ -129,7 +129,7 @@ export const api = {
     if (!big) {
       const [deals, history, products, tasks] = await Promise.all([
         fetchAll<any>("deals_safe", DEAL_COLS, (q) => q.order("id")),
-        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,type_id,created_time", (q) => q.order("id")),
+        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,category_id,type_id,created_time", (q) => q.order("id")),
         fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
         fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
       ]);
@@ -220,6 +220,41 @@ export const api = {
     if (isDemo) return demo().holidays.map((d) => ({ day: d, name: "" }));
     return fetchAll("holidays", "day,name", (q) => q.order("day"));
   },
+
+  async bookingReads(): Promise<number[]> {
+    if (isDemo) return readDemoBookingReads();
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) return [];
+    const { data, error } = await sb().from("booking_sla_notification_reads").select("deal_id").eq("user_id", userId);
+    if (error) throw error;
+    return (data ?? []).map((row: { deal_id: number }) => Number(row.deal_id));
+  },
+
+  async markBookingReads(dealIds: number[]) {
+    const ids = [...new Set(dealIds.map(Number).filter((id) => Number.isFinite(id)))];
+    if (!ids.length) return;
+    if (isDemo) { writeDemoBookingReads(ids); return; }
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) throw new Error("სესია ვერ მოიძებნა");
+    const rows = ids.map((deal_id) => ({ user_id: userId, deal_id, read_at: new Date().toISOString() }));
+    const { error } = await sb().from("booking_sla_notification_reads").upsert(rows);
+    if (error) throw error;
+  },
+
+  async setBookingComment(dealId: number, comment: string) {
+    const text = comment.trim();
+    if (isDemo) {
+      const deal = demo().deals.find((row) => row.id === dealId);
+      if (deal) deal.booking_comment = text || null;
+      demoCache = demo();
+      return;
+    }
+    const { error } = await sb().rpc("set_booking_comment", { p_deal_id: dealId, p_comment: text });
+    if (error) throw error;
+    api.invalidate();
+  },
 };
 
 async function fn(name: string, body: Record<string, unknown>) {
@@ -233,3 +268,16 @@ async function fn(name: string, body: Record<string, unknown>) {
   return data;
 }
 const demoOk = (x: any = { ok: true }) => new Promise<any>((r) => setTimeout(() => r(x), 300));
+
+const DEMO_READS_KEY = "biograpi-booking-sla-reads";
+function readDemoBookingReads(): number[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_READS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.map(Number).filter((id) => Number.isFinite(id)) : [];
+  } catch { return []; }
+}
+function writeDemoBookingReads(ids: number[]) {
+  const next = [...new Set([...readDemoBookingReads(), ...ids])];
+  try { localStorage.setItem(DEMO_READS_KEY, JSON.stringify(next)); } catch { /* */ }
+  window.dispatchEvent(new CustomEvent("booking-sla-reads"));
+}

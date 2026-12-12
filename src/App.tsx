@@ -5,6 +5,7 @@ import { isDemo, configured } from "./lib/supabase";
 import { demoUsers } from "./lib/demo";
 import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
+import { NotificationBell } from "./components/NotificationBell";
 import { Loading, Tabs } from "./components/ui";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
 import { SalesPage } from "./pages/sales/SalesPage";
@@ -94,7 +95,13 @@ function Shell() {
             </button>
           </div>
         </aside>
-        <main className="main">{page}</main>
+        <main className="main">
+          <header className="topbar">
+            <span className="topbar-title">ანგარიშები</span>
+            <NotificationBell />
+          </header>
+          {page}
+        </main>
       </div>
     </>
   );

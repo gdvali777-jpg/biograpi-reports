@@ -34,6 +34,11 @@ export type Deal = {
   contract_date: string | null;        // ხელშეკრულების გაფორმების თარიღი (YYYY-MM-DD)
   contract_cancel_date: string | null; // კონტრაქტის გაუქმების თარიღი
   change_date: string | null;          // გადაცვლის თარიღი
+  booked_at?: string | null;           // პირველი შესვლა სამ დაჯავშნილ ეტაპზე
+  reservation_deadline?: string | null;// რეზერვაციის ვადა (YYYY-MM-DD)
+  booking_comment?: string | null;     // ცარიელი = ნაგულისხმევი კომენტარი ინტერფეისში
+  booking_comment_by?: string | null;
+  booking_comment_at?: string | null;
   personal_id: string | null;
   info_channel: string | null;
   commission: number | null;
@@ -46,7 +51,7 @@ export type Deal = {
   deal_type: DealType;
 };
 
-export type HistoryRow = { id: number; deal_id: number; stage_id: string; type_id: number | null; created_time: string; source?: string };
+export type HistoryRow = { id: number; deal_id: number; stage_id: string; category_id?: number | null; type_id: number | null; created_time: string; source?: string };
 export type ProductRow = { row_id: number; deal_id: number; product_id: number | null; product_name: string | null; price: number | null; quantity: number | null; measure: string | null; sum: number | null };
 
 export type Settings = {

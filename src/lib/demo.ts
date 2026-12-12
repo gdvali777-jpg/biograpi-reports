@@ -1,6 +1,6 @@
 // სადემონსტრაციო (გამოგონილი) მონაცემები — Supabase-ის დაკავშირებამდე ინტერფეისის სანახავად.
 // რეალური კლიენტები/თანამშრომლები აქ არ არის.
-import { REPORT_KEYS, MODULE_KEYS } from "./domain";
+import { REPORT_KEYS, MODULE_KEYS, tbilisiDay } from "./domain";
 import { AdminUser, Deal, DealType, HistoryRow, ProductRow, SalesData, Stage } from "./types";
 
 function rng(seed: number) {
@@ -53,7 +53,12 @@ function workTime(r: () => number, base: number) {
   return d.getTime();
 }
 
-export function demoSalesData(): SalesData {
+function shiftDay(day: string, delta: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + delta)).toISOString().slice(0, 10);
+}
+
+export function demoSalesData(nowMs = Date.now()): SalesData {
   const r = rng(42);
   const stages: Stage[] = [
     ...STAGES.map((s) => ({ ...s, category_id: 0, color: null, grp_locked: false })),
@@ -65,7 +70,7 @@ export function demoSalesData(): SalesData {
     { id: "C4:NEW", name: "გაუქმებული ხელშეკრულება", sort: 10, semantics: "F", grp: "other", category_id: 4, color: null, grp_locked: false },
   ];
   const deals: Deal[] = []; const history: HistoryRow[] = []; const products: ProductRow[] = [];
-  const now = Date.now();
+  const now = nowMs;
   const start = Date.parse("2026-01-05T00:00:00Z");
   let hid = 1, pid = 1;
   for (let i = 0; i < 1400; i++) {
@@ -171,6 +176,83 @@ export function demoSalesData(): SalesData {
     });
     history.push({ id: hid++, deal_id: id, stage_id: stage, type_id: 1, created_time: `${day}T06:00:00.000Z` });
   });
+
+  // ჯავშნის SLA: აქტიური OK, ზღვარი 7/8, 2025-ის ჩარჩენილი, გასული და ხელახალი შესვლა.
+  const today = tbilisiDay(now);
+  const at = (day: string, hour = 6) => `${day}T${String(hour).padStart(2, "0")}:00:00.000Z`;
+  type Fixture = {
+    id: number; stage: string; project: string; floor: string; apt: string; client: string; manager: string;
+    booked: string; comment?: string | null; deadline?: string | null;
+    path?: { stage: string; at: string }[];
+  };
+  const fixtures: Fixture[] = [
+    { id: 45265, stage: "UC_5MVO1H", project: "HISNI", floor: "7", apt: "23", client: "ნინო ბერიძე", manager: "მენეჯერი ა", booked: "2025-04-18", deadline: "2025-05-01" },
+    { id: 63303, stage: "UC_CJOUU6", project: "SAKENI", floor: "4", apt: "18", client: "გიორგი კაპანაძე", manager: "მენეჯერი ბ", booked: "2025-11-02", deadline: "2025-11-20" },
+    { id: 63304, stage: "UC_CJOUU6", project: "SAKENI", floor: "4", apt: "19", client: "მარიამ წიკლაური", manager: "მენეჯერი ბ", booked: "2025-08-14" },
+    { id: 63305, stage: "UC_VBOXJO", project: "GARDANI", floor: "9", apt: "41", client: "ლევან ხარაიშვილი", manager: "მენეჯერი გ", booked: "2025-03-20" },
+    { id: 63306, stage: "UC_5MVO1H", project: "GARDANI", floor: "2", apt: "8", client: "თამარ გელაშვილი", manager: "მენეჯერი გ", booked: "2025-12-11" },
+    { id: 63307, stage: "UC_CJOUU6", project: "MATIANI", floor: "11", apt: "76", client: "სალომე მჭედლიძე", manager: "მენეჯერი დ", booked: "2025-06-01" },
+    { id: 63308, stage: "UC_VBOXJO", project: "MATIANI", floor: "6", apt: "30", client: "დავით ნადირაძე", manager: "მენეჯერი დ", booked: "2025-09-09" },
+    { id: 63447, stage: "UC_CJOUU6", project: "CHANTANI", floor: "3", apt: "12", client: "ანა ჯავახიშვილი", manager: "მენეჯერი ე", booked: "2025-02-17" },
+    { id: 63448, stage: "UC_5MVO1H", project: "HISNI", floor: "14", apt: "102", client: "ირაკლი მაისურაძე", manager: "მენეჯერი ა", booked: "2025-07-22" },
+    { id: 63449, stage: "UC_VBOXJO", project: "HISNI", floor: "8", apt: "55", client: "ეკა ლომიძე", manager: "მენეჯერი ვ", booked: "2025-10-30", deadline: "2025-11-15" },
+    { id: 71001, stage: "UC_CJOUU6", project: "HISNI", floor: "5", apt: "27", client: "ნინო ბერიძე", manager: "მენეჯერი ა", booked: shiftDay(today, -2), comment: "კლიენტი ითხოვს 10 დღეს", deadline: shiftDay(today, 8) },
+    { id: 71002, stage: "UC_5MVO1H", project: "GARDANI", floor: "3", apt: "11", client: "გიორგი კაპანაძე", manager: "მენეჯერი გ", booked: shiftDay(today, -7), deadline: shiftDay(today, 5) },
+    { id: 71003, stage: "UC_VBOXJO", project: "SAKENI", floor: "1", apt: "4", client: "მარიამ წიკლაური", manager: "მენეჯერი ბ", booked: today, deadline: shiftDay(today, 7) },
+    { id: 71011, stage: "UC_CJOUU6", project: "HISNI", floor: "10", apt: "64", client: "ლევან ხარაიშვილი", manager: "მენეჯერი ა", booked: shiftDay(today, -8), deadline: shiftDay(today, 1) },
+    { id: 71012, stage: "UC_VBOXJO", project: "MATIANI", floor: "12", apt: "88", client: "თამარ გელაშვილი", manager: "მენეჯერი დ", booked: shiftDay(today, -21), path: [
+      { stage: "UC_5MVO1H", at: at(shiftDay(today, -21)) },
+      { stage: "UC_CJOUU6", at: at(shiftDay(today, -10)) },
+      { stage: "UC_VBOXJO", at: at(shiftDay(today, -3)) },
+    ] },
+    { id: 71013, stage: "UC_5MVO1H", project: "CHANTANI", floor: "6", apt: "33", client: "სალომე მჭედლიძე", manager: "მენეჯერი ე", booked: shiftDay(today, -15) },
+    { id: 71014, stage: "UC_CJOUU6", project: "HISNI", floor: "9", apt: "49", client: "დავით ნადირაძე", manager: "მენეჯერი ა", booked: shiftDay(today, -30), path: [
+      { stage: "UC_71FU45", at: at(shiftDay(today, -40)) },
+      { stage: "UC_CJOUU6", at: at(shiftDay(today, -30)) },
+      { stage: "UC_71FU45", at: at(shiftDay(today, -20)) },
+      { stage: "UC_CJOUU6", at: at(shiftDay(today, -2)) },
+    ] },
+    { id: 72001, stage: "WON", project: "HISNI", floor: "5", apt: "21", client: "ანა ჯავახიშვილი", manager: "მენეჯერი ა", booked: shiftDay(today, -20), path: [
+      { stage: "UC_CJOUU6", at: at(shiftDay(today, -20)) },
+      { stage: "UC_VBOXJO", at: at(shiftDay(today, -12)) },
+      { stage: "WON", at: at(shiftDay(today, -6)) },
+    ] },
+    { id: 72002, stage: "1", project: "GARDANI", floor: "2", apt: "6", client: "ირაკლი მაისურაძე", manager: "მენეჯერი გ", booked: shiftDay(today, -12), path: [
+      { stage: "UC_CJOUU6", at: at(shiftDay(today, -12)) },
+      { stage: "1", at: at(shiftDay(today, -3)) },
+    ] },
+    { id: 72003, stage: "UC_71FU45", project: "SAKENI", floor: "8", apt: "40", client: "ეკა ლომიძე", manager: "მენეჯერი ბ", booked: shiftDay(today, -10), path: [
+      { stage: "UC_VBOXJO", at: at(shiftDay(today, -10)) },
+      { stage: "UC_71FU45", at: at(shiftDay(today, -4)) },
+    ] },
+    { id: 72004, stage: "51", project: "MATIANI", floor: "1", apt: "2", client: "ნინო ბერიძე", manager: "მენეჯერი დ", booked: shiftDay(today, -18), path: [
+      { stage: "UC_5MVO1H", at: at(shiftDay(today, -18)) },
+      { stage: "51", at: at(shiftDay(today, -9)) },
+    ] },
+  ];
+  for (const item of fixtures) {
+    const priceN = 98000;
+    const sqm = 54;
+    const path = item.path ?? [
+      { stage: "UC_71FU45", at: at(shiftDay(item.booked, -3), 8) },
+      { stage: item.stage, at: at(item.booked) },
+    ];
+    deals.push({
+      id: item.id, title: `ჯავშანი #${item.id}`, category_id: 0, stage_id: item.stage, type_id: "SALE",
+      source_id: "ვიზიტი ოფისში", source_name: "ვიზიტი ოფისში", channel: "ვებ-გვერდი", info_channel: "ვებ-გვერდი", project_raw: item.project,
+      block: "1", floor: item.floor, apartment_no: item.apt, apartment: item.apt, apt_type: "2-საძინებლიანი",
+      area: sqm, sq_m: sqm, price_sqm: Math.round(priceN / sqm), total_price: priceN, price: priceN, amount: priceN, currency: "USD",
+      assigned_by_id: null, assigned_name: item.manager, contact_id: 8000 + item.id, contact_name: item.client,
+      personal_id: `01001000${String(item.id).slice(-3)}`, commission: null, cancel_commission: null, cancel_penalty: null, cancel_type: null,
+      product_type: "420", changed_deal_id: null, change_type: null, change_date: null,
+      deal_type: item.stage === "WON" ? "sale" : "other",
+      comments: null, utm_source: null, utm_campaign: null,
+      date_create: path[0].at, date_modify: path[path.length - 1].at, closedate: null, closed: item.stage === "WON",
+      contract_date: item.stage === "WON" ? shiftDay(today, -6) : null, contract_cancel_date: null,
+      booked_at: at(item.booked), reservation_deadline: item.deadline ?? null, booking_comment: item.comment ?? null,
+    });
+    path.forEach((step, index) => history.push({ id: hid++, deal_id: item.id, stage_id: step.stage, type_id: index ? 2 : 1, created_time: step.at }));
+  }
   return {
     deals, stages, history, products, holidays: [], tasks,
     fieldMap: [
@@ -206,7 +288,7 @@ const businessModules = MODULE_KEYS.filter((key) => key !== "admin");
 export const demoUsers: AdminUser[] = [
   { id: "u0", email: "g.dvali@biograpi.ge", full_name: "G.dvali", role: "super_admin", modules: [...MODULE_KEYS], reports: allReports, project_scope: [], can_export: true, can_view_pii: true, active: true, last_sign_in_at: new Date().toISOString(), confirmed_at: "2026-12-01" },
   { id: "u1", email: "admin@biograpi.ge", full_name: "ადმინისტრატორი", role: "super_admin", modules: [...MODULE_KEYS], reports: allReports, project_scope: [], can_export: true, can_view_pii: true, active: true, last_sign_in_at: new Date().toISOString(), confirmed_at: "2026-12-01" },
-  { id: "u2", email: "sales.head@biograpi.ge", full_name: "გაყიდვების ხელმძღვანელი", role: "department_head", modules: ["sales"], reports: ["overview", "sales_report", "cancellations_report", "funnel", "lead_cycle", "deals"], project_scope: ["HISNI", "GARDANI"], can_export: true, can_view_pii: true, active: true, last_sign_in_at: "2026-12-05T09:12:00Z", confirmed_at: "2026-12-02" },
+  { id: "u2", email: "sales.head@biograpi.ge", full_name: "გაყიდვების ხელმძღვანელი", role: "department_head", modules: ["sales"], reports: ["overview", "sales_report", "cancellations_report", "funnel", "lead_cycle", "deals", "booking_sla"], project_scope: ["HISNI", "GARDANI"], can_export: true, can_view_pii: true, active: true, last_sign_in_at: "2026-12-05T09:12:00Z", confirmed_at: "2026-12-02" },
   { id: "u3", email: "marketing@biograpi.ge", full_name: "მარკეტინგი", role: "viewer", modules: ["marketing"], reports: [], project_scope: [], can_export: false, can_view_pii: false, active: true, invited_at: "2026-12-06T10:00:00Z" },
   { id: "u4", email: "executive@biograpi.ge", full_name: "აღმასრულებელი", role: "executive", modules: [...businessModules], reports: allReports, project_scope: [], can_export: true, can_view_pii: false, active: true, last_sign_in_at: "2026-12-10T08:00:00Z", confirmed_at: "2026-12-01" },
   { id: "u5", email: "viewer@biograpi.ge", full_name: "დამკვირვებელი", role: "viewer", modules: ["sales"], reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "deals"], project_scope: ["SAKENI"], can_export: false, can_view_pii: false, active: true, confirmed_at: "2026-12-04" },

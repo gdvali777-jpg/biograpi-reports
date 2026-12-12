@@ -8,8 +8,9 @@
 //   deals   → გარიგებები (ინკრემენტულად DATE_MODIFY-ით)
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
+//   booked_history → აქტიური ჯავშნის სრული ისტორია, DATE_CREATE/CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, CANCEL_STAGE_ID, CHANGE_STAGE_ID, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, syncPersistNeedsReset } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 const BUDGET_MS = 110_000;
 /** webhook-ის ბაზა: https://portal/rest/<user>/<code>/ — ზედმეტი (მაგ. profile.json) იჭრება. */
@@ -253,6 +254,7 @@ function mapDeal(ctx: Ctx, d: any) {
     changed_deal_id: changedDealId,
     change_type: changeType,
     change_date: day(fv("change_date")),
+    reservation_deadline: day(fv("reservation_deadline")) ?? day(d[BITRIX_FIELDS.reservation_deadline]),
     deal_type: classifyDealType({ stageId, categoryId }),
     amount: opportunity,
     currency: d.CURRENCY_ID ?? null,
@@ -397,8 +399,9 @@ async function runSync(db: any, trigger: string, force: boolean) {
     let ctx = await loadCtx(db);
 
     while (st.phase === "deals" && !st.events_done && !outOfTime()) {
-      // ეტაპი 30/31 — DATE_CREATE-ის გარეშე, რომ 2026-მდე შექმნილი გაუქმება/სვოპი არ დაიკარგოს.
-      const filter = bitrixDealListFilter({ cursorId: st.events_cursor ?? 0, categories: [0], sinceIso, stageIds: [CANCEL_STAGE_ID, CHANGE_STAGE_ID] });
+      // ეტაპი 30/31 და აქტიური ჯავშანი — DATE_CREATE-ის გარეშე.
+      // 2025-ის ჩარჩენილი ჯავშანი (45265, 63303–63308, 63447–63449) since-ით აღარ იკარგება.
+      const filter = undatedDealListFilter(st.events_cursor ?? 0);
       const r = await bx("crm.deal.list", { order: { ID: "ASC" }, filter, select: ["*", "UF_*", "UTM_*"], start: -1 });
       const list: any[] = r.result ?? [];
       if (list.length) {
@@ -440,31 +443,90 @@ async function runSync(db: any, trigger: string, force: boolean) {
     }
 
     while (st.phase === "history" && !outOfTime()) {
-      if (persist.history_mode === "snapshot") { st.phase = "finish"; break; }
+      if (persist.history_mode === "snapshot") { st.phase = "booked_history"; break; }
       let r: any;
       try {
         r = await bx("crm.stagehistory.list", {
           entityTypeId: 2, order: { ID: "ASC" },
-          filter: { ">ID": persist.history_cursor, ">=CREATED_TIME": sinceIso },
-          select: ["ID", "TYPE_ID", "OWNER_ID", "CREATED_TIME", "CATEGORY_ID", "STAGE_SEMANTIC_ID", "STAGE_ID"],
+          filter: bitrixStageHistoryFilter({ cursorId: persist.history_cursor, sinceIso }),
+          select: HISTORY_SELECT,
         });
       } catch (e) {
         if (e instanceof BxError && /METHOD_NOT_FOUND|NOT_FOUND/i.test(e.code)) {
-          persist.history_mode = "snapshot"; st.phase = "finish"; break;
+          persist.history_mode = "snapshot"; st.phase = "booked_history"; break;
         }
         throw e;
       }
       const items: any[] = r.result?.items ?? [];
-      const rows = items
-        .filter((h) => cats.includes(Number(h.CATEGORY_ID ?? 0)))
-        .map((h) => ({
-          id: Number(h.ID), deal_id: Number(h.OWNER_ID), stage_id: h.STAGE_ID, category_id: Number(h.CATEGORY_ID ?? 0),
-          type_id: Number(h.TYPE_ID), semantic: h.STAGE_SEMANTIC_ID ?? null, created_time: dt(h.CREATED_TIME), source: "bitrix",
-        }));
+      const rows = mapHistoryRows(items).filter((h) => cats.includes(Number(h.category_id ?? 0)));
       await upsert(db, "deal_stage_history", rows);
       st.stats.history += rows.length;
       if (items.length) persist.history_cursor = Number(items[items.length - 1].ID);
-      if (items.length < 50) st.phase = "finish";
+      if (items.length < 50) st.phase = "booked_history";
+      await save();
+    }
+
+    while (st.phase === "booked_history" && !outOfTime()) {
+      if (!Array.isArray(st.booked_ids)) {
+        const { data, error } = await db.from("deals").select("id").eq("category_id", 0).in("stage_id", [...BOOKED_STAGE_IDS]).order("id");
+        if (error) throw new Error(`deals: ${error.message}`);
+        st.booked_ids = (data ?? []).map((row: any) => Number(row.id));
+        st.booked_index = 0;
+      }
+      const bookedIds: number[] = st.booked_ids;
+      if (persist.history_mode === "snapshot" || st.booked_index >= bookedIds.length) {
+        await refreshBookedAt(db, bookedIds);
+        st.phase = "finish";
+        break;
+      }
+      const slice = bookedIds.slice(st.booked_index, st.booked_index + 15);
+      const cmds: Record<string, string> = {};
+      for (const id of slice) {
+        cmds[`h${id}`] = cmd("crm.stagehistory.list", {
+          entityTypeId: 2, order: { ID: "ASC" },
+          filter: bitrixStageHistoryFilter({ cursorId: 0, ownerId: id, sinceIso }),
+          select: HISTORY_SELECT,
+        });
+      }
+      let res: Record<string, any>;
+      try {
+        res = await bxBatch(cmds);
+      } catch (e) {
+        if (e instanceof BxError && /METHOD_NOT_FOUND|NOT_FOUND/i.test(e.code)) {
+          persist.history_mode = "snapshot";
+          await refreshBookedAt(db, bookedIds);
+          st.phase = "finish";
+          break;
+        }
+        throw e;
+      }
+      const rows = slice.flatMap((id) => mapHistoryRows(historyItems(res[`h${id}`])));
+      await upsert(db, "deal_stage_history", rows);
+      st.stats.history += rows.length;
+      let incomplete = false;
+      for (const id of slice) {
+        let items = historyItems(res[`h${id}`]);
+        let cursor = items.length ? Number(items[items.length - 1].ID) : 0;
+        while (items.length >= 50) {
+          if (outOfTime()) { incomplete = true; break; }
+          const more = await bx("crm.stagehistory.list", {
+            entityTypeId: 2, order: { ID: "ASC" },
+            filter: bitrixStageHistoryFilter({ cursorId: cursor, ownerId: id }),
+            select: HISTORY_SELECT,
+          });
+          items = more.result?.items ?? [];
+          const extra = mapHistoryRows(items);
+          await upsert(db, "deal_stage_history", extra);
+          st.stats.history += extra.length;
+          if (items.length) cursor = Number(items[items.length - 1].ID);
+        }
+        if (incomplete) break;
+      }
+      if (!incomplete) st.booked_index += slice.length;
+      if (st.booked_index >= bookedIds.length) {
+        await refreshBookedAt(db, bookedIds);
+        st.phase = "finish";
+      }
       await save();
     }
 
@@ -530,6 +592,74 @@ async function syncTasks(db: any, persist: any, outOfTime: () => boolean): Promi
   persist.tasks_from = cur.max;
   persist.tasks_cursor = null;
   return { done: true, count };
+}
+
+const HISTORY_SELECT = ["ID", "TYPE_ID", "OWNER_ID", "CREATED_TIME", "CATEGORY_ID", "STAGE_SEMANTIC_ID", "STAGE_ID"];
+
+function historyItems(payload: any): any[] {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.items)) return payload.items;
+  return [];
+}
+
+function mapHistoryRows(items: any[]) {
+  return items.filter((h) => h?.ID != null && h?.OWNER_ID != null && h?.STAGE_ID).map((h) => ({
+    id: Number(h.ID), deal_id: Number(h.OWNER_ID), stage_id: h.STAGE_ID, category_id: Number(h.CATEGORY_ID ?? 0),
+    type_id: Number(h.TYPE_ID), semantic: h.STAGE_SEMANTIC_ID ?? null, created_time: dt(h.CREATED_TIME), source: "bitrix",
+  }));
+}
+
+/** PostgREST 1000 სტრიქონზე ჩუმად ჭრის. გვერდები range-ით მოდის. */
+async function selectInPages(db: any, table: string, select: string, column: string, ids: number[], orderCol: string) {
+  const out: any[] = [];
+  const page = 1000;
+  for (const part of chunk(ids, 25)) {
+    if (!part.length) continue;
+    let from = 0;
+    for (;;) {
+      const { data, error } = await db.from(table).select(select).in(column, part).order(orderCol).range(from, from + page - 1);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      const rows = data ?? [];
+      out.push(...rows);
+      if (rows.length < page) break;
+      from += page;
+    }
+  }
+  return out;
+}
+
+/** booked_at მხოლოდ უფრო ადრეულ მნიშვნელობაზე ინაცვლებს. შიდა გადასვლა და ხელახალი შესვლა არ ანულებს. */
+async function refreshBookedAt(db: any, ids: number[]) {
+  const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
+  for (const part of chunk(unique, 25)) {
+    if (!part.length) continue;
+    const deals = await selectInPages(db, "deals", "id,category_id,booked_at,raw", "id", part, "id");
+    const hist = await selectInPages(db, "deal_stage_history", "id,deal_id,stage_id,category_id,created_time", "deal_id", part, "id");
+    const byDeal = new Map<number, any[]>();
+    for (const row of hist ?? []) {
+      const list = byDeal.get(row.deal_id) ?? [];
+      list.push(row);
+      byDeal.set(row.deal_id, list);
+    }
+    const updates: { id: number; booked_at: string }[] = [];
+    for (const deal of deals ?? []) {
+      if (Number(deal.category_id ?? 0) !== 0) continue;
+      const next = resolveBookedAt({
+        categoryId: 0,
+        history: (byDeal.get(deal.id) ?? []).map((row: any) => ({
+          stage_id: row.stage_id, created_time: row.created_time, category_id: row.category_id,
+        })),
+        existingBookedAt: deal.booked_at,
+        fallbackPrimary: deal.raw?.[BITRIX_FIELDS.booked_at_primary],
+        fallbackSecondary: deal.raw?.[BITRIX_FIELDS.booked_at_secondary],
+      });
+      if (next && next !== deal.booked_at) updates.push({ id: deal.id, booked_at: next });
+    }
+    if (!updates.length) continue;
+    const { error: rpcError } = await db.rpc("set_booked_at_many", { p_rows: updates });
+    if (rpcError) throw new Error(`set_booked_at_many: ${rpcError.message}`);
+  }
 }
 
 /** history_mode = snapshot (თუ crm.stagehistory.list მიუწვდომელია): ეტაპის ცვლილებას თავად ვაფიქსირებთ. */

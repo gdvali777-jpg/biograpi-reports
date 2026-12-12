@@ -24,11 +24,16 @@ function saveBlob(filename: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** ფორმულის ინექცია (= + - @ tab CR) ტექსტურ უჯრაში ბრჭყალით იჭრება. რიცხვი რიცხვად რჩება. */
+/** Excel/Sheets ფორმულას არ გაუშვებს: = + - @ და ტაბი/CR თავში ბრჭყალით იწერება. */
+export function neutralizeSpreadsheetFormula(value: unknown): string {
+  const s = value === null || value === undefined ? "" : String(value);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+/** ფორმულის ინექცია ტექსტურ უჯრაში იჭრება. რიცხვი რიცხვად რჩება. */
 export function csvEscape(value: unknown): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  let s = value === null || value === undefined ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  const s = neutralizeSpreadsheetFormula(value);
   return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -45,7 +50,7 @@ export function downloadExcel(filename: string, rows: (string | number | null | 
   const xmlEsc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const cell = (v: string | number | null | undefined) => {
     if (typeof v === "number" && Number.isFinite(v)) return `<Cell><Data ss:Type="Number">${v}</Data></Cell>`;
-    return `<Cell><Data ss:Type="String">${xmlEsc(v)}</Data></Cell>`;
+    return `<Cell><Data ss:Type="String">${xmlEsc(neutralizeSpreadsheetFormula(v))}</Data></Cell>`;
   };
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>

@@ -18,6 +18,7 @@ export const REPORT_KEYS = [
   "funnel",
   "lead_cycle",
   "deals",
+  "booking_sla",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -48,6 +49,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   funnel: "ფანელი",
   lead_cycle: "ლიდის / ციკლის დრო",
   deals: "გარიგებები",
+  booking_sla: "ჯავშანი და 7-დღიანი SLA",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -82,6 +84,9 @@ export const BITRIX_FIELDS = {
   cancel_penalty: "UF_CRM_1739965423056",
   cancel_commission: "UF_CRM_1676361478076",
   channel: "UF_CRM_1684838976302",
+  reservation_deadline: "UF_CRM_1677133854484",
+  booked_at_primary: "UF_CRM_1763463082411",
+  booked_at_secondary: "UF_CRM_1689172429932",
 } as const;
 
 /** UF_CRM_1684836296095: 420 ბინა, 421 კომერციული, 422 პარკინგი, 423 საოფისე, 612 პენტჰაუსი. */
@@ -450,10 +455,288 @@ export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: R
   if (role === "department_head") {
     return {
       modules: ["sales"],
-      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals"],
+      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla"],
       can_export: true,
       can_view_pii: true,
     };
   }
   return { modules: ["sales"], reports: ["overview", "sales_report"], can_export: false, can_view_pii: false };
+}
+
+/** სამი დაჯავშნილი ეტაპი Pipeline 0-ში. შიდა გადასვლა მათ შორის ჯავშნის დასაწყისი არ არის. */
+export const BOOKED_STAGE_IDS = ["UC_5MVO1H", "UC_CJOUU6", "UC_VBOXJO"] as const;
+export type BookedStageId = (typeof BOOKED_STAGE_IDS)[number];
+
+export const BOOKED_STAGE_LABEL: Record<BookedStageId, string> = {
+  UC_5MVO1H: "ბეს შეთანხმება",
+  UC_CJOUU6: "ბინის დაჯავშნა",
+  UC_VBOXJO: "ხელშეკრულების გაფორმება",
+};
+
+export const SLA_LIMIT_DAYS = 7;
+export const DEFAULT_BOOKING_COMMENT = "შეთანხმებულია ჯავშნის ხანგრძლივობა";
+export const LEGACY_BOOKING_BEFORE = "2026-01-01";
+
+/** 2025-ში ჩარჩენილი ჯავშნები, რომლებიც DATE_CREATE >= since-ით იკარგებოდა. სინქი მათ ეტაპით იღებს, არა ამ სიით. */
+export const LEGACY_STUCK_DEAL_IDS = [45265, 63303, 63304, 63305, 63306, 63307, 63308, 63447, 63448, 63449] as const;
+
+/** ეტაპი 30/31 და აქტიური ჯავშანი — შექმნის თარიღით არ იჭრება. */
+export const UNDATED_DEAL_STAGE_IDS = [CANCEL_STAGE_ID, CHANGE_STAGE_ID, ...BOOKED_STAGE_IDS] as const;
+
+export type SlaStatus = "ok" | "breach";
+export type BookingExitType = "contracted" | "lost" | "other" | "back";
+
+export const SLA_STATUS_LABEL: Record<SlaStatus, string> = {
+  ok: "OK ≤ 7 დღე",
+  breach: "დარღვევა > 7 დღე",
+};
+
+export const EXIT_TYPE_LABEL: Record<BookingExitType, string> = {
+  contracted: "კონტრაქტი",
+  lost: "წაგებული",
+  other: "სხვა",
+  back: "უკან დაბრუნება",
+};
+
+export type HistoryStamp = {
+  stage_id: string;
+  created_time: string;
+  category_id?: number | null;
+};
+
+export function isBookedStage(stageId: string | null | undefined): boolean {
+  return (BOOKED_STAGE_IDS as readonly string[]).includes(stageId ?? "");
+}
+
+/** აქტიური ჯავშანი და 30/31 — DATE_CREATE / DATE_MODIFY საერთოდ არ იჭრება. */
+export function undatedDealListFilter(cursorId: number): Record<string, unknown> {
+  return bitrixDealListFilter({
+    cursorId,
+    categories: [SALES_PIPELINE],
+    sinceIso: "1970-01-01T00:00:00+04:00",
+    stageIds: [...UNDATED_DEAL_STAGE_IDS],
+  });
+}
+
+/**
+ * ჩვეულებრივი ისტორია იჭრება CREATED_TIME-ით.
+ * კონკრეტული გარიგების (მაგ. 45265) ისტორიას თარიღის ფილტრი არ აქვს.
+ */
+export function bitrixStageHistoryFilter(input: {
+  cursorId: number;
+  ownerId?: number | null;
+  sinceIso?: string | null;
+}): Record<string, unknown> {
+  const filter: Record<string, unknown> = { ">ID": input.cursorId };
+  if (input.ownerId != null) {
+    filter.OWNER_ID = input.ownerId;
+    return filter;
+  }
+  if (input.sinceIso) filter[">=CREATED_TIME"] = input.sinceIso;
+  return filter;
+}
+
+export function tbilisiDay(value: string | number | Date): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
+/** კალენდარული დღეები თბილისის თარიღით. იგივე დღე = 0. */
+export function calendarDaysBetween(from: string | number | Date, to: string | number | Date): number | null {
+  const start = tbilisiDay(from);
+  const end = tbilisiDay(to);
+  if (!start || !end) return null;
+  const ms = Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`);
+  return Math.round(ms / 86400000);
+}
+
+export function slaStatus(days: number | null | undefined): SlaStatus | null {
+  if (days === null || days === undefined || !Number.isFinite(days)) return null;
+  return days > SLA_LIMIT_DAYS ? "breach" : "ok";
+}
+
+export function bookingCommentText(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  return trimmed || DEFAULT_BOOKING_COMMENT;
+}
+
+/** Bitrix-ის თარიღი → ISO, რომელიც Date.parse-ს ესმის. ცარიელი მნიშვნელობა არ არის თარიღი. */
+export function parseBitrixDate(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const raw = String(Array.isArray(value) ? value[0] ?? "" : value).trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T00:00:00+04:00`;
+  const dmy = raw.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}T${dmy[4] ?? "00"}:${dmy[5] ?? "00"}:${dmy[6] ?? "00"}+04:00`;
+  const parsed = Date.parse(raw);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed).toISOString();
+}
+
+function stampMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00+04:00`) : Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function earlierStamp(current: string | null, candidate: string | null): string | null {
+  if (!current) return candidate;
+  if (!candidate) return current;
+  const left = stampMs(current);
+  const right = stampMs(candidate);
+  if (left === null) return candidate;
+  if (right === null) return current;
+  return left <= right ? current : candidate;
+}
+
+function historyInSalesPipeline(row: HistoryStamp): boolean {
+  return row.category_id === undefined || row.category_id === null || row.category_id === 0;
+}
+
+/**
+ * booked_at = Pipeline 0-ის სამ დაჯავშნილ ეტაპზე ყველაზე ადრეული CREATED_TIME.
+ * ისტორია არ არის → UF_CRM_1763463082411, შემდეგ UF_CRM_1689172429932.
+ * უკვე ჩაწერილი უფრო ადრეული თარიღი არ გადაიწერება (შიდა გადასვლა და ხელახალი შესვლა).
+ */
+export function resolveBookedAt(input: {
+  categoryId: number | null | undefined;
+  history?: HistoryStamp[] | null;
+  existingBookedAt?: string | null;
+  fallbackPrimary?: unknown;
+  fallbackSecondary?: unknown;
+}): string | null {
+  if ((input.categoryId ?? null) !== SALES_PIPELINE) return null;
+  let fromHistory: string | null = null;
+  for (const row of input.history ?? []) {
+    if (!historyInSalesPipeline(row) || !isBookedStage(row.stage_id)) continue;
+    if (stampMs(row.created_time) === null) continue;
+    fromHistory = earlierStamp(fromHistory, row.created_time);
+  }
+  const fallback = parseBitrixDate(input.fallbackPrimary) ?? parseBitrixDate(input.fallbackSecondary);
+  const candidate = fromHistory ?? fallback;
+  if (!candidate) return input.existingBookedAt ?? null;
+  return earlierStamp(input.existingBookedAt ?? null, candidate);
+}
+
+/** პირველი ისტორიის ჩანაწერი booked_at-ის შემდეგ, რომელიც სამ დაჯავშნილ ეტაპში აღარ არის. */
+export function nextStageAfterBooking(bookedAt: string, history: HistoryStamp[]): { stageId: string; at: string } | null {
+  const start = stampMs(bookedAt);
+  if (start === null) return null;
+  let best: { stageId: string; at: string; t: number } | null = null;
+  for (const row of history) {
+    if (!historyInSalesPipeline(row) || isBookedStage(row.stage_id)) continue;
+    const at = stampMs(row.created_time);
+    if (at === null || at <= start) continue;
+    if (!best || at < best.t) best = { stageId: row.stage_id, at: row.created_time, t: at };
+  }
+  return best ? { stageId: best.stageId, at: best.at } : null;
+}
+
+export function lastBookedStageId(history: HistoryStamp[]): string | null {
+  let best: { id: string; t: number } | null = null;
+  for (const row of history) {
+    if (!historyInSalesPipeline(row) || !isBookedStage(row.stage_id)) continue;
+    const at = stampMs(row.created_time);
+    if (at === null) continue;
+    if (!best || at >= best.t) best = { id: row.stage_id, t: at };
+  }
+  return best?.id ?? null;
+}
+
+export function bookingExitType(
+  stageId: string,
+  stageName?: string | null,
+  semantics?: string | null,
+  categoryId = SALES_PIPELINE,
+): BookingExitType {
+  const grp = classifyStageGroup(stageId, stageName ?? "", semantics ?? null, categoryId);
+  if (grp === "contracted") return "contracted";
+  if (grp === "lost") return "lost";
+  if (grp === "lead" || grp === "active") return "back";
+  return "other";
+}
+
+export function isLegacyStuckBooking(active: boolean, bookedAt: string | null | undefined): boolean {
+  if (!active || !bookedAt) return false;
+  const day = tbilisiDay(bookedAt);
+  return !!day && day < LEGACY_BOOKING_BEFORE;
+}
+
+export function medianNumber(values: number[]): number | null {
+  const nums = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (!nums.length) return null;
+  const mid = Math.floor(nums.length / 2);
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+}
+
+export type BookingFacts = {
+  bookedAt: string | null;
+  active: boolean;
+  daysInBooking: number | null;
+  sla: SlaStatus | null;
+  legacy: boolean;
+  nextStageDays: number | null;
+  exitType: BookingExitType | null;
+  exitStageId: string | null;
+  bookedStageId: string | null;
+  comment: string;
+};
+
+export function bookingFacts(input: {
+  categoryId: number | null | undefined;
+  stageId: string;
+  bookedAt?: string | null;
+  bookingComment?: string | null;
+  history?: HistoryStamp[] | null;
+  fallbackPrimary?: unknown;
+  fallbackSecondary?: unknown;
+  stageName?: (stageId: string) => string;
+  stageSemantics?: (stageId: string) => string | null;
+  dateModify?: string | null;
+  now?: string | number | Date;
+}): BookingFacts {
+  const now = input.now ?? Date.now();
+  const history = input.history ?? [];
+  const active = (input.categoryId ?? null) === SALES_PIPELINE && isBookedStage(input.stageId);
+  const bookedAt = resolveBookedAt({
+    categoryId: input.categoryId,
+    history,
+    existingBookedAt: input.bookedAt,
+    fallbackPrimary: input.fallbackPrimary,
+    fallbackSecondary: input.fallbackSecondary,
+  });
+  let exit = !active && bookedAt ? nextStageAfterBooking(bookedAt, history) : null;
+  if (!active && bookedAt && !exit && input.dateModify && !isBookedStage(input.stageId)) {
+    const modified = stampMs(input.dateModify);
+    const start = stampMs(bookedAt);
+    if (modified !== null && start !== null && modified > start) exit = { stageId: input.stageId, at: input.dateModify };
+  }
+  const end = active ? now : (exit?.at ?? now);
+  const days = bookedAt ? calendarDaysBetween(bookedAt, end) : null;
+  const nextStageDays = !active && bookedAt && exit ? calendarDaysBetween(bookedAt, exit.at) : null;
+  const nameOf = input.stageName ?? ((id: string) => id);
+  const semOf = input.stageSemantics ?? (() => null);
+  return {
+    bookedAt,
+    active,
+    daysInBooking: days,
+    sla: bookedAt ? slaStatus(days) : null,
+    legacy: isLegacyStuckBooking(active, bookedAt),
+    nextStageDays,
+    exitType: exit ? bookingExitType(exit.stageId, nameOf(exit.stageId), semOf(exit.stageId)) : null,
+    exitStageId: exit?.stageId ?? null,
+    bookedStageId: active ? input.stageId : lastBookedStageId(history),
+    comment: bookingCommentText(input.bookingComment),
+  };
 }
