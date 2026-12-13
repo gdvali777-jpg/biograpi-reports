@@ -2,14 +2,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
-import { Alert, Drawer, Kpi, Loading, SortTh, Tabs, sortRows, useAsync, type SortState } from "../../components/ui";
+import { Alert, Drawer, Kpi, Loading, Tabs, sortRows, useAsync, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import { canExport } from "../../lib/domain";
 import {
   DELTA_TYPE_LABEL,
   MODE_HINT,
   QUALITY_KEYS,
-  QUALITY_LABEL,
   VELOCITY_BUSINESS_DAY_NOTE,
   applyDigitalFilters,
   buildChannelBlock,
@@ -21,6 +20,7 @@ import {
   canRefreezeDigital,
   defaultDigitalMonth,
   deltaBanner,
+  listDigitalMonths,
   filterOptions,
   freezeBadge,
   funnelBreakdown,
@@ -29,6 +29,7 @@ import {
   metricSheet,
   monthLabel,
   qualityChart,
+  qualityLabels,
   qualityPercents,
   shareChart,
   trendChart,
@@ -104,6 +105,7 @@ export function DigitalSalesPage({ tabs }: { tabs: [string, string][] }) {
 function DigitalSalesReport() {
   const { profile } = useAuth();
   const kpis = useAsync(() => api.digitalMonthlyKpis(), []);
+  const stageNames = useAsync(() => api.digitalStageNames(), []);
   const [month, setMonth] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [mode, setMode] = useState<DigitalMode>("A");
@@ -130,7 +132,8 @@ function DigitalSalesReport() {
   const summary = useMemo(() => buildKpis(filtered, mode), [filtered, mode]);
   const sourceRows = useMemo(() => buildSourceBlock(filtered, mode), [filtered, mode]);
   const channelRows = useMemo(() => buildChannelBlock(filtered, mode), [filtered, mode]);
-  const junkRows = useMemo(() => buildJunkBlock(filtered), [filtered]);
+  const junkRows = useMemo(() => buildJunkBlock(filtered, stageNames.data), [filtered, stageNames.data]);
+  const qLabels = useMemo(() => qualityLabels(stageNames.data), [stageNames.data]);
   const funnel = useMemo(() => funnelChart(filtered, mode, funnelView === "channel" ? "info" : "source"), [filtered, mode, funnelView]);
   const breakdown = useMemo(() => funnelBreakdown(filtered, mode, funnelView === "channel" ? "info" : "source"), [filtered, mode, funnelView]);
   const trend = useMemo(() => trendChart(kpis.data ?? [], mode), [kpis.data, mode]);
@@ -164,16 +167,15 @@ function DigitalSalesReport() {
     } finally { setBusy(null); }
   };
 
-  if ((kpis.loading && !kpis.data) || (month && pack.loading && !ready && !pack.error)) return <Loading text="დიჯიტალ გაყიდვები იტვირთება…" />;
-  if (!ready) return <Alert kind="err">{pack.error || kpis.error || "მონაცემები ვერ ჩაიტვირთა"}</Alert>;
+  if (!month && kpis.loading) return <Loading text="დიჯიტალ გაყიდვები იტვირთება…" />;
 
   const modeName = mode === "A" ? "კოჰორტა" : "თვის აქტივობა";
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="filters" role="search">
         <select className="input" aria-label="თვე" value={month ?? ""} onChange={(event) => chooseMonth(event.target.value)}>
-          {(kpis.data ?? []).map((row) => <option key={row.month} value={row.month}>{monthOption(row.month, row)}</option>)}
-          {!(kpis.data ?? []).some((row) => row.month.slice(0, 10) === month) && month && <option value={month}>{monthOption(month, kpiFor(month))}</option>}
+          {(kpis.data?.length ? kpis.data : listDigitalMonths().map((value) => ({ month: value }))).map((row) => <option key={row.month} value={row.month}>{monthOption(row.month, "dataSource" in row ? row as MonthlyKpi : undefined)}</option>)}
+          {month && !(kpis.data ?? []).some((row) => row.month.slice(0, 10) === month) && !(listDigitalMonths().includes(month)) && <option value={month}>{monthOption(month, kpiFor(month))}</option>}
         </select>
         <select className="input" aria-label="პროექტი" value={project} onChange={(event) => setProject(event.target.value)}>
           <option value="">პროექტი: ყველა</option>
@@ -186,7 +188,14 @@ function DigitalSalesReport() {
         </select>
         {(project || sources.length > 0 || channel) && <button className="btn ghost sm" type="button" onClick={() => { setProject(""); setSources([]); setChannel(""); }}>გასუფთავება ✕</button>}
       </div>
-
+      {month && pack.loading && !ready && <p className="small muted" role="status">მონაცემები ახლდება…</p>}
+      {!ready && (pack.error || kpis.error) && (
+        <Alert kind="err">
+          <span>{pack.error || kpis.error}</span>
+          <button className="btn sm" type="button" onClick={() => { pack.reload(); kpis.reload(); }}>თავიდან ცდა</button>
+        </Alert>
+      )}
+      {ready && <>
       <div className="digi-head">
         <div className="seg" role="tablist" aria-label="რეჟიმი" title={MODE_HINT}>
           <button type="button" role="tab" className={mode === "A" ? "on" : ""} aria-selected={mode === "A"} onClick={() => setMode("A")}>კოჰორტა</button>
@@ -194,19 +203,24 @@ function DigitalSalesReport() {
         </div>
         {badge && <span className={`pill digi-badge ${badge.kind === "live" ? "ok" : badge.kind === "reconstructed" ? "warn" : ""}`} title={badge.note ?? badge.detail ?? badge.title}>{badge.title}</span>}
         {badge?.detail && <span className="small muted">{badge.detail}</span>}
-        {ready.meta.hasSnapshot && (
+        {ready?.meta.hasSnapshot && (
           <div className="seg" role="tablist" aria-label="გაყინული ან მიმდინარე">
             <button type="button" className={!live ? "on" : ""} onClick={() => setLive(false)}>გაყინული</button>
             <button type="button" className={live ? "on" : ""} onClick={() => setLive(true)}>მიმდინარე</button>
           </div>
         )}
-        {canRefreezeDigital(profile) && ready.meta.hasSnapshot && <button className="btn sm" type="button" disabled={busy === "freeze"} onClick={refreeze}>ხელახალი გაყინვა</button>}
+        {canRefreezeDigital(profile) && ready?.meta.hasSnapshot && <button className="btn sm" type="button" disabled={busy === "freeze"} onClick={refreeze}>ხელახალი გაყინვა</button>}
       </div>
       <p className="small muted digi-note">{MODE_HINT}</p>
       {badge?.note && <p className="digi-note small" title={badge.note}>{badge.note}</p>}
       {actionError && <Alert kind="err">{actionError}</Alert>}
 
-      {banner.show && (
+      {deltas.error ? (
+        <Alert kind="err">
+          <span>{deltas.error}</span>
+          <button className="btn sm" type="button" onClick={() => deltas.reload()}>თავიდან ცდა</button>
+        </Alert>
+      ) : banner.show && (
         <div className="digi-banner" role="status">
           <p>{banner.text}</p>
           <button className="btn sm" type="button" onClick={() => setOpenDeltas(true)}>ცვლილებების ჟურნალი</button>
@@ -217,12 +231,12 @@ function DigitalSalesReport() {
         <Kpi tone="accent" label="დიჯიტალ ლიდები (C)" value={fmtNum(summary.cDig)} foot={`${fmtPct(summary.cShare)} სულ ლიდებიდან (${fmtNum(summary.cTotal)})`} />
         <Kpi label="დაინტერესებული (D)" value={fmtNum(summary.d)} foot={`${fmtPct(summary.dOfC)} ლიდებიდან · ${modeName}`} />
         <Kpi label="აქტიური (F)" value={fmtNum(summary.f)} foot={`${fmtPct(summary.fOfD)} დაინტერესებულიდან · ${fmtPct(summary.fOfC)} ლიდებიდან`} />
-        <Kpi label="დაჯავშნა (H)" value={fmtNum(summary.h)} foot={`${fmtPct(summary.hOfF)} აქტიურიდან · ${fmtPct(summary.hOfC)} ლიდებიდან`} />
-        <Kpi tone="dark" label="ხელშეკრულება (J)" value={fmtNum(summary.jDig)} foot={`${fmtPct(summary.jOfH)} ჯავშნიდან · ${fmtPct(summary.jOfC)} ლიდებიდან · წილი ${fmtPct(summary.jShare)} (${fmtNum(summary.jDig)}/${fmtNum(summary.jTotal)})`} />
+        <Kpi label="დაჯავშნა (H)" value={fmtNum(summary.h)} foot={`${fmtPct(summary.hOfF)} შეხვედრებიდან (H/F) · ${fmtPct(summary.hOfC)} ლიდებიდან (H/C)`} />
+        <Kpi tone="dark" label="ხელშეკრულება (J)" value={fmtNum(summary.jDig)} foot={`${fmtPct(summary.jOfH)} ჯავშნებიდან (J/H) · ${fmtPct(summary.jOfC)} ლიდებიდან (J/C) · წილი ${fmtPct(summary.jShare)} (J დიჯიტალი / J სულ)`} />
       </div>
 
-      <MetricBlock title="წყარო" sub="ციფრული წყაროები ცალკე, მათ შორის უკუკავშირი. D% = D/C, F% H% J% = მაჩვენებელი/D." rows={sourceRows} file="digital-sources" exportOn={exportOn} />
-      <MetricBlock title="რა არხით გაიგო" sub="არხის ჭრილი წყაროსგან დამოუკიდებელია. ცარიელი არხი — „უცნობი“." rows={channelRows} file="digital-channels" exportOn={exportOn} />
+      <MetricBlock title="წყარო" nameHeader="წყარო" sub="ციფრული წყაროები ცალკე, მათ შორის უკუკავშირი. D% = D/C, F% H% J% = მაჩვენებელი/D." rows={sourceRows} file="digital-sources" exportOn={exportOn} />
+      <MetricBlock title="რა არხით გაიგო" nameHeader="რა არხით გაიგო" sub="არხის ჭრილი წყაროსგან დამოუკიდებელია. ცარიელი არხი — „უცნობი“." rows={channelRows} file="digital-channels" exportOn={exportOn} />
       <JunkBlock rows={junkRows} exportOn={exportOn} />
 
       <div className="digi-charts">
@@ -313,7 +327,7 @@ function DigitalSalesReport() {
                   <YAxis type="category" dataKey="name" {...axisProps} width={108} interval={0} />
                   <Tooltip content={<ChartTip fmt={(value: number) => `${value.toFixed(1)}%`} />} />
                   <Legend />
-                  {QUALITY_KEYS.map((key) => <Bar key={key} dataKey={key} name={QUALITY_LABEL[key]} stackId="q" fill={QUALITY_COLOR[key]} />)}
+                  {QUALITY_KEYS.map((key) => <Bar key={key} dataKey={key} name={qLabels[key]} stackId="q" fill={QUALITY_COLOR[key]} />)}
                 </BarChart>
               </ResponsiveContainer>
             ) : <p className="muted">ამ თვეში დიჯიტალ ლიდი არ არის.</p>}
@@ -369,9 +383,9 @@ function DigitalSalesReport() {
             <h2 style={{ margin: 0 }}>გაყინვის შემდეგი ცვლილებები</h2>
             <button className="btn sm" type="button" onClick={() => setOpenDeltas(false)}>დახურვა</button>
           </div>
-          <p className="muted">სკანირება ღამის შემოწმების დროა. ცვლილება — ეტაპის ისტორიის ან კომენტარში ჩაწერილი დრო, თუ ჩანს.</p>
+          <p className="muted">სკანირება ღამის შემოწმების დროა. ცვლილება ეტაპების ისტორიის დროა, თუ ჩანს.</p>
           <div className="digi-delta">
-            {(deltas.data ?? []).map((row) => (
+            {deltas.error ? <Alert kind="err">{deltas.error}</Alert> : (deltas.data ?? []).map((row) => (
               <article key={row.id} className="card">
                 <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                   <b>#{row.dealId}</b>
@@ -382,15 +396,27 @@ function DigitalSalesReport() {
                 <DeltaEditor row={row} canEdit={canCommentDigitalDelta(profile)} onSaved={() => deltas.reload()} />
               </article>
             ))}
-            {!deltas.data?.length && <p className="empty">ამ თვეში ცვლილება არ არის.</p>}
+            {!deltas.error && !deltas.data?.length && <p className="empty">ამ თვეში ცვლილება არ არის.</p>}
           </div>
         </Drawer>
       )}
+      </>}
     </div>
   );
 }
 
-function MetricBlock({ title, sub, rows, file, exportOn }: { title: string; sub: string; rows: MetricRow[]; file: string; exportOn: boolean }) {
+function DigiSortTh({ k, label, sort, setSort, right }: { k: string; label: string; sort: SortState; setSort: (s: SortState) => void; right?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <th className={right ? "sortable r" : "sortable"} aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+      <button type="button" className="sort-hit" onClick={() => setSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : -1 })}>
+        {label}{on ? <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span> : null}
+      </button>
+    </th>
+  );
+}
+
+function MetricBlock({ title, nameHeader, sub, rows, file, exportOn }: { title: string; nameHeader: string; sub: string; rows: MetricRow[]; file: string; exportOn: boolean }) {
   const [sort, setSort] = useState<SortState>({ key: "c", dir: -1 });
   const [otherOpen, setOtherOpen] = useState(true);
   const get = (row: MetricRow, key: string) => (key === "name" ? row.name : row[key as keyof MetricRow]);
@@ -408,16 +434,16 @@ function MetricBlock({ title, sub, rows, file, exportOn }: { title: string; sub:
       <div className="table-wrap">
         <table className="t digi-metrics">
           <thead><tr>
-            <SortTh k="name" label="სახელი" sort={sort} setSort={setSort} />
-            <SortTh k="c" label="ლიდები (C)" sort={sort} setSort={setSort} right />
-            <SortTh k="d" label="დაინტერესებული (D)" sort={sort} setSort={setSort} right />
-            <SortTh k="dPct" label="D%" sort={sort} setSort={setSort} right />
-            <SortTh k="f" label="აქტიური (F)" sort={sort} setSort={setSort} right />
-            <SortTh k="fPct" label="F%" sort={sort} setSort={setSort} right />
-            <SortTh k="h" label="დაჯავშნა (H)" sort={sort} setSort={setSort} right />
-            <SortTh k="hPct" label="H%" sort={sort} setSort={setSort} right />
-            <SortTh k="j" label="ხელშეკრულება (J)" sort={sort} setSort={setSort} right />
-            <SortTh k="jPct" label="J%" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="name" label={nameHeader} sort={sort} setSort={setSort} />
+            <DigiSortTh k="c" label="ლიდები (C)" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="d" label="დაინტერესებული (D)" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="dPct" label="D%" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="f" label="აქტიური (F)" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="fPct" label="F%" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="h" label="დაჯავშნა (H)" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="hPct" label="H%" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="j" label="ხელშეკრულება (J)" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="jPct" label="J%" sort={sort} setSort={setSort} right />
           </tr></thead>
           <tbody>
             {digital.map((row) => <MetricTr key={row.key} row={row} />)}
@@ -470,9 +496,9 @@ function JunkBlock({ rows, exportOn }: { rows: ReturnType<typeof buildJunkBlock>
       <div className="table-wrap">
         <table className="t">
           <thead><tr>
-            <SortTh k="name" label="ეტაპი" sort={sort} setSort={setSort} />
-            <SortTh k="count" label="რაოდენობა" sort={sort} setSort={setSort} right />
-            <SortTh k="pctOfDigital" label="% დიჯიტალ ლიდებიდან" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="name" label="ეტაპი" sort={sort} setSort={setSort} />
+            <DigiSortTh k="count" label="რაოდენობა" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="pctOfDigital" label="% დიჯიტალ ლიდებიდან" sort={sort} setSort={setSort} right />
           </tr></thead>
           <tbody>
             {body.map((row) => (

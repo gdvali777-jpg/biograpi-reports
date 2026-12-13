@@ -26,6 +26,7 @@ import {
   metricSheet,
   normalizeDelta,
   qualityChart,
+  qualityLabels,
   qualityOf,
   shareChart,
   trendChart,
@@ -157,6 +158,30 @@ describe("ცხრილის ბლოკები", () => {
     expect(total?.count).toBe(2);
   });
 
+  it("ბლოკი 3 ეტაპს ქართული სახელით წერს და ერთნაირ ლეიბლს აერთიანებს", () => {
+    const rows = buildJunkBlock([
+      deal({ deal_id: 1, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "2" }),
+      deal({ deal_id: 2, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "3" }),
+      deal({ deal_id: 3, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "24" }),
+      deal({ deal_id: 4, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "51" }),
+      deal({ deal_id: 5, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "UC_HESNDI" }),
+      deal({ deal_id: 6, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "99" }),
+    ]);
+    expect(rows.find((row) => row.name === "ცუდი ადგილმდებარეობა")?.count).toBe(1);
+    expect(rows.find((row) => row.name === "დასრულების ვადები")?.count).toBe(1);
+    expect(rows.find((row) => row.name === "კომენტარი")?.count).toBe(1);
+    expect(rows.find((row) => row.name === "მაუდის მომლოდინეთა სია")?.count).toBe(1);
+    expect(rows.find((row) => row.name === "მიიღო ზოგადი ინფორმაცია")?.count).toBe(1);
+    expect(rows.some((row) => row.name === "24" || row.name === "UC_HESNDI" || row.name === "99")).toBe(false);
+    const merged = buildJunkBlock([
+      deal({ deal_id: 7, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "2" }),
+      deal({ deal_id: 8, source_id: "UC_N44GW4", in_c: true, is_junk: true, junk_stage: "99" }),
+    ], { "99": "ცუდი ადგილმდებარეობა" });
+    expect(merged.find((row) => row.name === "ცუდი ადგილმდებარეობა")?.count).toBe(2);
+    expect(qualityLabels().hesndi).toBe("მიიღო ზოგადი ინფორმაცია");
+    expect(qualityLabels({ UC_HESNDI: "ზოგადი ინფორმაცია" }).hesndi).toBe("ზოგადი ინფორმაცია");
+  });
+
   it("ფილტრი პროექტზე KPI-ს ჭრის", () => {
     const filtered = applyDigitalFilters(sample, { project: "GARDANI", sources: [], channel: "" });
     expect(filtered.map((row) => row.deal_id)).toEqual([8]);
@@ -261,8 +286,9 @@ describe("ბეჯი, დელტა და უფლება", () => {
     expect(badge.title).toBe("აღდგენილი");
     expect(badge.detail).toBe("გაყინვის თარიღი: 08.12.2026 00:00");
     expect(badge.note).toBe(RECONSTRUCTED_NOTE);
-    expect(badge.note).toContain("deal_stage_history");
-    expect(freezeBadge({ dataSource: "snapshot", isReconstructed: false, cutoffAt: "2026-12-07T20:00:00Z" }).title).toBe("დაფრიზულია 08.12-ზე");
+    expect(badge.note).toContain("ეტაპების ისტორი");
+    expect(badge.note).not.toContain("deal_stage_history");
+    expect(freezeBadge({ dataSource: "snapshot", isReconstructed: false, cutoffAt: "2026-12-07T20:00:00Z" }).title).toBe("დაფრიზულია 07.12-ის ჩათვლით");
     expect(freezeBadge({ dataSource: "live", isReconstructed: false, cutoffAt: null }).title).toBe("მიმდინარე (Live)");
     expect(defaultDigitalMonth([
       { month: "2026-11-01", dataSource: "snapshot" },
@@ -276,25 +302,63 @@ describe("ბეჯი, დელტა და უფლება", () => {
     expect(text.show).toBe(true);
     expect(text.text).toContain("2 გარიგება");
     expect(text.text).toContain("გაუქმება");
-    expect(extractChangeTimestamp({ details: { changed_at: "2026-12-11T09:26:00Z" }, autoComment: "11.12.2026 13:26" })).toBe("2026-12-11T09:26:00.000Z");
-    expect(extractChangeTimestamp({ autoComment: "გაუქმდა 11.12.2026 13:26-ს" })).toBe("2026-12-11T09:26:00.000Z");
-    expect(extractChangeTimestamp({ autoComment: "2026-11-ის J მცირდება" })).toBeNull();
-    const row = normalizeDelta({
+    expect(extractChangeTimestamp({ details: { changed_at: "2026-12-11T09:26:00Z" } })).toBe("2026-12-11T09:26:00.000Z");
+    expect(extractChangeTimestamp({ changedAt: "2026-12-11T09:26:00Z" })).toBe("2026-12-11T09:26:00.000Z");
+  });
+
+  it("PR A-ის auto_comment_ka ხელშეკრულების და სკანის თარიღს changedAt-ში არ წერს", () => {
+    const comments = [
+      ["STAGE_OUT", "გარიგება #93544 გავიდა გაყიდულიდან (UC_41XZPE / 2026-11-25 → 30 / —); 2026-11-ის J მცირდება 1-ით."],
+      ["LATE_ADD", "2026-11: გარიგება #100 დაემატა J-ს გაყინვის შემდეგ (WON / 2026-11-20)."],
+      ["CONTRACT_DATE_CHANGED", "#93544: ხელშეკრულების თარიღი/ეტაპი UC_41XZPE / 2026-11-25 → 30 / 2026-12-01 (J −1)."],
+      ["CANCELLED", "გარიგება #93544 გაუქმდა გაყინვის შემდეგ (ეტაპი 30); 2026-11-ის J მცირდება 1-ით."],
+      ["DELETED", "#93544 წაიშალა Bitrix-დან / გავიდა Pipeline 0-დან (აღმოჩენილია 2026-12-12)."],
+    ] as const;
+    for (const [changeType, autoComment] of comments) {
+      const row = normalizeDelta({
+        id: 1,
+        deal_id: 93544,
+        change_type: changeType,
+        metric: "J",
+        auto_comment_ka: autoComment,
+        new_value: "30 / 2026-11-25",
+        detected_at: "2026-12-12T18:30:00Z",
+      });
+      expect(row.changedAt).toBeNull();
+      expect(row.autoComment).toBe(autoComment);
+    }
+    const cancelled = normalizeDelta({
       id: 79, deal_id: 93544, change_type: "CANCELLED", metric: "J", new_value: "30 / —",
-      auto_comment_ka: "გარიგება #93544 გაუქმდა გაყინვის შემდეგ",
+      auto_comment_ka: comments[3][1],
       detected_at: "2026-12-12T18:30:00Z",
     });
-    expect(row.changedAt).toBeNull();
-    expect(row.detectedAt).toBe("2026-12-12T18:30:00Z");
-    const [stamped] = withHistoryTimestamps([row], [
+    const [fromHistory] = withHistoryTimestamps([cancelled], [
       { deal_id: 93544, stage_id: "UC_41XZPE", created_time: "2026-11-25T08:00:00Z" },
       { deal_id: 93544, stage_id: "30", created_time: "2026-12-11T09:26:00Z" },
-      { deal_id: 93544, stage_id: "30", created_time: "2026-12-20T00:00:00Z" },
     ]);
-    expect(stamped.changedAt).toBe("2026-12-11T09:26:00Z");
-    expect(stamped.detectedAt).toBe("2026-12-12T18:30:00Z");
-    const commented = normalizeDelta({ id: 1, deal_id: 1, change_type: "LATE_ADD", auto_comment: "დაემატა 2026-12-09T10:00:00Z", detected_at: "2026-12-10T00:00:00Z" });
-    expect(withHistoryTimestamps([commented], [{ deal_id: 1, stage_id: "WON", created_time: "2026-12-01T00:00:00Z" }])[0].changedAt).toBe("2026-12-09T10:00:00.000Z");
+    expect(fromHistory.changedAt).toBe("2026-12-11T09:26:00Z");
+    const [missing] = withHistoryTimestamps([cancelled], []);
+    expect(missing.changedAt).toBeNull();
+    const explicit = normalizeDelta({
+      id: 2, deal_id: 100, change_type: "LATE_ADD",
+      auto_comment_ka: comments[1][1],
+      details: { changed_at: "2026-12-11T09:26:00Z" },
+      detected_at: "2026-12-12T18:30:00Z",
+    });
+    expect(explicit.changedAt).toBe("2026-12-11T09:26:00.000Z");
+    expect(withHistoryTimestamps([explicit], [{ deal_id: 100, stage_id: "WON", created_time: "2026-12-01T00:00:00Z" }])[0].changedAt).toBe("2026-12-11T09:26:00.000Z");
+    const won = normalizeDelta({
+      id: 8,
+      deal_id: 50,
+      change_type: "STAGE_OUT",
+      auto_comment_ka: "გარიგება #50 გავიდა გაყიდულიდან (WON / 2026-01-31 → 30 / —); 2026-01-ის J მცირდება 1-ით.",
+      new_value: "WON / 2026-01-31",
+      detected_at: "2026-02-12T18:30:00Z",
+    });
+    expect(won.changedAt).toBeNull();
+    expect(won.changedAt).not.toBe("2026-01-31");
+    expect(withHistoryTimestamps([won], [{ deal_id: 50, stage_id: "30", created_time: "2026-02-10T08:00:00Z" }])[0].changedAt).toBe("2026-02-10T08:00:00Z");
+    expect(withHistoryTimestamps([won], [])[0].changedAt).toBeNull();
   });
 
   it("კომენტარს წერს ადმინი, აღმასრულებელი და ხელმძღვანელი; ხელახლა ყინავს მხოლოდ ადმინი", () => {

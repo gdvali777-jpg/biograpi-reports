@@ -11,10 +11,10 @@ export const MODE_HINT =
 
 /** იან–ნოე 2026 (`is_reconstructed`): ატრიბუტები მიმდინარეა, ეტაპი ისტორიიდანაა. */
 export const RECONSTRUCTED_NOTE =
-  "წყარო, „რა არხით გაიგო“ და ღირებულება მიმდინარე მნიშვნელობებია, არა გაყინვის მომენტის. ეტაპი გაყინვაზე აღდგენილია deal_stage_history-დან.";
+  "წყარო, „რა არხით გაიგო“ და ღირებულება მიმდინარე მნიშვნელობებია, არა გაყინვის მომენტის. ეტაპი გაყინვაზე აღდგენილია ეტაპების ისტორიიდან.";
 
 export const VELOCITY_BUSINESS_DAY_NOTE =
-  "სამუშაო დღეები (ორშ–პარ) 2026-ზე დღესასწაულების გარეშე ითვლება — holidays ცხრილი ამჟამად მხოლოდ 2027-ს ფარავს. მთავარი მაჩვენებელი კალენდარული დღეების მედიანაა.";
+  "სიჩქარე კალენდარულ დღეებშია. ჩარტზე მედიანაა; ცხრილში მედიანა და საშუალო.";
 
 export const OUTLIER_DAYS = 180;
 
@@ -31,21 +31,66 @@ const EXCL_IC = new Set(["Solo გადმომისამართება"
 const CALL_SRC = new Set(["CALL", "1"]);
 const EXCL_SRC = new Set(["14", "7"]);
 
-const JUNK_LABEL: Record<string, string> = {
-  "21": "Trash / სპამი",
-  UC_HESNDI: "მხოლოდ ინფორმაცია",
+/** Pipeline 0-ის სრული სარეზერვო სახელები. ცოცხალი `bx_stages.name` სჭარბობს, თუ ცარიელი ან თავად კოდი არ არის. */
+export const JUNK_STAGE_LABELS: Record<string, string> = {
   "1": "ფასი",
-  UC_72WGEU: "ვერ დავუკავშირდით",
-  "26": "თავს იკავებს",
+  "2": "ცუდი ადგილმდებარეობა",
+  "3": "დასრულების ვადები",
+  "4": "ეზო",
+  "5": "გადახდის პირობები",
+  "6": "ხმაური",
+  "7": "ბინის გეგმარება-ზომა",
+  "8": "ბინის გეგმარება- ცალკე სამზარეულო",
+  "9": "ჩაბარების კონდინცია",
+  "10": "მოვლა-პატრონობა",
+  "11": "მაღალსართულიანობა",
+  "12": "მულტიფუნქციურიობა",
+  "13": "ხედი",
+  "14": "წინარე რეგისტრაციაზე უარი",
+  "15": "გარე ავტოსადგომების არქონა",
+  "16": "ავტოსადგომის ფასი",
+  "17": "აივნის სიდიდე",
+  "18": "კორიდორული სისტემა",
+  "19": "დაიჯანკა After Sale -დან",
+  "20": "კომერციული ფართი",
+  "21": "Trash",
+  "22": "მომლოდინეთა სია მატიანი (წერეთელი)",
+  "23": "მომლოდინეთა სია ჰისნი (ისანი)",
+  "24": "კომენტარი",
+  "25": "სხვა დეველოპერთან შეიძინა ბინა",
+  "26": "ამ ეტაპზე თავს იკავებს/აღარ არის დაინტერესებული",
+  "27": "სხვა ბინა დაჯავშნა",
+  "28": "მომლოდნიეთა სია პენტ ჰაუსი საკენი",
+  "29": "მატიანის პენტაუსის მომლოდინეთა სია",
+  "30": "ხელშეკრულების გაუქმება",
+  "31": "ბინის ცვლილება",
+  "32": "\"შანტანის\" მომლოდინეთა სია",
+  "34": "მომლოდინეთა სია იპოდრომი",
+  "35": "ბარეს მომლოდინეთა სია",
+  "36": "ჰისნის მეორე ბლოკის მომლოდინეთა სია",
+  "38": "სამომავლო პროექტების მომლოდინეთა სია",
+  "39": "ლიბრეტოს მომლოდინეთა სია",
+  "40": "დაირას მომლოდინეთა სია",
+  "41": "cx ქეისი",
+  "42": "მოზაიკას მომლოდინეთა სია",
+  "43": "გარდანის მომლოდინეთა სია",
+  "44": "ვაშლიჯვრის/კამარას მომლოდინეთა სია",
+  "45": "1824 - ის მომლდოინეთა სია",
+  "47": "ბოჰემას მომლოდინეთა სია",
+  "48": "ჰისნის მესამე ბლოკის მომლოდინეთა სია",
+  "49": "ჰისნის მეოთხე ბლოკის მომლოდინეთა სია",
+  "50": "ტრამპ თაუერის მომლოდინეთა სია",
+  "51": "მაუდის მომლოდინეთა სია",
+  "52": "გელოვანის მომლოდინეთა სია",
   LOSE: "კარგი ლიდი",
-  UC_C7O4PK: "სხვა დეველოპერი",
-  "27": "სხვა ბინა",
-  "25": "სხვა ბინა",
-  "2": "პროდუქტის მახასიათებლები",
-  "3": "პროდუქტის მახასიათებლები",
-  "7": "პროდუქტის მახასიათებლები",
-  "8": "პროდუქტის მახასიათებლები",
+  UC_4QX3D3: "ევექსის ცხელი ხაზის ნომერი",
+  UC_72WGEU: "ვერ დავუკავშირდით",
+  UC_C7O4PK: "გაფორმდა სხვა ბინა",
+  UC_HESNDI: "მიიღო ზოგადი ინფორმაცია",
+  UC_V9HJJ4: "შეთავაზება",
 };
+
+export type StageNameMap = Readonly<Record<string, string>>;
 
 export const DELTA_TYPE_LABEL: Record<string, string> = {
   LATE_ADD: "დაგვიანებული დამატება",
@@ -132,7 +177,7 @@ export type DeltaRow = {
   autoComment: string;
   manualComment: string | null;
   detectedAt: string;
-  /** ეტაპის რეალური ცვლილება (`details` / ავტო-კომენტარი / `deal_stage_history`), თუ ჩანს. */
+  /** ეტაპის რეალური ცვლილება (`changed_at` / `details` ან ეტაპების ისტორია). ავტო-კომენტარიდან არ ივსება. */
   changedAt: string | null;
   newValue: string | null;
   kpiEffect: number;
@@ -201,11 +246,21 @@ export type SharePoint = { month: string; label: string; jDig: number; jTotal: n
 
 export const QUALITY_KEYS = ["converted", "active", "trash", "hesndi", "other"] as const;
 export type QualityKey = (typeof QUALITY_KEYS)[number];
+export function qualityLabels(stages?: StageNameMap): Record<QualityKey, string> {
+  return {
+    converted: "ხელშეკრულება",
+    active: "მიმდინარე",
+    trash: stageLabel("21", stages),
+    hesndi: stageLabel("UC_HESNDI", stages),
+    other: "სხვა ჯანქი",
+  };
+}
+
 export const QUALITY_LABEL: Record<QualityKey, string> = {
   converted: "ხელშეკრულება",
   active: "მიმდინარე",
   trash: "Trash",
-  hesndi: "UC_HESNDI",
+  hesndi: "მიიღო ზოგადი ინფორმაცია",
   other: "სხვა ჯანქი",
 };
 export type QualityRow = { name: string; total: number } & Record<QualityKey, number>;
@@ -423,7 +478,7 @@ export function normalizeDelta(row: Record<string, unknown>): DeltaRow {
     autoComment,
     manualComment: text(row.manual_comment),
     detectedAt: String(row.detected_at ?? ""),
-    changedAt: extractChangeTimestamp({ autoComment, details: row.details }),
+    changedAt: extractChangeTimestamp({ details: row.details, changedAt: row.changed_at }),
     newValue,
     kpiEffect: num(row.kpi_effect),
     status: String(row.status ?? "new"),
@@ -453,18 +508,19 @@ function firstTimestampInText(value: string | null | undefined): string | null {
   return ge[4] ? normalizeStamp(`${day}T${ge[4]}:${ge[5]}+04:00`) : day;
 }
 
+const CHANGE_TIME_KEYS = ["changed_at", "stage_changed_at", "history_at", "created_time", "created_at"] as const;
+
 function timestampFromDetails(details: unknown): string | null {
   if (details == null || details === "") return null;
+  let value: unknown = details;
   if (typeof details === "string") {
     const trimmed = details.trim();
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      try { return timestampFromDetails(JSON.parse(trimmed)); } catch { return firstTimestampInText(trimmed); }
-    }
-    return firstTimestampInText(trimmed);
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+    try { value = JSON.parse(trimmed); } catch { return null; }
   }
-  if (typeof details === "object" && !Array.isArray(details)) {
-    const record = details as Record<string, unknown>;
-    for (const key of ["changed_at", "stage_changed_at", "history_at", "created_time", "created_at"]) {
+  if (typeof value === "object" && value && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    for (const key of CHANGE_TIME_KEYS) {
       const found = firstTimestampInText(text(record[key]));
       if (found) return found;
     }
@@ -472,9 +528,13 @@ function timestampFromDetails(details: unknown): string | null {
   return null;
 }
 
-/** ცვლილების დრო ავტო-კომენტარიდან ან `details`-იდან. სკანირების `detected_at` აქ არ შედის. */
-export function extractChangeTimestamp(source: { autoComment?: string | null; details?: unknown }): string | null {
-  return timestampFromDetails(source.details) ?? firstTimestampInText(source.autoComment);
+/** რეალური `changed_at` ან `details`-ის დროის ველი. `auto_comment_ka` არ იკითხება — იქ ხშირად ხელშეკრულების ან სკანის თარიღია. */
+export function extractChangeTimestamp(source: { details?: unknown; changedAt?: unknown }): string | null {
+  if (typeof source.changedAt === "string") {
+    const direct = firstTimestampInText(source.changedAt);
+    if (direct) return direct;
+  }
+  return timestampFromDetails(source.details);
 }
 
 function stageHint(delta: DeltaRow): string | null {
@@ -497,7 +557,7 @@ function pickHistoryTime(delta: DeltaRow, events: readonly StageHistoryEvent[]):
   return sorted[sorted.length - 1]?.created_time ?? null;
 }
 
-/** `changedAt` ცარიელია → ივსება `deal_stage_history.created_time`-ით, თუ სკანირებამდე ჩანს. */
+/** `changedAt` ცარიელია → ივსება ეტაპების ისტორიის `created_time`-ით, თუ სკანირებამდე ჩანს. */
 export function withHistoryTimestamps(deltas: readonly DeltaRow[], history: readonly StageHistoryEvent[]): DeltaRow[] {
   const byDeal = new Map<number, StageHistoryEvent[]>();
   for (const event of history) {
@@ -554,6 +614,15 @@ function tbilisiIso(iso: string): string | null {
   return new Date(t + TB).toISOString();
 }
 
+/** cutoff არის (M+1)-08 00:00 თბილისი. ბეჯი აჩვენებს წინა წუთს — ბოლო ჩათვლილ დღეს. */
+export function includedThroughLabel(cutoff: string | null | undefined): string | null {
+  if (!cutoff) return null;
+  const parsed = Date.parse(cutoff);
+  if (!Number.isFinite(parsed)) return null;
+  const s = new Date(parsed - 60_000 + TB).toISOString();
+  return `${s.slice(8, 10)}.${s.slice(5, 7)}`;
+}
+
 export function tbilisiStamp(iso: string | null | undefined): { date: string; time: string; short: string } | null {
   if (!iso) return null;
   const s = tbilisiIso(iso);
@@ -583,9 +652,10 @@ export function freezeBadge(meta: Pick<MonthMeta, "dataSource" | "isReconstructe
       note: RECONSTRUCTED_NOTE,
     };
   }
+  const through = includedThroughLabel(meta.cutoffAt);
   return {
     kind: "frozen",
-    title: stamp ? `დაფრიზულია ${stamp.short}-ზე` : "დაფრიზულია",
+    title: through ? `დაფრიზულია ${through}-ის ჩათვლით` : "დაფრიზულია",
     detail: null,
     note: null,
   };
@@ -782,28 +852,38 @@ export function buildChannelBlock(deals: readonly DigitalDeal[], mode: DigitalMo
   return buildCut(deals, mode, "info", "დიჯიტალ არხების ჯამი");
 }
 
-export function junkStageLabel(stage: string | null | undefined): string {
+export function stageLabel(stage: string | null | undefined, stages?: StageNameMap): string {
   const id = (stage ?? "").trim();
   if (!id) return "სხვა";
-  return JUNK_LABEL[id] ?? id;
+  const live = (stages?.[id] ?? "").trim();
+  if (live && live !== id) return live;
+  return (JUNK_STAGE_LABELS[id] ?? "").trim() || "უცნობი ეტაპი";
 }
 
-export function buildJunkBlock(deals: readonly DigitalDeal[]): JunkRow[] {
+export function junkStageLabel(stage: string | null | undefined, stages?: StageNameMap): string {
+  return stageLabel(stage, stages);
+}
+
+export function buildJunkBlock(deals: readonly DigitalDeal[], stages?: StageNameMap): JunkRow[] {
   const digitalLeads = deals.filter((deal) => classSourceOf(deal) === "digital" && deal.in_c);
   const junk = digitalLeads.filter((deal) => deal.is_junk);
-  const groups = new Map<string, number>();
+  const groups = new Map<string, { stages: string[]; count: number }>();
   for (const deal of junk) {
     const stage = (deal.junk_stage ?? "").trim() || "სხვა";
-    groups.set(stage, (groups.get(stage) ?? 0) + 1);
+    const name = stageLabel(stage, stages);
+    const group = groups.get(name) ?? { stages: [], count: 0 };
+    if (!group.stages.includes(stage)) group.stages.push(stage);
+    group.count += 1;
+    groups.set(name, group);
   }
   const rows = [...groups.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ka"))
-    .map(([stage, count]) => ({
-      key: stage,
-      name: junkStageLabel(stage),
-      stage,
-      count,
-      pctOfDigital: ratio(count, digitalLeads.length),
+    .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], "ka"))
+    .map(([name, group]) => ({
+      key: name,
+      name,
+      stage: group.stages.join(","),
+      count: group.count,
+      pctOfDigital: ratio(group.count, digitalLeads.length),
       kind: "row" as const,
     }));
   const total = junk.length;

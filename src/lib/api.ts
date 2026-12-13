@@ -408,6 +408,23 @@ export const api = {
     if (error) throw new Error(error.message);
     return data;
   },
+
+  async digitalStageNames(): Promise<Record<string, string>> {
+    const rows = isDemo
+      ? demo().stages.map((stage) => ({ id: stage.id, name: stage.name }))
+      : await (async () => {
+        const { data, error } = await sb().from("bx_stages").select("id,name");
+        if (error) throw new Error(error.message);
+        return (data ?? []) as { id: string; name: string | null }[];
+      })();
+    const out: Record<string, string> = {};
+    for (const row of rows) {
+      const id = String(row.id ?? "").trim();
+      const name = String(row.name ?? "").trim();
+      if (id && name && name !== id) out[id] = name;
+    }
+    return out;
+  },
 };
 
 async function fn(name: string, body: Record<string, unknown>) {
