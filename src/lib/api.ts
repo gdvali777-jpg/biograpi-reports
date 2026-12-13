@@ -5,6 +5,17 @@ import { accessCacheStamp, canManageUsers } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
+import {
+  assembleMonth,
+  demoDeltas,
+  demoMonthPayload,
+  demoMonthlyKpis,
+  demoStageHistory,
+  normalizeDelta,
+  normalizeMonthlyKpi,
+  withHistoryTimestamps,
+  type StageHistoryEvent,
+} from "./digitalSales";
 
 export type { SalesQuery };
 
@@ -343,6 +354,60 @@ export const api = {
     if (error) throw error;
     api.invalidate();
   },
+
+  async digitalMonthlyKpis() {
+    if (isDemo) return demoMonthlyKpis();
+    const { data, error } = await sb().rpc("digital_sales_monthly_kpis", { p_from: "2026-01-01", p_to: null });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Record<string, unknown>[]).map(normalizeMonthlyKpi);
+  },
+
+  async digitalMonth(month: string, live = false) {
+    if (isDemo) return demoMonthPayload(month, live);
+    const [rpc, header] = await Promise.all([
+      sb().rpc("digital_sales_month_deals", { p_month: month, p_live: live }),
+      sb().from("digital_sales_snapshots").select("id,is_reconstructed,cutoff_at").eq("month", month).eq("is_current", true).maybeSingle(),
+    ]);
+    if (rpc.error) throw new Error(rpc.error.message);
+    if (header.error) throw new Error(header.error.message);
+    const snap = header.data
+      ? { id: Number(header.data.id), is_reconstructed: Boolean(header.data.is_reconstructed), cutoff_at: header.data.cutoff_at ?? null }
+      : null;
+    return assembleMonth(month, live, (rpc.data ?? []) as Record<string, unknown>[], snap);
+  },
+
+  async digitalDeltas(month: string) {
+    if (isDemo) {
+      const rows = demoDeltas(month).map((row) => {
+        const saved = demoDeltaComments.get(row.id);
+        return saved === undefined ? row : { ...row, manualComment: saved, status: "reviewed" };
+      });
+      return withHistoryTimestamps(rows, demoStageHistory(month));
+    }
+    const { data, error } = await sb().from("digital_sales_snapshot_deltas")
+      .select("id,deal_id,change_type,metric,old_value,new_value,kpi_effect,auto_comment_ka,manual_comment,detected_at,status")
+      .eq("month", month)
+      .order("detected_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    const deltas = ((data ?? []) as Record<string, unknown>[]).map(normalizeDelta);
+    let history: StageHistoryEvent[] = [];
+    try { history = await loadStageHistory(deltas.map((row) => row.dealId)); } catch { history = []; }
+    return withHistoryTimestamps(deltas, history);
+  },
+
+  async digitalSetDeltaComment(id: number, comment: string) {
+    const text = comment.trim();
+    if (isDemo) { demoDeltaComments.set(id, text); return; }
+    const { error } = await sb().rpc("digital_sales_set_delta_comment", { p_delta_id: id, p_comment: text });
+    if (error) throw new Error(error.message);
+  },
+
+  async digitalRefreeze(month: string) {
+    if (isDemo) return null;
+    const { data, error } = await sb().rpc("digital_sales_refreeze", { p_month: month });
+    if (error) throw new Error(error.message);
+    return data;
+  },
 };
 
 async function fn(name: string, body: Record<string, unknown>) {
@@ -361,6 +426,31 @@ type UserDraft = {
   email: string; full_name: string; role: string; modules: string[]; reports?: string[];
   project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean;
 };
+
+const demoDeltaComments = new Map<number, string>();
+
+async function loadStageHistory(dealIds: number[]): Promise<StageHistoryEvent[]> {
+  const ids = [...new Set(dealIds.filter((id) => Number.isFinite(id)))];
+  const out: StageHistoryEvent[] = [];
+  const page = 1000;
+  for (let i = 0; i < ids.length; i += CHILD_ID_CHUNK) {
+    const slice = ids.slice(i, i + CHILD_ID_CHUNK);
+    for (let from = 0; ; from += page) {
+      const { data, error } = await sb().from("deal_stage_history")
+        .select("deal_id,created_time,stage_id")
+        .in("deal_id", slice)
+        .order("id")
+        .range(from, from + page - 1);
+      if (error) throw new Error(error.message);
+      const rows = data ?? [];
+      for (const row of rows) {
+        out.push({ deal_id: Number(row.deal_id), created_time: String(row.created_time), stage_id: row.stage_id == null ? null : String(row.stage_id) });
+      }
+      if (rows.length < page) break;
+    }
+  }
+  return out;
+}
 
 const DEMO_READS_KEY = "biograpi-booking-sla-reads";
 function readDemoBookingReads(): number[] {

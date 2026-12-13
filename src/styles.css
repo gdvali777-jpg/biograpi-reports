@@ -571,3 +571,29 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 @media (prefers-reduced-motion: reduce) {
   .source-sheet { scroll-behavior: auto; }
 }
+
+.digi { min-width: 0; max-width: 100%; }
+.digi-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; min-width: 0; }
+.digi-badge { max-width: 100%; }
+.digi-note { margin: 0; color: var(--text-2); overflow-wrap: anywhere; max-width: 100%; }
+.digi-banner {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+  background: #f8e7c4; color: #6a4a12; border-radius: var(--r-sm); padding: 12px 14px; min-width: 0;
+}
+.digi-banner p { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.digi-kpis .kpi { overflow: visible; }
+.digi-kpis .kpi .value { font-size: 26px; }
+.digi-kpis .kpi .foot { line-height: 1.35; overflow-wrap: anywhere; }
+.digi-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+.digi-chart { height: 280px; width: 100%; min-width: 0; overflow: hidden; }
+.digi table.t.digi-metrics { min-width: 760px; }
+.digi-sub td { font-weight: 800; background: #f6f1e4; }
+.digi-total td { font-weight: 800; background: var(--bl-black); color: var(--bl-warm); }
+.digi-callback td:first-child { box-shadow: inset 3px 0 0 var(--bl-red); }
+.digi-callback .digi-name { font-weight: 800; }
+.digi .table-wrap { max-width: 100%; }
+.digi-delta { display: grid; gap: 8px; min-width: 0; }
+.digi-delta article { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .digi-charts { grid-template-columns: minmax(0, 1fr); }
+}

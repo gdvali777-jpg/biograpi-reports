@@ -19,6 +19,7 @@ export const REPORT_KEYS = [
   "lead_cycle",
   "deals",
   "booking_sla",
+  "digital_sales",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -50,6 +51,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   lead_cycle: "ლიდის / ციკლის დრო",
   deals: "გარიგებები",
   booking_sla: "ჯავშანი და 7-დღიანი SLA",
+  digital_sales: "დიჯიტალ გაყიდვები",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -579,12 +581,12 @@ export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: R
   if (role === "department_head") {
     return {
       modules: ["sales"],
-      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla"],
+      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla", "digital_sales"],
       can_export: true,
       can_view_pii: true,
     };
   }
-  return { modules: ["sales"], reports: ["overview", "sales_report"], can_export: false, can_view_pii: false };
+  return { modules: ["sales"], reports: ["overview", "sales_report", "digital_sales"], can_export: false, can_view_pii: false };
 }
 
 export const MIN_PASSWORD_LENGTH = 8;
