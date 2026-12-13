@@ -87,8 +87,9 @@ revoke all on function public.marketing_source_channel(text, text, text) from pu
 --   is_cancelled — მიმდინარე ეტაპი 30, 31, 19. არც is_lost, არც is_sold.
 --   is_trash     — ეტაპი 21. კვლავ is_lost-შია (ადიტიური ფლაგი).
 --   is_digital   — digital_sales_class_source = 'digital'. არხს არ ცვლის.
---   is_excluded  — digital_sales_class_source = 'excluded' (14, 7, CALL/1 + Solo/გარე რეკლამა).
---                  source 14 არხი მაინც offline-ა.
+--   is_excluded  — მხოლოდ nullif(btrim(source_id),'') = '14' (Solo).
+--                  Digital Sales-ის excluded (7, CALL/1 + Solo/გარე რეკლამა) აქ არ შედის.
+--                  ნოე created: 3. სულ (all-time): 25. source 14 არხი მაინც offline-ა.
 -- LOSE («კარგი ლიდი», semantics=failure) რჩება is_lost-ში.
 -- ---------------------------------------------------------------------
 drop function if exists public.marketing_deal_attribution(date, date, text);
@@ -121,9 +122,6 @@ returns table (
   meta_adset_name text,
   meta_ad_id text,
   meta_ad_name text,
-  meta_lead_id text,
-  gclid text,
-  gbraid text,
   google_click_time text,
   attr_method text,
   attr_platform text,
@@ -214,7 +212,8 @@ begin
       coalesce(d.stage_id in ('30', '31', '19'), false) as cancelled_flag,
       coalesce(d.stage_id = '21', false) as trash_flag,
       public.digital_sales_class_source(nullif(btrim(d.source_id), ''), nullif(btrim(d.info_channel), '')) = 'digital' as digital_flag,
-      public.digital_sales_class_source(nullif(btrim(d.source_id), ''), nullif(btrim(d.info_channel), '')) = 'excluded' as excluded_flag,
+      -- is_excluded მხოლოდ Solo. ნოე created: 3. სულ: 25. 7 და CALL/1+გარე რეკლამა არა.
+      (nullif(btrim(d.source_id), '') = '14') as excluded_flag,
       (
         coalesce(d.stage_id, '') ~ '(^|:)LOSE$'
         or coalesce(s.grp, '') = 'lost'
@@ -290,9 +289,6 @@ begin
     m.meta_set_name,
     m.meta_ad,
     m.meta_ad_label,
-    m.meta_lead,
-    m.click_gclid,
-    m.click_gbraid,
     m.click_time,
     m.method_code,
     case m.method_code

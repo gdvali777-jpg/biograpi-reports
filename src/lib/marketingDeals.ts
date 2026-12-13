@@ -101,6 +101,7 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     is_cancelled: flag(row.is_cancelled),
     is_trash: flag(row.is_trash),
     is_digital: row.is_digital == null ? isDigitalSource(sourceId, info) : flag(row.is_digital),
+    // fallback: მხოლოდ source_id = '14'. classifySource === 'excluded' არ გამოიყენება.
     is_excluded: row.is_excluded == null ? isExcludedSource(sourceId, info) : flag(row.is_excluded),
     demo_country: text(row.demo_country),
     demo_citizenship: text(row.demo_citizenship),

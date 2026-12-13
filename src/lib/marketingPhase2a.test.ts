@@ -78,8 +78,12 @@ describe("არხის რუკა", () => {
 
   it("Solo 14 გამორიცხულია, CALLBACK ციფრულია და website-ში რჩება", () => {
     expect(isExcludedSource("14", "Solo")).toBe(true);
-    expect(isExcludedSource("7", null)).toBe(true);
-    expect(isExcludedSource("CALL", "Solo")).toBe(true);
+    expect(isExcludedSource("14", "გარე რეკლამა")).toBe(true);
+    expect(isExcludedSource("7", null)).toBe(false);
+    expect(isExcludedSource("7", "გარე რეკლამა")).toBe(false);
+    expect(isExcludedSource("CALL", "Solo")).toBe(false);
+    expect(isExcludedSource("CALL", "გარე რეკლამა")).toBe(false);
+    expect(isExcludedSource("1", "გარე რეკლამა")).toBe(false);
     expect(isExcludedSource("CALLBACK", null)).toBe(false);
     expect(isDigitalSource("CALLBACK", null)).toBe(true);
     expect(isDigitalSource("21", null)).toBe(true);
@@ -263,6 +267,10 @@ describe("phase 2a მიგრაცია", () => {
     expect(sql).toContain("is_trash boolean");
     expect(sql).toContain("is_digital boolean");
     expect(sql).toContain("is_excluded boolean");
+    expect(sql).toContain("(nullif(btrim(d.source_id), '') = '14') as excluded_flag");
+    expect(sql).toContain("ნოე created: 3");
+    expect(sql).toContain("სულ (all-time): 25");
+    expect(sql).not.toContain("= 'excluded' as excluded_flag");
     expect(sql).toContain("2290");
     expect(sql).toContain("1688");
     expect(sql).toContain("258");
@@ -289,9 +297,11 @@ describe("phase 2a მიგრაცია", () => {
     expect(waitlist).not.toContain("grp = 'waitlist'");
     const fn = sql.slice(sql.indexOf("create function public.marketing_deal_attribution"));
     const returns = fn.slice(fn.indexOf("returns table ("), fn.indexOf("language plpgsql"));
-    for (const hidden of ["contact_name", "personal_id", "comments", "email", "phone"]) {
+    for (const hidden of ["contact_name", "personal_id", "comments", "email", "phone", "meta_lead_id", "gclid", "gbraid"]) {
       expect(returns).not.toContain(hidden);
     }
+    expect(returns).toContain("demo_gender text");
+    expect(returns).toContain("demo_employment text");
     expect(returns).not.toMatch(/\braw\b/);
   });
 });

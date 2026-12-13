@@ -1,5 +1,6 @@
 // არხის ერთი რუკა. SQL-ის marketing_source_channel / marketing_classify_platform იგივე წესია.
-// digital_sales_class_source-ის TS ასლი classifySource-ია — is_digital / is_excluded აქედან მოდის.
+// digital_sales_class_source-ის TS ასლი classifySource-ია — is_digital აქედან მოდის.
+// is_excluded მხოლოდ source_id = '14'.
 
 import { classifySource } from "./digitalSales";
 
@@ -156,7 +157,7 @@ export function isDigitalSource(sourceId: string | null | undefined, infoChannel
   return classifySource(sourceId, infoChannel) === "digital";
 }
 
-/** Digital Sales-ის excluded: 14, 7, და CALL/1 + Solo / გარე რეკლამა. source 14 არხი მაინც offline-ა. */
-export function isExcludedSource(sourceId: string | null | undefined, infoChannel?: string | null): boolean {
-  return classifySource(sourceId, infoChannel) === "excluded";
+/** RPC is_excluded: მხოლოდ source_id = '14' (Solo). Digital Sales-ის excluded უფრო ფართოა. */
+export function isExcludedSource(sourceId: string | null | undefined, _infoChannel?: string | null): boolean {
+  return (sourceId ?? "").trim() === "14";
 }
