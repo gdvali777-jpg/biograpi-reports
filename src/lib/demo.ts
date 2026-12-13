@@ -24,7 +24,7 @@ const STAGES: Omit<Stage, "category_id" | "color" | "grp_locked">[] = [
   { id: "26", name: "ამ ეტაპზე თავს იკავებს", sort: 220, semantics: "F", grp: "lost" },
   { id: "UC_C7O4PK", name: "გაფორმდა სხვა ბინა", sort: 230, semantics: "F", grp: "lost" },
   { id: "51", name: "მომლოდინეთა სია", sort: 240, semantics: "F", grp: "waitlist" },
-  { id: "UC_DEFECT", name: "დახარვეზებული ხელშეკრულება", sort: 105, semantics: "P", grp: "contracted" },
+  { id: "UC_JZUOYF", name: "დახარვეზებული ხელშეკრულება", sort: 105, semantics: "P", grp: "contracted" },
 ];
 
 const SOURCES = [
@@ -116,12 +116,12 @@ export function demoSalesData(nowMs = Date.now()): SalesData {
       area, sq_m: area, price_sqm: sqm, total_price: total, price: total, amount: total ?? 0, currency: "USD",
       assigned_by_id: null, assigned_name: pick(r, MANAGERS), contact_id: null, contact_name: `${pick(r, NAMES)} ${i + 1}`,
       personal_id: sold ? String(10000000000 + i) : null, info_channel: heard, commission: null, cancel_commission: null, cancel_penalty: null, cancel_type: null, product_type: sold ? "420" : null, changed_deal_id: null, change_type: null, change_date: null,
-      deal_type: (["UC_TDFF5K", "UC_41XZPE", "UC_DEFECT", "WON"].includes(stage_id) ? "sale" : "other") as DealType,
+      deal_type: (["UC_TDFF5K", "UC_41XZPE", "UC_JZUOYF", "WON"].includes(stage_id) ? "sale" : "other") as DealType,
       comments: r() < 0.3 ? pick(r, ["დაინტერესებულია ზედა სართულით", "სურს განვადება 24 თვით", "ხედი ქალაქზე", "მეორედ მოვა ოფისში"]) : null,
       utm_source: null, utm_campaign: null,
       date_create: new Date(created).toISOString(), date_modify: new Date(t).toISOString(), closedate: null, closed: stage_id === "WON",
-      contract_date: ["UC_TDFF5K", "UC_41XZPE", "UC_DEFECT", "WON"].includes(stage_id)
-        ? new Date(times[path.findIndex((x) => ["UC_TDFF5K", "UC_41XZPE", "UC_DEFECT", "WON"].includes(x))] + 4 * 3600e3).toISOString().slice(0, 10) : null,
+      contract_date: ["UC_TDFF5K", "UC_41XZPE", "UC_JZUOYF", "WON"].includes(stage_id)
+        ? new Date(times[path.findIndex((x) => ["UC_TDFF5K", "UC_41XZPE", "UC_JZUOYF", "WON"].includes(x))] + 4 * 3600e3).toISOString().slice(0, 10) : null,
       contract_cancel_date: null,
     });
     path.forEach((s, k) => history.push({ id: hid++, deal_id: id, stage_id: s, type_id: k ? 2 : 1, created_time: new Date(times[k]).toISOString() }));
@@ -253,8 +253,54 @@ export function demoSalesData(nowMs = Date.now()): SalesData {
     });
     path.forEach((step, index) => history.push({ id: hid++, deal_id: item.id, stage_id: step.stage, type_id: index ? 2 : 1, created_time: step.at }));
   }
+
+  // დახარვეზებული ხელშეკრულება: ოქტომბერი/ნოემბერი, ხელახალი შესვლა (94102) და დღეს დამატებული.
+  const defectPath = (steps: { stage: string; at: string; type?: number }[]) => steps;
+  const defects: { id: number; project: string; floor: string; apt: string; manager: string; source: string; amount: number; client: string; stage: string; typeId: string; dateCreate: string; moved?: string; path: { stage: string; at: string; type?: number }[] }[] = [
+    {
+      id: 94102, project: "HISNI", floor: "8", apt: "44", manager: "მენეჯერი ა", source: "ბროკერი", amount: 125000, client: "დემო კლიენტი დ1",
+      stage: "UC_JZUOYF", typeId: "SALE", dateCreate: "2026-09-01T06:00:00.000Z", moved: "2026-10-02T10:00:00+04:00",
+      path: defectPath([
+        { stage: "UC_JZUOYF", at: "2026-10-02T06:00:00.000Z" },
+        { stage: "UC_TDFF5K", at: "2026-10-20T06:00:00.000Z" },
+        { stage: "UC_JZUOYF", at: "2026-11-18T07:30:00.000Z" },
+      ]),
+    },
+    {
+      id: 94110, project: "GARDANI", floor: "3", apt: "11", manager: "მენეჯერი გ", source: "ზარი", amount: 88000, client: "დემო კლიენტი დ2",
+      stage: "UC_JZUOYF", typeId: "1", dateCreate: "2026-10-06T06:00:00.000Z",
+      path: [{ stage: "UC_JZUOYF", at: "2026-10-06T06:00:00.000Z", type: 1 }],
+    },
+    {
+      id: 94111, project: "SAKENI", floor: "6", apt: "20", manager: "მენეჯერი ბ", source: "ვიზიტი ოფისში", amount: 64000, client: "დემო კლიენტი დ3",
+      stage: "UC_JZUOYF", typeId: "SALE", dateCreate: "2026-10-01T06:00:00.000Z",
+      path: [],
+    },
+    {
+      id: 94114, project: "HISNI", floor: "2", apt: "7", manager: "მენეჯერი ა", source: "ბროკერი", amount: 91000, client: "დემო კლიენტი დ4",
+      stage: "UC_JZUOYF", typeId: "SALE", dateCreate: `${today}T06:00:00.000Z`,
+      path: [{ stage: "UC_JZUOYF", at: `${today}T06:00:00.000Z` }],
+    },
+  ];
+  for (const item of defects) {
+    deals.push({
+      id: item.id, title: `დახარვეზებული #${item.id}`, category_id: 0, stage_id: item.stage, type_id: item.typeId,
+      source_id: item.source, source_name: item.source, channel: "ვებ-გვერდი", info_channel: "ვებ-გვერდი", project_raw: item.project,
+      block: "1", floor: item.floor, apartment_no: item.apt, apartment: item.apt, apt_type: "2-საძინებლიანი",
+      area: 54, sq_m: 54, price_sqm: Math.round(item.amount / 54), total_price: item.amount, price: item.amount, amount: item.amount, currency: "USD",
+      assigned_by_id: null, assigned_name: item.manager, contact_id: 94000 + item.id, contact_name: item.client,
+      personal_id: `01001941${String(item.id).slice(-2)}`, commission: null, cancel_commission: null, cancel_penalty: null, cancel_type: null,
+      product_type: "420", changed_deal_id: null, change_type: null, change_date: null, deal_type: "sale",
+      comments: null, utm_source: null, utm_campaign: null,
+      date_create: item.dateCreate, date_modify: item.path.length ? item.path[item.path.length - 1].at : item.dateCreate, closedate: null, closed: false,
+      contract_date: item.dateCreate.slice(0, 10), contract_cancel_date: null,
+      moved_time: item.moved ?? null,
+      raw: item.moved ? { MOVED_TIME: item.moved } : null,
+    });
+    item.path.forEach((step) => history.push({ id: hid++, deal_id: item.id, stage_id: step.stage, category_id: 0, type_id: step.type ?? 2, created_time: step.at }));
+  }
   return {
-    deals, stages, history, products, holidays: [], tasks,
+    deals, stages, history, products, holidays: [], tasks, syncedAt: new Date(now).toISOString(),
     fieldMap: [
       { key: "project", field_code: "UF_CRM_DEMO_1", label_ka: "პროექტი" },
       { key: "channel", field_code: "UF_CRM_DEMO_2", label_ka: "რა არხით გაიგო ინფორმაცია" },

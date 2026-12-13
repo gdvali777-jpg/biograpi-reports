@@ -37,6 +37,7 @@ export function SalesPage({ tab }: { tab: string }) {
   const [period, setPeriod] = useState("month");
   const [[from, to], setRange] = useState<[string, string]>(() => salesPeriodRange("month"));
   const res = useAsync(async () => {
+    // includeActiveBooked ტოვებს ღია ჯავშანს და UC_JZUOYF-ს თვის ფანჯრის გარეთაც. ისტორია since-ით არ იჭრება.
     const data = await api.salesData(force > 0, salesQueryFromDays(from, to, true));
     return { data, from, to };
   }, [force, from, to]);

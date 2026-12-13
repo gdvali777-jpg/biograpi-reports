@@ -160,7 +160,7 @@ describe("სინქი ძველ ჯავშანს თარიღი�
     expect(filter[">=DATE_CREATE"]).toBeUndefined();
     expect(filter[">=DATE_MODIFY"]).toBeUndefined();
     expect(filter.CATEGORY_ID).toEqual([0]);
-    expect(filter.STAGE_ID).toEqual(["30", "31", ...BOOKED_STAGE_IDS]);
+    expect(filter.STAGE_ID).toEqual(["30", "31", ...BOOKED_STAGE_IDS, "UC_JZUOYF"]);
     for (const id of LEGACY_STUCK_DEAL_IDS) expect(id).toBeGreaterThan(0);
   });
 

@@ -88,6 +88,12 @@ async function fetchForDeals<T extends Record<string, unknown>>(
 }
 
 /** მონაცემების „ვერსია“: ბოლო სინქრონიზაციის კვალი (გარიგებები, ისტორია, ტასკები). */
+function syncedAtFromStamp(stamp: string | null): string | null {
+  if (!stamp || stamp.startsWith("x|")) return null;
+  const head = stamp.split("|")[0];
+  return head || null;
+}
+
 async function dataStamp(): Promise<string | null> {
   try {
     const one = async (table: string, col: string) => {
@@ -126,9 +132,9 @@ let purgedLegacy = false;
 async function salesCacheKey(): Promise<string> {
   const { data: sess } = await sb().auth.getSession();
   const uid = sess.session?.user.id ?? "anon";
-  if (!sess.session?.user.id) return `sales:v5:${uid}:anon`;
+  if (!sess.session?.user.id) return `sales:v6:${uid}:anon`;
   const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
-  return `sales:v5:${uid}:${accessCacheStamp(data)}`;
+  return `sales:v6:${uid}:${accessCacheStamp(data)}`;
 }
 
 function rangeToken(query: SalesQuery): string {
@@ -179,6 +185,7 @@ export const api = {
       purgedLegacy = true;
       void idbDeletePrefix("sales:v1:");
       void idbDeletePrefix("sales:v4:");
+      void idbDeletePrefix("sales:v5:");
     }
     const key = cacheKey ?? await salesCacheKey();
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
@@ -194,6 +201,7 @@ export const api = {
         ? [...new Set(deals.map((row) => Number(row.id)).filter((id) => Number.isFinite(id)))]
         : null;
       const [history, products, tasks] = await Promise.all([
+        // სრული ისტორია, since/CREATED_TIME-ის გარეშე — ღია ჯავშანიც და UC_JZUOYF-იც, რომ ხელახალი შესვლა ზუსტი იყოს.
         fetchForDeals<any>("deal_stage_history", "id,deal_id,stage_id,category_id,type_id,created_time", "id", dealIds),
         fetchForDeals<any>("deal_products", "*", "row_id", dealIds),
         fetchForDeals<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", "id", dealIds).catch(() => []),
@@ -203,7 +211,7 @@ export const api = {
     }
     const [stages, settings, holidays, fieldMap] = await small;
     performance.mark(big === cachedBig ? "sales:data-cache" : "sales:data-network");
-    return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap };
+    return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap, syncedAt: syncedAtFromStamp(stamp) };
   },
 
   invalidate() { cache = null; void idbClear(); },

@@ -49,6 +49,9 @@ export type Deal = {
   changed_deal_id: string | null;
   change_type: string | null;
   deal_type: DealType;
+  /** Bitrix MOVED_TIME. deals_safe_page ამას raw-დან ამოიღებს; სრული raw კლიენტზე არ მოდის. */
+  moved_time?: string | null;
+  raw?: { MOVED_TIME?: string | null } | null;
 };
 
 export type HistoryRow = { id: number; deal_id: number; stage_id: string; category_id?: number | null; type_id: number | null; created_time: string; source?: string };
@@ -79,6 +82,8 @@ export type DealTask = {
 export type SalesData = {
   deals: Deal[]; stages: Stage[]; history: HistoryRow[]; products: ProductRow[]; tasks: DealTask[];
   settings: Settings; holidays: string[]; fieldMap: { key: string; field_code: string | null; label_ka: string }[];
+  /** deals_safe_stamp() — ხილული გარიგებების max(synced_at). */
+  syncedAt?: string | null;
 };
 
 export const MODULES = [

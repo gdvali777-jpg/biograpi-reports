@@ -584,8 +584,11 @@ export const LEGACY_BOOKING_BEFORE = "2026-01-01";
 /** 2025-ში ჩარჩენილი ჯავშნები, რომლებიც DATE_CREATE >= since-ით იკარგებოდა. სინქი მათ ეტაპით იღებს, არა ამ სიით. */
 export const LEGACY_STUCK_DEAL_IDS = [45265, 63303, 63304, 63305, 63306, 63307, 63308, 63447, 63448, 63449] as const;
 
-/** ეტაპი 30/31 და აქტიური ჯავშანი — შექმნის თარიღით არ იჭრება. */
-export const UNDATED_DEAL_STAGE_IDS = [CANCEL_STAGE_ID, CHANGE_STAGE_ID, ...BOOKED_STAGE_IDS] as const;
+/** დახარვეზებული ხელშეკრულება Pipeline 0-ში. ჯგუფი („contracted“) ამ ეტაპს არ ცვლის. */
+export const DEFECTIVE_STAGE_ID = "UC_JZUOYF";
+
+/** ეტაპი 30/31, აქტიური ჯავშანი და დახარვეზებული ხელშეკრულება — შექმნის თარიღით არ იჭრება. */
+export const UNDATED_DEAL_STAGE_IDS = [CANCEL_STAGE_ID, CHANGE_STAGE_ID, ...BOOKED_STAGE_IDS, DEFECTIVE_STAGE_ID] as const;
 
 export type SlaStatus = "ok" | "breach";
 export type BookingExitType = "contracted" | "lost" | "other" | "back";

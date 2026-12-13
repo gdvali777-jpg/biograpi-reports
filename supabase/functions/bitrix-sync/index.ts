@@ -8,9 +8,9 @@
 //   deals   → გარიგებები (ინკრემენტულად DATE_MODIFY-ით)
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
-//   booked_history → აქტიური ჯავშნის სრული ისტორია, DATE_CREATE/CREATED_TIME-ის გარეშე
+//   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -469,7 +469,7 @@ async function runSync(db: any, trigger: string, force: boolean) {
 
     while (st.phase === "booked_history" && !outOfTime()) {
       if (!Array.isArray(st.booked_ids)) {
-        const { data, error } = await db.from("deals").select("id").eq("category_id", 0).in("stage_id", [...BOOKED_STAGE_IDS]).order("id");
+        const { data, error } = await db.from("deals").select("id").eq("category_id", 0).in("stage_id", [...BOOKED_STAGE_IDS, DEFECTIVE_STAGE_ID]).order("id");
         if (error) throw new Error(`deals: ${error.message}`);
         st.booked_ids = (data ?? []).map((row: any) => Number(row.id));
         st.booked_index = 0;

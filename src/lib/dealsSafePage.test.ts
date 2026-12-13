@@ -7,6 +7,8 @@ type Call = {
   limit?: number;
   range?: [number, number];
   inIds?: number[];
+  gte?: [string, unknown];
+  since?: unknown;
 };
 
 const h = vi.hoisted(() => ({
@@ -88,6 +90,12 @@ vi.mock("./supabase", () => ({
         meta.inIds = ids.slice();
         return q;
       };
+      q.gte = (col: string, value: unknown) => {
+        meta.gte = [col, value];
+        return q;
+      };
+      q.lte = () => q;
+      q.gt = () => q;
       q.eq = () => q;
       q.maybeSingle = () => Promise.resolve({ data: null, error: null });
       q.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => execute(meta).then(resolve, reject);
@@ -153,13 +161,15 @@ describe("deals_safe keyset და თარიღის ფანჯარა",
     expect(h.calls.some((call) => call.table === "deals_safe")).toBe(false);
     expect(h.historyMax).toBe(4);
     expect(h.calls.filter((call) => call.table === "deal_stage_history" && call.range && !call.inIds)).toHaveLength(8);
+    expect(data.syncedAt).toBe("2026-12-13T01:02:03Z");
     expect(h.idbSets[0]?.value.stamp).toBe("2026-12-13T01:02:03Z|4242|2026-11-01T00:00:00Z");
     expect(h.rpcCalls.some((call) => call.name === "deals_safe_stamp")).toBe(true);
   });
 
   it("შტამპის შეცდომა deals_safe-ს კი არ კითხულობს და ქეშის ნიშანს x-ით ტოვებს", async () => {
     h.mode = "stamp-error";
-    await api._loadSales(false, "sales:stamp", ALL_TIME_SALES_QUERY);
+    const data = await api._loadSales(false, "sales:stamp", ALL_TIME_SALES_QUERY);
+    expect(data.syncedAt).toBeNull();
     expect(h.calls.some((call) => call.table === "deals_safe")).toBe(false);
     expect(h.idbSets[0]?.value.stamp.startsWith("x|")).toBe(true);
   });
@@ -178,6 +188,7 @@ describe("deals_safe keyset და თარიღის ფანჯარა",
     expect(child.every((call) => call.inIds && call.inIds.length > 0)).toBe(true);
     const seen = [...new Set(child.flatMap((call) => call.inIds ?? []))].sort((a, b) => a - b);
     expect(seen).toEqual(data.deals.map((row) => row.id).sort((a: number, b: number) => a - b));
+    expect(child.every((call) => call.gte == null && call.since == null)).toBe(true);
   });
 
   it("არჩეული თვე RPC-ს იმ საზღვრებით ეგზავნება", async () => {
