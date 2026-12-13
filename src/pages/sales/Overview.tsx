@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useSales, ChartTip, axisProps, SERIES } from "./common";
 import { funnel, groupBy, median } from "../../lib/metrics";
 import { fmtWork } from "../../lib/worktime";
-import { fmtMoney, fmtNum, fmtPct, localDay, pct } from "../../lib/format";
+import { fmtMoney, fmtNum, fmtPct, pct } from "../../lib/format";
+import { buildWeeklySeries, weeklyChartMinWidth, weeklyCountLabel, weeklyMinPointSize } from "../../lib/overviewWeekly";
 import { projectColor } from "../../lib/brand";
 import { Kpi } from "../../components/ui";
 import {
@@ -44,18 +45,8 @@ export function Overview() {
   const leadMed = median(sales.map((d) => d.leadMin!).filter((x) => x !== null));
   const cycleMed = median(sales.map((d) => d.cycleMin!).filter((x) => x !== null));
   const salesValue = sales.reduce((s, d) => s + (d.apt.total ?? 0), 0);
-  const weekOf = (day: string) => {
-    const t = new Date(day + "T00:00:00Z");
-    return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-  };
-
-  const weekly = useMemo(() => {
-    const m = new Map<string, { week: string; created: number; sold: number }>();
-    const at = (wk: string) => { const e = m.get(wk) ?? { week: wk, created: 0, sold: 0 }; m.set(wk, e); return e; };
-    for (const d of deals) at(weekOf(localDay(d.createdMs))).created++;
-    for (const d of sales) at(weekOf(d.contract_date!)).sold++;
-    return [...m.values()].sort((a, b) => a.week.localeCompare(b.week)).map((x) => ({ ...x, label: x.week.slice(5).split("-").reverse().join(".") }));
-  }, [deals, sales]);
+  const weekly = useMemo(() => buildWeeklySeries(deals, sales), [deals, sales]);
+  const weeklyMinWidth = weeklyChartMinWidth(weekly.length);
 
   const byProject = useMemo(() => [...groupBy(sales, (d) => d.project)]
     .map(([project, xs]) => ({ project, count: xs.length, value: xs.reduce((s, d) => s + (d.apt.total ?? 0), 0) }))
@@ -98,19 +89,25 @@ export function Overview() {
         <div className="card">
           <h3>ახალი გარიგებები და გაყიდვები კვირების მიხედვით</h3>
           <div className="sub">კვირა იწყება ორშაბათს · გარიგებები შექმნის თარიღით, გაყიდვები ხელშეკრულების თარიღით</div>
-          <div style={{ height: 240 }}>
-            <ResponsiveContainer>
-              <LineChart data={weekly} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
-                <CartesianGrid stroke="#eee7cf" vertical={false} />
-                <XAxis dataKey="label" {...axisProps} minTickGap={24} />
-                <YAxis {...axisProps} allowDecimals={false} />
-                <Tooltip content={<ChartTip />} cursor={{ stroke: "#d6cca4" }} />
-                <Line type="monotone" dataKey="created" name="ახალი გარიგებები" stroke={SERIES.primary} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                <Line type="monotone" dataKey="sold" name="გაყიდვები" stroke={SERIES.accent} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
+          <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, overflowX: "auto" }}>
+            <div style={{ height: 240, width: weeklyMinWidth ? `max(100%, ${weeklyMinWidth}px)` : "100%" }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={weekly} margin={{ top: 22, right: 12, left: 0, bottom: 0 }} barGap={6} barCategoryGap="16%">
+                  <CartesianGrid stroke="#eee7cf" vertical={false} />
+                  <XAxis dataKey="label" {...axisProps} minTickGap={24} />
+                  <YAxis {...axisProps} allowDecimals={false} width={36} />
+                  <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
+                  <Bar dataKey="created" name="ახალი გარიგებები" fill={SERIES.primary} radius={[4, 4, 0, 0]} minPointSize={weeklyMinPointSize}>
+                    <LabelList dataKey="created" position="top" formatter={weeklyCountLabel} style={{ fill: "#1a1120", fontSize: 12, fontWeight: 700 }} />
+                  </Bar>
+                  <Bar dataKey="sold" name="გაყიდვები (4 სტატუსის ჯამი)" fill={SERIES.accent} radius={[4, 4, 0, 0]} minPointSize={weeklyMinPointSize}>
+                    <LabelList dataKey="sold" position="top" formatter={weeklyCountLabel} style={{ fill: "#1a1120", fontSize: 12, fontWeight: 700 }} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-          <div className="legend"><span><i style={{ background: SERIES.primary }} />ახალი გარიგებები</span><span><i style={{ background: SERIES.accent }} />გაყიდვები (ხელშეკრულებები)</span></div>
+          <div className="legend"><span><i style={{ background: SERIES.primary }} />ახალი გარიგებები</span><span><i style={{ background: SERIES.accent }} />გაყიდვები (4 სტატუსის ჯამი)</span></div>
         </div>
 
         <div className="card">
