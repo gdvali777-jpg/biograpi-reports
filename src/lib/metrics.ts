@@ -1,6 +1,7 @@
 import { Calendar, workMinutes } from "./worktime";
 import { normalizeProject } from "./brand";
 import { excelPrice } from "./domain";
+import { sourceKey } from "./sourceFilter";
 import { Deal, Group, GROUP_RANK, HistoryRow, ProductRow, SalesData, Stage } from "./types";
 
 export type Segment = { stage_id: string; stage: string; grp: Group; from: number; to: number; minutes: number; open: boolean };
@@ -116,7 +117,7 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
     const productsTotal = products.reduce((s, p) => s + (p.sum ?? 0), 0);
     const total = excelPrice(d) ?? (productsTotal || null);
 
-    const source = d.source_name || "(არ არის მითითებული)";
+    const source = sourceKey(d.source_name);
     return Object.assign(new EDeal(), d, {
       project: projectOf(d.project_raw),
       source,

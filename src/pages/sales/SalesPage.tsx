@@ -17,6 +17,8 @@ import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { BookingSlaReport } from "./BookingSlaReport";
 import { go } from "../../router";
+import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
+import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
 type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
 const TABS: [Tab, string, ReportKey][] = [
@@ -42,7 +44,7 @@ export function SalesPage({ tab }: { tab: string }) {
   }, [force, from, to]);
   const [project, setProject] = useState("");
   const [resp, setResp] = useState("");
-  const [source, setSource] = useState("");
+  const [sources, setSources] = useState<string[]>([]);
   const [channel, setChannel] = useState("");
   const [grp, setGrp] = useState<"" | Group>("");
   const [dealId, setDealId] = useState<number | null>(null);
@@ -60,11 +62,13 @@ export function SalesPage({ tab }: { tab: string }) {
   const scoped = useMemo(() => all.filter((d) => projectAllowed(profile, d.project)), [all, profile]);
   const opts = useMemo(() => {
     const u = (f: (d: typeof scoped[number]) => string) => [...new Set(scoped.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
-    return { projects: u((d) => d.project), resp: u((d) => d.responsible), sources: u((d) => d.source), channels: u((d) => d.channelLabel) };
+    return { projects: u((d) => d.project), resp: u((d) => d.responsible), channels: u((d) => d.channelLabel) };
   }, [scoped]);
+  const sourceOptions = useMemo(() => listSourceOptions(scoped), [scoped]);
   // თარიღის გარდა ყველა ფილტრი. პროექტის სკოპი როლიდან მოდის.
+  // წყარო იფილტრება source_name-ზე: ცარიელი არჩევანი = ყველა, არაცარიელი = OR.
   const base = useMemo(() => scoped.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
-    && (!source || d.source === source) && (!channel || d.channelLabel === channel)), [scoped, project, resp, source, channel]);
+    && matchesSource(sourceKey(d.source_name), sources) && (!channel || d.channelLabel === channel)), [scoped, project, resp, sources, channel]);
   const inRange = (day: string | null) => !!day && (!from || day >= from) && (!to || day <= to);
   // ლიდები / ფანელი — შექმნის თარიღით
   const deals = useMemo(() => base.filter((d) => inRange(localDay(d.createdMs)) && (!grp || d.grp === grp)), [base, from, to, grp]);
@@ -81,7 +85,7 @@ export function SalesPage({ tab }: { tab: string }) {
   if (!loaded || !cal) return <Loading text="მონაცემები იტვირთება…" />;
 
   const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "overview") as Tab;
-  const anyFilter = project || resp || source || channel || grp;
+  const anyFilter = project || resp || sources.length > 0 || channel || grp;
 
   return (
     <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, cancels, changes, from, to, openDeal: setDealId }}>
@@ -111,13 +115,13 @@ export function SalesPage({ tab }: { tab: string }) {
         </>}
         <Sel label="პროექტი" value={project} set={setProject} options={opts.projects} />
         <Sel label="პასუხისმგებელი" value={resp} set={setResp} options={opts.resp} />
-        <Sel label="წყარო" value={source} set={setSource} options={opts.sources} />
+        <SourceMultiSelect options={sourceOptions} value={sources} onChange={setSources} />
         <Sel label="არხი" value={channel} set={setChannel} options={opts.channels} />
         <select className="input" value={grp} onChange={(e) => setGrp(e.target.value as Group | "")} aria-label="ეტაპის ჯგუფი">
           <option value="">ყველა ეტაპი</option>
           {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
         </select>
-        {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSource(""); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
+        {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSources([]); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
         <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
       </div>}
 
