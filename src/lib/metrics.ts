@@ -1,6 +1,6 @@
 import { Calendar, workMinutes } from "./worktime";
 import { normalizeProject } from "./brand";
-import { excelPrice } from "./domain";
+import { displayChannelLabel, excelPrice } from "./domain";
 import { sourceKey } from "./sourceFilter";
 import { Deal, Group, GROUP_RANK, HistoryRow, ProductRow, SalesData, Stage } from "./types";
 
@@ -122,7 +122,7 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
       project: projectOf(d.project_raw),
       source,
       sourceGroup: data.settings.source_groups[source] ?? "სხვა",
-      channelLabel: d.info_channel || d.channel || "(არ არის შევსებული)",
+      channelLabel: displayChannelLabel(d.info_channel, d.channel),
       responsible: d.assigned_name || "(უცნობი)",
       stageName: nameOf(d.stage_id),
       grp, outcome,
@@ -141,6 +141,11 @@ export function median(xs: number[]): number | null {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 export const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+/** `#/sales` ზედა „არხი“ ფილტრი. ყველა გაყიდვების ტაბი ამ სიას იყენებს, ჯავშანი/SLA-ს გარდა. */
+export function channelFilterOptions(deals: readonly { channelLabel: string }[]): string[] {
+  return [...new Set(deals.map((deal) => deal.channelLabel))].sort((a, b) => a.localeCompare(b, "ka"));
+}
 
 export function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();

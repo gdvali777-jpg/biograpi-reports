@@ -132,9 +132,9 @@ let purgedLegacy = false;
 async function salesCacheKey(): Promise<string> {
   const { data: sess } = await sb().auth.getSession();
   const uid = sess.session?.user.id ?? "anon";
-  if (!sess.session?.user.id) return `sales:v6:${uid}:anon`;
+  if (!sess.session?.user.id) return `sales:v7:${uid}:anon`;
   const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
-  return `sales:v6:${uid}:${accessCacheStamp(data)}`;
+  return `sales:v7:${uid}:${accessCacheStamp(data)}`;
 }
 
 function rangeToken(query: SalesQuery): string {
@@ -186,6 +186,7 @@ export const api = {
       void idbDeletePrefix("sales:v1:");
       void idbDeletePrefix("sales:v4:");
       void idbDeletePrefix("sales:v5:");
+      void idbDeletePrefix("sales:v6:");
     }
     const key = cacheKey ?? await salesCacheKey();
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;

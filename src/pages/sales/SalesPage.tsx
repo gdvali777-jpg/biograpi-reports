@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
-import { enrich } from "../../lib/metrics";
+import { channelFilterOptions, enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
 import { localDay } from "../../lib/format";
 import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
@@ -63,7 +63,7 @@ export function SalesPage({ tab }: { tab: string }) {
   const scoped = useMemo(() => all.filter((d) => projectAllowed(profile, d.project)), [all, profile]);
   const opts = useMemo(() => {
     const u = (f: (d: typeof scoped[number]) => string) => [...new Set(scoped.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
-    return { projects: u((d) => d.project), resp: u((d) => d.responsible), channels: u((d) => d.channelLabel) };
+    return { projects: u((d) => d.project), resp: u((d) => d.responsible), channels: channelFilterOptions(scoped) };
   }, [scoped]);
   const sourceOptions = useMemo(() => listSourceOptions(scoped), [scoped]);
   // თარიღის გარდა ყველა ფილტრი. პროექტის სკოპი როლიდან მოდის.

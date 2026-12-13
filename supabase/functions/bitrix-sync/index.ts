@@ -10,7 +10,7 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, isEnumerationField, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -201,11 +201,10 @@ function fieldValue(ctx: Ctx, raw: any, code: string | null): string | null {
   const v = raw[code];
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return null;
   const f = ctx.fields.get(code);
+  // enumeration (მათ შორის UF_CRM_1684838976302 / info_channel) — ID → ლეიბლი bx_fields.items-იდან.
+  // ახალი Bitrix-ის მნიშვნელობა კოდის ცვლილებას არ საჭიროებს. ცარიელი რჩება null, უცნობი ID — ნედლი ტექსტი.
+  if (isEnumerationField(f)) return resolveEnumLabel(v, f?.items);
   const one = (x: any): string => {
-    if (f?.type === "enumeration" && Array.isArray(f.items)) {
-      const it = f.items.find((i: any) => String(i.ID) === String(x));
-      return it ? String(it.VALUE) : String(x);
-    }
     if (f?.type === "employee") return ctx.users.get(Number(x)) ?? String(x);
     if (f?.type === "boolean") return String(x) === "1" ? "კი" : "არა";
     if (f?.type === "money") return String(x).split("|")[0];
@@ -304,7 +303,8 @@ async function phaseMeta(db: any, cats: number[]) {
   const src = await bx("crm.status.list", { filter: { ENTITY_ID: "SOURCE" } });
   await upsert(db, "bx_sources", (src.result ?? []).map((s: any) => ({ id: s.STATUS_ID, name: s.NAME })));
 
-  // UF ველები + ავტომატური შესაბამისობა
+  // UF ველები + ავტომატური შესაბამისობა.
+  // UF_CRM_1684838976302 (რა არხით გაიგო) აქვე ინახავს items-ს, რომ info_channel და channel ლეიბლად ჩაიწეროს.
   const fr = await bx("crm.deal.fields");
   const fields = Object.entries(fr.result ?? {})
     .filter(([code]) => code.startsWith("UF_"))
