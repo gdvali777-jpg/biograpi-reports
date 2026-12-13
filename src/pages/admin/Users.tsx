@@ -168,11 +168,11 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
   const toggle = (list: string[], set: (v: string[]) => void, key: string, on: boolean) => set(on ? [...list, key] : list.filter((item) => item !== key));
   const setModule = (key: string, on: boolean) => {
     toggle(mods, setMods, key, on);
-    if (!on && key === "marketing") setReports(reports.filter((item) => item !== "digital_sales"));
+    if (!on && key === "marketing") setReports(reports.filter((item) => REPORT_MODULE[item as ReportKey] !== "marketing"));
   };
   const setReport = (key: ReportKey, on: boolean) => {
     setReports(on ? [...reports, key] : reports.filter((item) => item !== key));
-    if (on && key === "digital_sales" && !mods.includes(REPORT_MODULE.digital_sales)) setMods([...mods, REPORT_MODULE.digital_sales]);
+    if (on && REPORT_MODULE[key] === "marketing" && !mods.includes("marketing")) setMods([...mods, "marketing"]);
   };
   const save = async () => {
     setBusy(true); setErr(null);

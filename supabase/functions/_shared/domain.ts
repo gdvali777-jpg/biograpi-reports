@@ -20,6 +20,7 @@ export const REPORT_KEYS = [
   "deals",
   "booking_sla",
   "digital_sales",
+  "marketing_analytics",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -52,6 +53,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   deals: "გარიგებები",
   booking_sla: "ჯავშანი და 7-დღიანი SLA",
   digital_sales: "დიჯიტალ გაყიდვები",
+  marketing_analytics: "მარკეტინგის ანალიტიკა",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -62,7 +64,7 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   admin: "ადმინისტრირება",
 };
 
-/** რეპორტი რომელ მოდულში ჩანს. `digital_sales` მარკეტინგშია (`#/marketing/digital`). */
+/** რეპორტი რომელ მოდულში ჩანს. `digital_sales` და `marketing_analytics` მარკეტინგშია. */
 export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   overview: "sales",
   sales_report: "sales",
@@ -73,6 +75,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   deals: "sales",
   booking_sla: "sales",
   digital_sales: "marketing",
+  marketing_analytics: "marketing",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;
@@ -526,7 +529,9 @@ export function canSeeModule(profile: AccessProfile | null | undefined, module: 
 export function canSeeReport(profile: AccessProfile | null | undefined, report: string): boolean {
   const access = effectiveAccess(profile);
   if (!access || !access.reports.includes(report)) return false;
-  if (report === "digital_sales" && !access.modules.includes(REPORT_MODULE.digital_sales)) return false;
+  if ((REPORT_KEYS as readonly string[]).includes(report) && REPORT_MODULE[report as ReportKey] === "marketing" && !access.modules.includes("marketing")) {
+    return false;
+  }
   return true;
 }
 
@@ -590,6 +595,7 @@ export function accessCacheStamp(profile: (AccessProfile & { updated_at?: string
 }
 
 export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: ReportKey[]; can_export: boolean; can_view_pii: boolean } {
+  // marketing_analytics: სუპერ ადმინი / ადმინი (FULL_ACCESS) და აღმასრულებელი. გაყიდვების department_head და viewer — არა.
   if (role === "super_admin" || role === "executive") {
     return { modules: [...MODULE_KEYS], reports: [...REPORT_KEYS], can_export: true, can_view_pii: true };
   }
