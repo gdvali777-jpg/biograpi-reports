@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
 import { localDay } from "../../lib/format";
+import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
 import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
@@ -29,27 +30,16 @@ const TABS: [Tab, string, ReportKey][] = [
   ["booking", "ჯავშანი / SLA", "booking_sla"],
 ];
 
-function preset(p: string): [string, string] {
-  const today = localDay(Date.now());
-  const d = new Date(today + "T00:00:00Z");
-  const iso = (x: Date) => x.toISOString().slice(0, 10);
-  switch (p) {
-    case "month": return [today.slice(0, 8) + "01", today];
-    case "prev": { const a = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)); const b = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)); return [iso(a), iso(b)]; }
-    case "30": return [iso(new Date(d.getTime() - 29 * 864e5)), today];
-    case "90": return [iso(new Date(d.getTime() - 89 * 864e5)), today];
-    case "year": return [today.slice(0, 4) + "-01-01", today];
-    default: return ["", ""];
-  }
-}
-
 export function SalesPage({ tab }: { tab: string }) {
   const { profile } = useAuth();
   const visibleTabs = TABS.filter(([, , report]) => canSeeReport(profile, report));
   const [force, setForce] = useState(0);
-  const res = useAsync(() => api.salesData(force > 0), [force]);
   const [period, setPeriod] = useState("month");
-  const [[from, to], setRange] = useState<[string, string]>(preset("month"));
+  const [[from, to], setRange] = useState<[string, string]>(() => salesPeriodRange("month"));
+  const res = useAsync(async () => {
+    const data = await api.salesData(force > 0, salesQueryFromDays(from, to, true));
+    return { data, from, to };
+  }, [force, from, to]);
   const [project, setProject] = useState("");
   const [resp, setResp] = useState("");
   const [source, setSource] = useState("");
@@ -57,15 +47,16 @@ export function SalesPage({ tab }: { tab: string }) {
   const [grp, setGrp] = useState<"" | Group>("");
   const [dealId, setDealId] = useState<number | null>(null);
 
-  const cal = useMemo(() => res.data ? makeCalendar(res.data.settings.work_schedule, res.data.holidays) : null, [res.data]);
+  const loaded = res.data && res.data.from === from && res.data.to === to ? res.data.data : undefined;
+  const cal = useMemo(() => loaded ? makeCalendar(loaded.settings.work_schedule, loaded.holidays) : null, [loaded]);
   const all = useMemo(() => {
-    if (!res.data || !cal) return [];
+    if (!loaded || !cal) return [];
     performance.mark("sales:enrich-start");
-    const r = enrich(res.data, cal);
+    const r = enrich(loaded, cal);
     performance.mark("sales:enrich-end");
     return r;
-  }, [res.data, cal]);
-  useEffect(() => { if (res.data) requestAnimationFrame(() => performance.mark("sales:rendered")); }, [res.data]);
+  }, [loaded, cal]);
+  useEffect(() => { if (loaded) requestAnimationFrame(() => performance.mark("sales:rendered")); }, [loaded]);
   const scoped = useMemo(() => all.filter((d) => projectAllowed(profile, d.project)), [all, profile]);
   const opts = useMemo(() => {
     const u = (f: (d: typeof scoped[number]) => string) => [...new Set(scoped.map(f))].sort((a, b) => a.localeCompare(b, "ka"));
@@ -86,19 +77,18 @@ export function SalesPage({ tab }: { tab: string }) {
     if (visibleTabs.length && !allowed.has(tab as Tab)) go(`/sales/${visibleTabs[0][0]}`);
   }, [tab, profile]);
 
-  if (res.loading && !res.data) return <Loading text="მონაცემები იტვირთება…" />;
-  if (res.error) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
-  if (!res.data || !cal) return null;
+  if (res.error && !loaded) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
+  if (!loaded || !cal) return <Loading text="მონაცემები იტვირთება…" />;
 
   const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "overview") as Tab;
   const anyFilter = project || resp || source || channel || grp;
 
   return (
-    <SalesContext.Provider value={{ data: res.data, cal, all: scoped, base, deals, sales, cancels, changes, from, to, openDeal: setDealId }}>
+    <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, cancels, changes, from, to, openDeal: setDealId }}>
       <div className="page-head">
         <div>
           <h1>გაყიდვები</h1>
-          <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · სამუშაო დრო: ორშ–პარ {res.data.settings.work_schedule.start}–{res.data.settings.work_schedule.end} · {sales.length} გაყიდვა · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
+          <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · სამუშაო დრო: ორშ–პარ {loaded.settings.work_schedule.start}–{loaded.settings.work_schedule.end} · {sales.length} გაყიდვა · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
         </div>
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>
@@ -106,7 +96,7 @@ export function SalesPage({ tab }: { tab: string }) {
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
       {t !== "booking" && <div className="filters" role="search">
-        <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(preset(e.target.value)); }}>
+        <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(salesPeriodRange(e.target.value)); }}>
           <option value="month">მიმდინარე თვე</option>
           <option value="prev">წინა თვე</option>
           <option value="30">ბოლო 30 დღე</option>

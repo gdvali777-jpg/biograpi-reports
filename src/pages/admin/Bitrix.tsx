@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import { ALL_TIME_SALES_QUERY } from "../../lib/salesRange";
 import { fmtDateTime } from "../../lib/format";
 import { GROUP_LABEL, GROUP_ORDER, Group, Settings, Stage } from "../../lib/types";
 import { Alert, Loading, useAsync } from "../../components/ui";
@@ -234,7 +235,7 @@ export function ScheduleAdmin() {
 }
 
 export function MappingAdmin() {
-  const data = useAsync(() => api.salesData(), []);
+  const data = useAsync(() => api.salesData(false, ALL_TIME_SALES_QUERY), []);
   const [sg, setSg] = useState<Record<string, string> | null>(null);
   const [pa, setPa] = useState<Record<string, string> | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
