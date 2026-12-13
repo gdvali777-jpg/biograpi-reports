@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { enrich, funnel } from "./metrics";
+import { UNSPECIFIED_SOURCE } from "./sourceFilter";
 import { makeCalendar } from "./worktime";
 import { normalizeProject } from "./brand";
 import { SalesData, Stage } from "./types";
@@ -50,6 +51,27 @@ describe("Lead / Cycle Time", () => {
     expect(all[0].outcome).toBe("lost");
     expect(all[0].leadMin).toBe(480);
     expect(funnel(all)).toEqual({ leads: 1, active: 1, booked: 1, contracted: 0 });
+  });
+});
+
+describe("წყაროს ნორმალიზება enrich-ში", () => {
+  it("source_name იჭრება, ცარიელი ერთ ვარიანტად იკეცება და არხი წყარო არ ხდება", () => {
+    const data = {
+      ...base,
+      settings: { ...base.settings, source_groups: { "ზარი": "ცხელი" } },
+      deals: [
+        { ...deal(1, "NEW", "2026-12-07T12:00:00"), source_name: "  ზარი ", channel: "FB", info_channel: "Insta" },
+        { ...deal(2, "NEW", "2026-12-07T12:00:00"), source_name: null, channel: "ზარი", info_channel: "ზარი" },
+        { ...deal(3, "NEW", "2026-12-07T12:00:00"), source_name: "   ", channel: null, info_channel: null },
+        { ...deal(4, "NEW", "2026-12-07T12:00:00"), source_name: "UNKNOWN_ID", channel: "Web", info_channel: null },
+      ],
+    };
+    const all = enrich(data, makeCalendar(), Date.parse(t("2026-12-20T12:00:00")));
+    expect(all.map((d) => d.source)).toEqual(["ზარი", UNSPECIFIED_SOURCE, UNSPECIFIED_SOURCE, "UNKNOWN_ID"]);
+    expect(all[0].sourceGroup).toBe("ცხელი");
+    expect(all[1].channelLabel).toBe("ზარი");
+    expect(all[1].source).toBe(UNSPECIFIED_SOURCE);
+    expect(all[3].sourceGroup).toBe("სხვა");
   });
 });
 
