@@ -667,6 +667,9 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .mkt-speeds article { background: var(--bl-warm-50); border-radius: 14px; padding: 12px; display: grid; gap: 4px; min-width: 0; }
 .mkt-speeds span { font-size: 22px; font-weight: 800; }
 .mkt-speeds small { color: var(--text-2); }
+.mkt-deals-title { margin: 18px 0 4px; }
+.mkt-pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.mkt-pager .btn { min-height: 44px; }
 .mkt-soon-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .mkt-soon p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
 @media (max-width: 1100px) {

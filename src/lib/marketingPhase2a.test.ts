@@ -371,9 +371,17 @@ describe("phase 2a მიგრაცია", () => {
     expect(waitlist).not.toContain("grp = 'waitlist'");
     const fn = sql.slice(sql.indexOf("create function public.marketing_deal_attribution"));
     const returns = fn.slice(fn.indexOf("returns table ("), fn.indexOf("language plpgsql"));
-    for (const hidden of ["contact_name", "personal_id", "comments", "email", "phone", "meta_lead_id", "gclid", "gbraid"]) {
+    for (const hidden of ["contact_name", "personal_id", "comments", "email", "phone"]) {
       expect(returns).not.toContain(hidden);
     }
+    expect(returns).toContain("meta_lead_id text");
+    expect(returns).toContain("gclid text");
+    expect(returns).toContain("gbraid text");
+    expect(returns).toContain("meta_campaign_id text");
+    expect(returns).toContain("meta_adset_id text");
+    expect(returns).toContain("meta_ad_id text");
+    expect(returns).toContain("utm_campaign text");
+    expect(returns).toContain("utm_content text");
     expect(returns).toContain("demo_gender text");
     expect(returns).toContain("demo_employment text");
     expect(returns).not.toMatch(/\braw\b/);

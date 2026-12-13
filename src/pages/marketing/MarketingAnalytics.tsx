@@ -17,7 +17,7 @@ import {
   sumChannelLines,
   type ChannelLine,
 } from "../../lib/marketingAggregate";
-import { CHANNEL_COLOR } from "../../lib/marketingChannels";
+import { CHANNEL_COLOR, channelLabel } from "../../lib/marketingChannels";
 import { attributionFlagsReady, canOpenMarketingAnalytics, type MarketingDeal } from "../../lib/marketingDeals";
 import {
   addDays,
@@ -239,6 +239,57 @@ function ScrollTable({ label, children }: { label: string; children: ReactNode }
   );
 }
 
+function cell(value: string | null | undefined) {
+  return value?.trim() ? value : "—";
+}
+
+function DealIdTable({ deals }: { deals: readonly MarketingDeal[] }) {
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
+  const pages = Math.max(1, Math.ceil(deals.length / pageSize));
+  const slice = deals.slice(page * pageSize, page * pageSize + pageSize);
+  return (
+    <>
+      <ScrollTable label="გარიგების სარეკლამო იდენტიფიკატორები, ჰორიზონტალურად იწევა">
+        <table className="t mkt-table">
+          <thead>
+            <tr>
+              <th>გარიგება</th><th>არხი</th><th>პლატფორმა</th>
+              <th>meta_lead_id</th><th>gclid</th><th>gbraid</th>
+              <th>meta_campaign_id</th><th>meta_adset_id</th><th>meta_ad_id</th>
+              <th>utm_campaign</th><th>utm_content</th>
+            </tr>
+          </thead>
+          <tbody>
+            {slice.map((deal) => (
+              <tr key={deal.deal_id}>
+                <td className="num">{deal.deal_id}</td>
+                <td>{channelLabel(deal.attr_platform)}</td>
+                <td>{cell(deal.attr_platform)}</td>
+                <td>{cell(deal.meta_lead_id)}</td>
+                <td>{cell(deal.gclid)}</td>
+                <td>{cell(deal.gbraid)}</td>
+                <td>{cell(deal.meta_campaign_id)}</td>
+                <td>{cell(deal.meta_adset_id)}</td>
+                <td>{cell(deal.meta_ad_id)}</td>
+                <td>{cell(deal.utm_campaign)}</td>
+                <td>{cell(deal.utm_content)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollTable>
+      {deals.length > pageSize && (
+        <div className="mkt-pager">
+          <button type="button" className="btn sm" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>წინა</button>
+          <span className="muted">{page + 1} / {pages}</span>
+          <button type="button" className="btn sm" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}>შემდეგი</button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function barLabel(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) && n !== 0 ? fmtNum(n) : "";
@@ -391,6 +442,9 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
             </tfoot>
           </table>
         </ScrollTable>
+        <h3 className="mkt-deals-title">გარიგების იდენტიფიკატორები</h3>
+        <p className="sub">შექმნის კოჰორტა. სარეკლამო იდენტიფიკატორები ჩანს. ჩატვირთვა კვლავ 1 000 სტრიქონიანი გვერდებით მიდის.</p>
+        <DealIdTable deals={created} />
       </section>
     );
   }

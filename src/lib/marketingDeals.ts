@@ -23,6 +23,12 @@ export type MarketingDeal = {
   utm_campaign: string | null;
   utm_content: string | null;
   utm_term: string | null;
+  meta_campaign_id: string | null;
+  meta_adset_id: string | null;
+  meta_ad_id: string | null;
+  meta_lead_id: string | null;
+  gclid: string | null;
+  gbraid: string | null;
   attr_method: string | null;
   attr_platform: string | null;
   attr_campaign_id: string | null;
@@ -94,6 +100,12 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     utm_campaign: text(row.utm_campaign),
     utm_content: text(row.utm_content),
     utm_term: text(row.utm_term),
+    meta_campaign_id: text(row.meta_campaign_id),
+    meta_adset_id: text(row.meta_adset_id),
+    meta_ad_id: text(row.meta_ad_id),
+    meta_lead_id: text(row.meta_lead_id),
+    gclid: text(row.gclid),
+    gbraid: text(row.gbraid),
     attr_method: text(row.attr_method),
     attr_platform: text(row.attr_platform) ?? "unknown",
     attr_campaign_id: text(row.attr_campaign_id),
@@ -151,6 +163,12 @@ export function emptyMarketingDeal(id: number, patch: Partial<MarketingDeal> = {
     utm_campaign: null,
     utm_content: null,
     utm_term: null,
+    meta_campaign_id: null,
+    meta_adset_id: null,
+    meta_ad_id: null,
+    meta_lead_id: null,
+    gclid: null,
+    gbraid: null,
     attr_method: "source",
     attr_platform: "unknown",
     attr_campaign_id: null,
