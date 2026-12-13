@@ -56,7 +56,7 @@ Webhook მხოლოდ კითხულობს მონაცემე�
 **Secrets**: `SUPABASE_ACCESS_TOKEN` ([ტოკენი](https://supabase.com/dashboard/account/tokens)), `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `BITRIX_WEBHOOK_URL`, `SYNC_SECRET` (ნებისმიერი გრძელი შემთხვევითი სტრიქონი).
 **Variables**: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (Project Settings → API), `SITE_URL` = `https://reports.biograpi.ge`.
 
-შემდეგ **Actions → „ბექენდის გაშვება (Supabase)“ → Run workflow**. ის შექმნის ცხრილებს, ფუნქციებს და საიდუმლოებებს. მერე გაუშვი **„საიტის გამოქვეყნება“**, რომ config.js შეივსოს.
+შემდეგ **Actions → „გამოქვეყნება (Supabase, შემდეგ საიტი)“ → Run workflow**. ჯერ აიტვირთება მიგრაციები, საიდუმლოებები და Edge ფუნქციები, წარმატების შემდეგ კი საიტი (`config.js`-ით). მხოლოდ ფრონტის ცვლილება საიტს Supabase-ის ნაბიჯის გარეშე აქვეყნებს.
 
 ### 4. პირველი შესვლა
 Supabase → **Authentication → Users → Invite user** → შენი ელ-ფოსტა. **პირველი მომხმარებელი ავტომატურად ადმინისტრატორი ხდება.**
