@@ -214,7 +214,7 @@ jobs:
 
   pages:
     needs: [changes, supabase]
-    if: ${{ always() && needs.changes.result == 'success' && (needs.supabase.result == 'success' || (needs.supabase.result == 'skipped' && needs.changes.outputs.frontend == 'true')) }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.supabase.result == 'success' || (needs.supabase.result == 'skipped' && needs.changes.outputs.frontend == 'true')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -241,8 +241,11 @@ jobs:
         with:
           path: dist
 
+  # if-ის გარეშე GitHub success()-ს იყენებს. ის წინაპარ skipped job-საც (supabase) ხედავს
+  # და pages წარმატების მიუხედავად pages-deploy ჩუმად გამოტოვდება.
   pages-deploy:
     needs: pages
+    if: ${{ !cancelled() && needs.pages.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
