@@ -10,9 +10,10 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის სრული ისტორია, DATE_CREATE/CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
-const BUDGET_MS = 110_000;
+/** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
+const BUDGET_MS = SYNC_BUDGET_MS;
 /** webhook-ის ბაზა: https://portal/rest/<user>/<code>/ — ზედმეტი (მაგ. profile.json) იჭრება. */
 function webhookBase(raw: string): string {
   const u = raw.trim();

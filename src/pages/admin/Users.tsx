@@ -7,7 +7,7 @@ import { useAuth } from "../../auth";
 import { PROJECT_COLORS } from "../../lib/brand";
 import {
   MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, ROLE_LABEL,
-  AppRole, defaultGrants, isProtectedSuperAdmin, normalizeRole,
+  AppRole, defaultGrants, isProtectedSuperAdmin, normalizeRole, passwordError,
 } from "../../lib/domain";
 
 function status(u: AdminUser) {
@@ -31,10 +31,22 @@ export function UsersAdmin() {
   const [invite, setInvite] = useState(false);
   const [edit, setEdit] = useState<AdminUser | null>(null);
   const [pw, setPw] = useState<AdminUser | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
+  const [issued, setIssued] = useState<Issued | null>(null);
 
   const act = async (fn: () => Promise<any>, ok: string) => {
     setMsg(null);
     try { await fn(); setMsg({ kind: "ok", text: ok }); res.reload(); } catch (e: any) { setMsg({ kind: "err", text: e.message }); }
+  };
+
+  const openLink = async (u: AdminUser) => {
+    setLinking(u.id); setMsg(null);
+    try {
+      const created = await api.authLink(u.id);
+      if (!created?.invite_link) throw new Error("ბმული ვერ შეიქმნა");
+      setIssued({ email: u.email, link: created.invite_link, kind: created.kind === "recovery" ? "recovery" : "invite" });
+    } catch (e: any) { setMsg({ kind: "err", text: e.message }); }
+    finally { setLinking(null); }
   };
 
   return (
@@ -67,6 +79,7 @@ export function UsersAdmin() {
                       <td className="r" style={{ whiteSpace: "nowrap" }}>
                         <button className="btn sm" onClick={() => setEdit(u)}>წვდომა</button>{" "}
                         <button className="btn sm" onClick={() => setPw(u)}>პაროლი</button>{" "}
+                        <button className="btn sm ghost" disabled={linking === u.id} onClick={() => openLink(u)}>{linking === u.id ? "…" : "ბმული"}</button>{" "}
                         {!u.confirmed_at && !u.last_sign_in_at && <><button className="btn sm ghost" onClick={() => act(() => api.resend(u.id), `მოწვევა ხელახლა გაეგზავნა: ${u.email}`)}>ხელახლა გაგზავნა</button>{" "}</>}
                         {u.id !== profile?.id && !locked && <button className="btn sm ghost" onClick={() => act(() => api.updateUser(u.id, { active: !u.active }), u.active ? "მომხმარებელი გაითიშა" : "მომხმარებელი ჩაირთო")}>{u.active ? "გათიშვა" : "ჩართვა"}</button>}
                       </td>
@@ -79,18 +92,41 @@ export function UsersAdmin() {
         </div>
       )}
 
-      {invite && <UserForm title="მომხმარებლის მოწვევა" onClose={() => setInvite(false)} onSave={async (v) => { await api.invite(v); setInvite(false); setMsg({ kind: "ok", text: `მოწვევა გაეგზავნა: ${v.email}` }); res.reload(); }} />}
+      {invite && <UserForm title="მომხმარებლის მოწვევა" onClose={() => setInvite(false)} onSave={async (v) => {
+        if (v.mode === "create_with_password") {
+          await api.createWithPassword({ ...v, password: v.password ?? "" });
+          setInvite(false);
+          setIssued({ email: v.email, password: v.password, kind: "password" });
+        } else {
+          const created = await api.inviteByLink(v);
+          if (!created?.invite_link) throw new Error("ბმული ვერ შეიქმნა");
+          setInvite(false);
+          setIssued({ email: v.email, link: created.invite_link, kind: "invite" });
+        }
+        res.reload();
+      }} />}
       {edit && <UserForm title="წვდომის რედაქტირება" user={edit} self={edit.id === profile?.id} onClose={() => setEdit(null)}
         onDelete={edit.id !== profile?.id && !isProtectedSuperAdmin(edit.email) ? async () => { if (confirm(`წავშალო ${edit.email}?`)) { await api.deleteUser(edit.id); setEdit(null); res.reload(); } } : undefined}
-        onSave={async (v) => { await api.updateUser(edit.id, v); setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload(); }} />}
+        onSave={async (v) => {
+          await api.updateUser(edit.id, {
+            full_name: v.full_name, role: v.role, modules: v.modules, reports: v.reports,
+            project_scope: v.project_scope, can_export: v.can_export, can_view_pii: v.can_view_pii,
+          });
+          setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload();
+        }} />}
       {pw && <PasswordForm user={pw} onClose={() => setPw(null)} onDone={() => { setPw(null); setMsg({ kind: "ok", text: `პაროლი დაყენდა: ${pw.email}` }); }} />}
+      {issued && <IssuedBox {...issued} onClose={() => setIssued(null)} />}
     </div>
   );
 }
 
+type CreateMode = "invite_link" | "create_with_password";
+type Issued = { email: string; link?: string; password?: string; kind: "invite" | "recovery" | "password" };
+
 type FormValue = {
   email: string; full_name: string; role: AppRole; modules: string[]; reports: string[];
   project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+  mode: CreateMode; password?: string;
 };
 
 function UserForm({ title, user, self, onClose, onSave, onDelete }: {
@@ -109,9 +145,13 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
   const [projects, setProjects] = useState<string[]>(user?.project_scope ?? []);
   const [canExportFlag, setCanExportFlag] = useState(user ? user.can_export : initial.can_export);
   const [canPii, setCanPii] = useState(user ? user.can_view_pii : initial.can_view_pii);
+  const [mode, setMode] = useState<CreateMode>("invite_link");
+  const [password, setPassword] = useState(genPassword);
+  const [showPw, setShowPw] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const superRole = role === "super_admin" || locked;
+  const withPassword = !user && mode === "create_with_password";
 
   const applyRole = (next: AppRole) => {
     setRole(next);
@@ -129,6 +169,10 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
   const save = async () => {
     setBusy(true); setErr(null);
     try {
+      if (withPassword) {
+        const problem = passwordError(password);
+        if (problem) { setErr(problem); return; }
+      }
       await onSave({
         email, full_name: name, role: superRole ? "super_admin" : role,
         modules: superRole ? [...MODULE_KEYS] : mods,
@@ -136,19 +180,44 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
         project_scope: superRole || allProjects ? [] : projects,
         can_export: superRole ? true : canExportFlag,
         can_view_pii: superRole ? true : canPii,
+        mode: user ? "invite_link" : mode,
+        password: withPassword ? password : undefined,
       });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
+  const submitLabel = user ? "შენახვა" : withPassword ? "ანგარიშის შექმნა" : "ბმულის შექმნა";
   return (
     <Modal title={title} wide onClose={onClose} actions={<>
       {onDelete && <button className="btn ghost" style={{ marginRight: "auto", color: "var(--bl-red)" }} onClick={() => onDelete().catch((e) => setErr(e.message))}>წაშლა</button>}
       <button className="btn" onClick={onClose}>გაუქმება</button>
-      <button className="btn primary" disabled={busy || (!user && !email)} onClick={save}>{busy ? "…" : user ? "შენახვა" : "მოწვევის გაგზავნა"}</button>
+      <button className="btn primary" disabled={busy || (!user && !email) || (withPassword && password.length < 8)} onClick={save}>{busy ? "…" : submitLabel}</button>
     </>}>
       <div className="stack">
         {err && <Alert kind="err">{err}</Alert>}
         {locked && <Alert>G.dvali@biograpi.ge სუპერ ადმინია — სრული წვდომა, ექსპორტი, პერსონალური მონაცემები და მომხმარებლების მართვა ვერ შეიზღუდება.</Alert>}
+        {!user && (
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="seg" role="tablist" aria-label="შექმნის ხერხი">
+              <button type="button" role="tab" aria-selected={mode === "invite_link"} className={mode === "invite_link" ? "on" : ""} onClick={() => setMode("invite_link")}>მოწვევის ბმულით</button>
+              <button type="button" role="tab" aria-selected={mode === "create_with_password"} className={mode === "create_with_password" ? "on" : ""} onClick={() => setMode("create_with_password")}>დროებითი პაროლით</button>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              {withPassword
+                ? "ანგარიში მაშინვე იქმნება დადასტურებული ელ-ფოსტით. პაროლი გადაეცი უსაფრთხო არხით — შესვლა ფოსტის სერვერს არ ელოდება."
+                : "ბმული ელ-ფოსტით არ იგზავნება. დააკოპირე და გაუგზავნე WhatsApp-ით ან Slack-ით — გახსნის შემდეგ მომხმარებელი თავად დააყენებს პაროლს."}
+            </p>
+          </div>
+        )}
         <label className="field">ელ-ფოსტა<input className="input" type="email" value={email} disabled={!!user} onChange={(e) => setEmail(e.target.value)} placeholder="name@biograpi.ge" /></label>
+        {withPassword && (
+          <label className="field">დროებითი პაროლი <span className="hint">მინიმუმ 8 სიმბოლო</span>
+            <div className="row">
+              <input className="input" style={{ flex: 1 }} type={showPw ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <button className="btn sm" type="button" onClick={() => setShowPw(!showPw)}>{showPw ? "დამალვა" : "ჩვენება"}</button>
+              <button className="btn sm" type="button" onClick={() => setPassword(genPassword())}>გენერირება</button>
+            </div>
+          </label>
+        )}
         <label className="field">სახელი და გვარი<input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">როლი
           <select className="input" value={role} disabled={self || locked} onChange={(e) => applyRole(e.target.value as AppRole)}>
@@ -220,6 +289,47 @@ function PasswordForm({ user, onClose, onDone }: { user: AdminUser; onClose: () 
           <button className="btn sm" onClick={() => navigator.clipboard?.writeText(pw)}>კოპირება</button>
         </div>
         <span className="small muted">მინიმუმ 8 სიმბოლო</span>
+      </div>
+    </Modal>
+  );
+}
+
+function IssuedBox({ email, link, password, kind, onClose }: Issued & { onClose: () => void }) {
+  const [copied, setCopied] = useState<"link" | "password" | null>(null);
+  const [copyErr, setCopyErr] = useState<string | null>(null);
+  const copy = async (text: string, which: "link" | "password") => {
+    setCopyErr(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(which);
+    } catch {
+      setCopied(null);
+      setCopyErr("ვერ დაკოპირდა — მონიშნე ტექსტი ხელით");
+    }
+  };
+  const title = kind === "password" ? "ანგარიში შეიქმნა" : kind === "recovery" ? "აღდგენის ბმული" : "მოწვევის ბმული";
+  const note = kind === "password"
+    ? `${email} — ანგარიში დადასტურებულია. დროებითი პაროლი გადაეცი უსაფრთხო არხით.`
+    : kind === "recovery"
+      ? `${email} — გაუგზავნე ბმული WhatsApp-ით ან Slack-ით. გახსნის შემდეგ მომხმარებელი ახალ პაროლს დააყენებს.`
+      : `${email} — გაუგზავნე ბმული WhatsApp-ით ან Slack-ით. გახსნის შემდეგ მომხმარებელი პაროლს დააყენებს.`;
+  return (
+    <Modal title={title} onClose={onClose} actions={<button className="btn primary" onClick={onClose}>დახურვა</button>}>
+      <div className="stack">
+        <p className="muted" style={{ margin: 0 }}>{note}</p>
+        {copyErr && <Alert kind="err">{copyErr}</Alert>}
+        {link && (
+          <div className="copy-box">
+            <input className="input" readOnly value={link} aria-label="მოწვევის ბმული" onFocus={(e) => e.currentTarget.select()} />
+            <button className="btn sm" type="button" onClick={() => copy(link, "link")}>{copied === "link" ? "დაკოპირდა" : "ბმულის კოპირება"}</button>
+          </div>
+        )}
+        {password && (
+          <div className="copy-box">
+            <input className="input" readOnly value={password} aria-label="დროებითი პაროლი" onFocus={(e) => e.currentTarget.select()} />
+            <button className="btn sm" type="button" onClick={() => copy(password, "password")}>{copied === "password" ? "დაკოპირდა" : "პაროლის კოპირება"}</button>
+          </div>
+        )}
       </div>
     </Modal>
   );

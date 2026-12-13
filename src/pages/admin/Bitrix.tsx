@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { fmtDateTime } from "../../lib/format";
 import { GROUP_LABEL, GROUP_ORDER, Group, Settings, Stage } from "../../lib/types";
 import { Alert, Loading, useAsync } from "../../components/ui";
+import { SYNC_CONTINUATION_LIMIT, syncCallShouldContinue, syncProgressText } from "../../lib/domain";
 
 const schedLabel = (m: number) => (m >= 1440 ? "ყოველდღე 22:00-ზე (თბილისის დრო)" : `ყოველ ${m} წუთში`);
 
@@ -27,9 +28,15 @@ export function BitrixAdmin() {
       do {
         r = await api.sync("run", { force: n === 0 });
         n++;
-        if (!r.done && !r.busy) setMsg({ kind: "info", text: `მიმდინარეობს… ეტაპი: ${r.phase}, გარიგებები: ${r.stats?.deals ?? 0}` });
-      } while (!r.done && !r.busy && n < 40);
-      setMsg(r.done ? { kind: "ok", text: `დასრულდა: ${r.stats?.deals ?? 0} გარიგება განახლდა${r.history_mode === "snapshot" ? " · ⚠ crm.stagehistory.list მიუწვდომელია — ისტორია ფიქსირდება სინქრონიზაციის მომენტიდან" : ""}` } : { kind: "info", text: r.message ?? "გაგრძელდება ავტომატურად" });
+        if (syncCallShouldContinue({ done: r.done, busy: r.busy, calls: n })) {
+          setMsg({ kind: "info", text: syncProgressText({ step: n, phase: r.phase, deals: r.stats?.deals }) });
+        }
+      } while (syncCallShouldContinue({ done: r.done, busy: r.busy, calls: n, limit: SYNC_CONTINUATION_LIMIT }));
+      const finished = `დასრულდა: ${r.stats?.deals ?? 0} გარიგება განახლდა${r.history_mode === "snapshot" ? " · ⚠ crm.stagehistory.list მიუწვდომელია — ისტორია ფიქსირდება სინქრონიზაციის მომენტიდან" : ""}`;
+      const stopped = n >= SYNC_CONTINUATION_LIMIT && !r.done && !r.busy
+        ? `ნაწილი შესრულდა (${n} ნაბიჯი, ${r.stats?.deals ?? 0} გარიგება). კიდევ დააჭირე „სინქრონიზაცია ახლავე“, რომ გაგრძელდეს.`
+        : (r.message ?? "გაგრძელდება ავტომატურად");
+      setMsg(r.done ? { kind: "ok", text: finished } : { kind: "info", text: stopped });
     } catch (e: any) { setMsg({ kind: "err", text: e.message }); }
     setBusy(null); runs.reload(); state.reload();
   }
