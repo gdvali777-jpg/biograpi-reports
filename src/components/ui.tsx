@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export function Spinner() { return <div className="spinner" aria-label="იტვირთება" />; }
 export function Loading({ text = "იტვირთება…" }: { text?: string }) {
@@ -31,14 +32,15 @@ export function Modal({ title, onClose, children, actions, wide }: { title: stri
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
         <h2>{title}</h2>
         {children}
         {actions && <div className="actions">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

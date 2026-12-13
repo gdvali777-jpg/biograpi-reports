@@ -463,6 +463,110 @@ export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: R
   return { modules: ["sales"], reports: ["overview", "sales_report"], can_export: false, can_view_pii: false };
 }
 
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** ცარიელი ან მოკლე პაროლი, ან დაუდასტურებელი გამეორება. confirm გამოტოვებულია — მხოლოდ სიგრძე მოწმდება. */
+export function passwordError(password: string, confirm?: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) return "პაროლი მინიმუმ 8 სიმბოლო უნდა იყოს";
+  if (confirm !== undefined && password !== confirm) return "პაროლები არ ემთხვევა";
+  return null;
+}
+
+export function passwordUpdateMessage(errorMessage: string): string {
+  const msg = errorMessage.toLowerCase();
+  if (msg.includes("should be different")) return "ახალი პაროლი ძველისგან უნდა განსხვავდებოდეს";
+  if (msg.includes("auth session missing") || msg.includes("session missing")) return "სესია ვერ მოიძებნა — თავიდან შედი";
+  return errorMessage;
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim().toLowerCase());
+}
+
+/**
+ * ახალი ანგარიშის როლი.
+ * დაცული ელ-ფოსტა ყოველთვის სუპერ ადმინია.
+ * სუპერ ადმინის როლს მხოლოდ სუპერ ადმინი ანიჭებს.
+ */
+export function roleForNewUser(input: {
+  email: string;
+  requestedRole?: unknown;
+  callerEmail?: string | null;
+  callerRole?: string | null;
+}): { role: AppRole } | { error: string } {
+  const requested = isProtectedSuperAdmin(input.email)
+    ? "super_admin"
+    : normalizeRole(typeof input.requestedRole === "string" ? input.requestedRole : undefined);
+  const callerIsSuper = isProtectedSuperAdmin(input.callerEmail) || normalizeRole(input.callerRole) === "super_admin";
+  if (requested === "super_admin" && !callerIsSuper) {
+    return { error: "სუპერ ადმინის შექმნა მხოლოდ სუპერ ადმინს შეუძლია" };
+  }
+  return { role: requested };
+}
+
+export type PrivilegePatch = {
+  full_name?: unknown;
+  role?: unknown;
+  active?: unknown;
+  modules?: unknown;
+  reports?: unknown;
+  project_scope?: unknown;
+  can_export?: unknown;
+  can_view_pii?: unknown;
+};
+
+function coversAll<T extends string>(have: readonly T[], need: readonly T[]): boolean {
+  return need.every((key) => have.includes(key));
+}
+
+/**
+ * დაცული სუპერ ადმინის შენახვა უარყოფილია მხოლოდ მაშინ, როცა გადმოცემული ველები
+ * სრულ წვდომას რეალურად ავიწროებს. სახელის შეცვლა და სრული უფლებების ხელახლა შენახვა დაშვებულია.
+ */
+export function protectedSuperAdminUpdateNarrows(body: PrivilegePatch): boolean {
+  if (body.role !== undefined) {
+    const role = typeof body.role === "string" ? normalizeRole(body.role) : null;
+    if (role !== "super_admin") return true;
+  }
+  if (body.active === false) return true;
+  if (body.can_export === false) return true;
+  if (body.can_view_pii === false) return true;
+  if (body.modules !== undefined && !coversAll(cleanModules(body.modules), MODULE_KEYS)) return true;
+  if (body.reports !== undefined && !coversAll(cleanReports(body.reports), REPORT_KEYS)) return true;
+  if (body.project_scope !== undefined && cleanProjects(body.project_scope).length > 0) return true;
+  return false;
+}
+
+/** დადასტურებულ ან უკვე შესულ მომხმარებელს აღდგენის ბმული სჭირდება, დანარჩენს — მოწვევის. */
+export function authLinkKind(user: {
+  email_confirmed_at?: string | null;
+  confirmed_at?: string | null;
+  last_sign_in_at?: string | null;
+}): "invite" | "recovery" {
+  if (user.email_confirmed_at || user.confirmed_at || user.last_sign_in_at) return "recovery";
+  return "invite";
+}
+
+/**
+ * bitrix-sync-ის ერთი HTTP გამოძახება 25 წამში უნდა ჩაეტიოს (მობილური/Safari ტაიმაუტი).
+ * გაგრძელებების ჭერი პროპორციულად იზრდება, რომ ჯამური დრო ძველ 40×110წმ ბიუჯეტს არ ჩამორჩეს.
+ */
+export const SYNC_BUDGET_MS = 25_000;
+const PREVIOUS_SYNC_BUDGET_MS = 110_000;
+const PREVIOUS_SYNC_CONTINUATION_LIMIT = 40;
+export const SYNC_CONTINUATION_LIMIT = Math.ceil((PREVIOUS_SYNC_CONTINUATION_LIMIT * PREVIOUS_SYNC_BUDGET_MS) / SYNC_BUDGET_MS);
+
+export function syncCallShouldContinue(input: { done?: boolean; busy?: boolean; calls: number; limit?: number }): boolean {
+  if (input.done || input.busy) return false;
+  return input.calls < (input.limit ?? SYNC_CONTINUATION_LIMIT);
+}
+
+export function syncProgressText(input: { step: number; phase?: string | null; deals?: number | null }): string {
+  const phase = input.phase || "—";
+  const deals = input.deals ?? 0;
+  return `მიმდინარეობს… ნაბიჯი ${input.step}, ეტაპი: ${phase}, გარიგებები: ${deals}`;
+}
+
 /** სამი დაჯავშნილი ეტაპი Pipeline 0-ში. შიდა გადასვლა მათ შორის ჯავშნის დასაწყისი არ არის. */
 export const BOOKED_STAGE_IDS = ["UC_5MVO1H", "UC_CJOUU6", "UC_VBOXJO"] as const;
 export type BookedStageId = (typeof BOOKED_STAGE_IDS)[number];

@@ -1,14 +1,20 @@
 // მომხმარებლების მართვა — მხოლოდ სუპერ ადმინისთვის.
-// action: list | invite | resend | update | set_password | delete
+// action: list | invite | invite_link | create_with_password | resend | update | set_password | delete
+// invite / resend ელ-ფოსტას აგზავნის (SMTP). invite_link და create_with_password SMTP-ს არ ეხება.
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import {
+  authLinkKind,
   canManageUsers,
   cleanModules,
   cleanProjects,
   cleanReports,
   defaultGrants,
   isProtectedSuperAdmin,
+  isValidEmail,
   normalizeRole,
+  passwordError,
+  protectedSuperAdminUpdateNarrows,
+  roleForNewUser,
   type AppRole,
 } from "../_shared/domain.ts";
 
@@ -21,6 +27,66 @@ function grants(role: AppRole, body: any) {
     can_export: body.can_export === undefined ? base.can_export : !!body.can_export,
     can_view_pii: body.can_view_pii === undefined ? base.can_view_pii : !!body.can_view_pii,
   };
+}
+
+function fullNameOf(body: any): string {
+  return String(body.full_name ?? "");
+}
+
+function mapAuthError(message: string): string {
+  const low = message.toLowerCase();
+  if (low.includes("already") && (low.includes("registered") || low.includes("exists"))) return "ეს ელ-ფოსტა უკვე რეგისტრირებულია";
+  return message;
+}
+
+function publicUser(user: any, extra: Record<string, unknown> = {}) {
+  return {
+    id: user?.id,
+    email: user?.email ?? extra.email,
+    full_name: extra.full_name ?? user?.user_metadata?.full_name ?? "",
+    ...extra,
+  };
+}
+
+function actionLinkOf(data: any): string {
+  const link = data?.properties?.action_link ?? data?.action_link;
+  if (typeof link !== "string" || !link) throw new Error("ბმული ვერ შეიქმნა");
+  return link;
+}
+
+/** generateLink ელ-ფოსტას არ აგზავნის — action_link ადმინი თავად აზიარებს. */
+async function generateAuthLink(admin: any, input: { type: "invite" | "recovery"; email: string; redirectTo: string; fullName?: string }) {
+  const options: Record<string, unknown> = {};
+  if (input.redirectTo) options.redirectTo = input.redirectTo;
+  if (input.type === "invite" && input.fullName) options.data = { full_name: input.fullName };
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: input.type,
+    email: input.email,
+    options,
+  });
+  if (error) throw new Error(mapAuthError(error.message ?? String(error)));
+  return { user: data.user, invite_link: actionLinkOf(data) };
+}
+
+async function upsertProfile(admin: any, userId: string, email: string, fullName: string, role: AppRole, access: ReturnType<typeof grants>) {
+  const { error } = await admin.from("profiles").upsert({
+    id: userId,
+    email,
+    full_name: fullName,
+    role,
+    ...access,
+    active: true,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+function readNewUser(body: any, me: { email?: string | null; role?: string | null }) {
+  const email = String(body.email ?? "").trim().toLowerCase();
+  if (!isValidEmail(email)) return { ok: false as const, error: "არასწორი ელ-ფოსტა", status: 400 };
+  const decided = roleForNewUser({ email, requestedRole: body.role, callerEmail: me.email, callerRole: me.role });
+  if ("error" in decided) return { ok: false as const, error: decided.error, status: 403 };
+  return { ok: true as const, email, role: decided.role, fullName: fullNameOf(body), access: grants(decided.role, body) };
 }
 
 Deno.serve(async (req) => {
@@ -70,31 +136,72 @@ Deno.serve(async (req) => {
       }
 
       case "invite": {
-        const email = String(body.email ?? "").trim().toLowerCase();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "არასწორი ელ-ფოსტა" }, 400);
-        const role = isProtectedSuperAdmin(email) ? "super_admin" : normalizeRole(body.role);
-        const access = grants(role, body);
-        const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
+        const draft = readNewUser(body, me);
+        if (!draft.ok) return json({ error: draft.error }, draft.status);
+        const { data, error } = await admin.auth.admin.inviteUserByEmail(draft.email, {
           redirectTo: siteUrl || undefined,
-          data: { full_name: body.full_name ?? "" },
+          data: { full_name: draft.fullName },
         });
-        if (error) throw error;
-        await admin.from("profiles").upsert({
-          id: data.user.id,
-          email,
-          full_name: body.full_name ?? "",
-          role,
-          ...access,
-          active: true,
-          updated_at: new Date().toISOString(),
+        if (error) throw new Error(mapAuthError(error.message ?? String(error)));
+        await upsertProfile(admin, data.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        return json({ ok: true, id: data.user.id, user: publicUser(data.user, { email: draft.email, full_name: draft.fullName, role: draft.role }) });
+      }
+
+      case "invite_link": {
+        if (body.user_id) {
+          const { data: u, error: e1 } = await admin.auth.admin.getUserById(String(body.user_id));
+          if (e1 || !u?.user?.email) throw e1 ?? new Error("მომხმარებელი ვერ მოიძებნა");
+          const kind = authLinkKind(u.user);
+          const issued = await generateAuthLink(admin, {
+            type: kind,
+            email: u.user.email,
+            redirectTo: siteUrl,
+            fullName: String(u.user.user_metadata?.full_name ?? ""),
+          });
+          return json({ user: publicUser(issued.user, { email: u.user.email }), invite_link: issued.invite_link, kind });
+        }
+        const draft = readNewUser(body, me);
+        if (!draft.ok) return json({ error: draft.error }, draft.status);
+        const issued = await generateAuthLink(admin, { type: "invite", email: draft.email, redirectTo: siteUrl, fullName: draft.fullName });
+        await upsertProfile(admin, issued.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        return json({
+          user: publicUser(issued.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }),
+          invite_link: issued.invite_link,
+          kind: "invite",
         });
-        return json({ ok: true, id: data.user.id });
+      }
+
+      case "create_with_password": {
+        const draft = readNewUser(body, me);
+        if (!draft.ok) return json({ error: draft.error }, draft.status);
+        const pwErr = passwordError(String(body.password ?? ""));
+        if (pwErr) return json({ error: pwErr }, 400);
+        const { data, error } = await admin.auth.admin.createUser({
+          email: draft.email,
+          password: String(body.password),
+          email_confirm: true,
+          user_metadata: { full_name: draft.fullName },
+        });
+        if (error) return json({ error: mapAuthError(error.message ?? String(error)) }, /already|registered|exists/i.test(error.message ?? "") ? 400 : 500);
+        await upsertProfile(admin, data.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        return json({ user: publicUser(data.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }) });
       }
 
       case "resend": {
         const { data: u, error: e1 } = await admin.auth.admin.getUserById(body.user_id);
         if (e1 || !u?.user?.email) throw e1 ?? new Error("მომხმარებელი ვერ მოიძებნა");
-        if (u.user.email_confirmed_at || u.user.last_sign_in_at) {
+        const kind = authLinkKind(u.user);
+        // delivery=link — SMTP-ის გარეშე, იგივე ბმული რაც invite_link არსებულ მომხმარებელზე.
+        if (body.delivery === "link") {
+          const issued = await generateAuthLink(admin, {
+            type: kind,
+            email: u.user.email,
+            redirectTo: siteUrl,
+            fullName: String(u.user.user_metadata?.full_name ?? ""),
+          });
+          return json({ ok: true, kind, invite_link: issued.invite_link, user: publicUser(issued.user, { email: u.user.email }) });
+        }
+        if (kind === "recovery") {
           const { error } = await admin.auth.resetPasswordForEmail(u.user.email, { redirectTo: siteUrl || undefined });
           if (error) throw error;
           return json({ ok: true, kind: "recovery" });
@@ -108,13 +215,8 @@ Deno.serve(async (req) => {
         const { data: current, error: readError } = await admin.from("profiles").select("*").eq("id", body.user_id).maybeSingle();
         if (readError) throw readError;
         if (!current) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
-        if (isProtectedSuperAdmin(current.email)) {
-          const nextRole = body.role === undefined ? current.role : normalizeRole(body.role);
-          const turnsOff = body.active === false;
-          const narrows = body.modules !== undefined || body.reports !== undefined || body.project_scope !== undefined || body.can_export === false || body.can_view_pii === false;
-          if (nextRole !== "super_admin" || turnsOff || narrows) {
-            return json({ error: "ამ ანგარიშს სუპერ ადმინის სრული წვდომა ვერ მოეხსნება" }, 400);
-          }
+        if (isProtectedSuperAdmin(current.email) && protectedSuperAdminUpdateNarrows(body)) {
+          return json({ error: "ამ ანგარიშს სუპერ ადმინის სრული წვდომა ვერ მოეხსნება" }, 400);
         }
         const role = body.role === undefined ? normalizeRole(current.role) : normalizeRole(body.role);
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -143,7 +245,8 @@ Deno.serve(async (req) => {
           return json({ error: "არასწორი მომხმარებელი" }, 400);
         }
         const pw = String(body.password ?? "");
-        if (pw.length < 8) return json({ error: "პაროლი მინიმუმ 8 სიმბოლო უნდა იყოს" }, 400);
+        const pwErr = passwordError(pw);
+        if (pwErr) return json({ error: pwErr }, 400);
         const { data: target, error: readError } = await admin.from("profiles").select("id,email,role").eq("id", userId).maybeSingle();
         if (readError) throw readError;
         if (!target) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);

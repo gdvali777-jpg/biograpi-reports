@@ -151,8 +151,22 @@ export const api = {
     }
     return (await fn("admin-users", { action: "list" })).users;
   },
-  invite: (p: { email: string; full_name: string; role: string; modules: string[]; reports?: string[]; project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean }) =>
+  invite: (p: UserDraft) =>
     isDemo ? demoOk() : fn("admin-users", { action: "invite", redirect_to: siteUrl(), ...p }),
+  /** მოწვევის ბმული SMTP-ის გარეშე. user_id-ით — ახალი ბმული არსებულ მომხმარებელზე. */
+  inviteByLink: (p: UserDraft) =>
+    isDemo
+      ? demoOk({ user: { id: "demo", email: p.email, full_name: p.full_name, role: p.role }, invite_link: `${siteUrl()}#type=invite`, kind: "invite" as const })
+      : fn("admin-users", { action: "invite_link", redirect_to: siteUrl(), ...p }),
+  authLink: (user_id: string) =>
+    isDemo
+      ? demoOk({ user: { id: user_id }, invite_link: `${siteUrl()}#type=recovery`, kind: "recovery" as const })
+      : fn("admin-users", { action: "invite_link", user_id, redirect_to: siteUrl() }),
+  /** დადასტურებული ანგარიში დროებითი პაროლით — ელ-ფოსტა არ იგზავნება. */
+  createWithPassword: (p: UserDraft & { password: string }) =>
+    isDemo
+      ? demoOk({ user: { id: "demo", email: p.email, full_name: p.full_name, role: p.role } })
+      : fn("admin-users", { action: "create_with_password", ...p }),
   updateUser: (user_id: string, patch: Partial<AdminUser>) => (isDemo ? demoOk() : fn("admin-users", { action: "update", user_id, ...patch })),
   setPassword: (user_id: string, password: string) => (isDemo ? demoOk() : fn("admin-users", { action: "set_password", user_id, password })),
   resend: (user_id: string) => (isDemo ? demoOk() : fn("admin-users", { action: "resend", user_id, redirect_to: siteUrl() })),
@@ -268,6 +282,11 @@ async function fn(name: string, body: Record<string, unknown>) {
   return data;
 }
 const demoOk = (x: any = { ok: true }) => new Promise<any>((r) => setTimeout(() => r(x), 300));
+
+type UserDraft = {
+  email: string; full_name: string; role: string; modules: string[]; reports?: string[];
+  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean;
+};
 
 const DEMO_READS_KEY = "biograpi-booking-sla-reads";
 function readDemoBookingReads(): number[] {
