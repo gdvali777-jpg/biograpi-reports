@@ -1,0 +1,153 @@
+import { canSeeModule, canSeeReport, type AccessProfile } from "./domain";
+import { isCallbackSource, isDigitalSource, isExcludedSource } from "./marketingChannels";
+
+export const MARKETING_PAGE = 1000;
+/** 50×1000 ფარავს ~25 ათას გარიგებას. ზღვარი უსასრულო ციკლს კეტავს. */
+export const MARKETING_PAGE_CAP = 50;
+
+export type MarketingDateMode = "created" | "contract";
+
+export type MarketingDeal = {
+  deal_id: number;
+  date_create_tbilisi: string | null;
+  stage_id: string | null;
+  project_raw: string | null;
+  contract_date: string | null;
+  contract_cancel_date: string | null;
+  price: number | null;
+  source_id: string | null;
+  source_name: string | null;
+  info_channel: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  utm_term: string | null;
+  attr_method: string | null;
+  attr_platform: string | null;
+  attr_campaign_id: string | null;
+  attr_campaign_name: string | null;
+  is_sold: boolean;
+  is_booked: boolean;
+  is_currently_booked: boolean;
+  booked_at: string | null;
+  is_lost: boolean;
+  is_waitlist: boolean;
+  is_cancelled: boolean;
+  is_trash: boolean;
+  is_digital: boolean;
+  is_excluded: boolean;
+  demo_country: string | null;
+  demo_citizenship: string | null;
+  demo_gender: string | null;
+  demo_employment: string | null;
+};
+
+export function canOpenMarketingAnalytics(profile: AccessProfile | null | undefined): boolean {
+  return canSeeModule(profile, "marketing") && canSeeReport(profile, "marketing_analytics");
+}
+
+function text(value: unknown): string | null {
+  if (value == null) return null;
+  const raw = String(value).trim();
+  return raw ? raw : null;
+}
+
+function flag(value: unknown): boolean {
+  return value === true || value === "true" || value === "t" || value === 1 || value === "1";
+}
+
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function day(value: unknown): string | null {
+  const raw = text(value);
+  if (!raw) return null;
+  return raw.slice(0, 10);
+}
+
+export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingDeal {
+  const sourceId = text(row.source_id);
+  const info = text(row.info_channel);
+  return {
+    deal_id: Number(row.deal_id),
+    date_create_tbilisi: day(row.date_create_tbilisi),
+    stage_id: text(row.stage_id),
+    project_raw: text(row.project_raw),
+    contract_date: day(row.contract_date),
+    contract_cancel_date: day(row.contract_cancel_date),
+    price: num(row.price),
+    source_id: sourceId,
+    source_name: text(row.source_name),
+    info_channel: info,
+    utm_source: text(row.utm_source),
+    utm_medium: text(row.utm_medium),
+    utm_campaign: text(row.utm_campaign),
+    utm_content: text(row.utm_content),
+    utm_term: text(row.utm_term),
+    attr_method: text(row.attr_method),
+    attr_platform: text(row.attr_platform) ?? "unknown",
+    attr_campaign_id: text(row.attr_campaign_id),
+    attr_campaign_name: text(row.attr_campaign_name),
+    is_sold: flag(row.is_sold),
+    is_booked: flag(row.is_booked),
+    is_currently_booked: flag(row.is_currently_booked),
+    booked_at: text(row.booked_at),
+    is_lost: flag(row.is_lost),
+    is_waitlist: flag(row.is_waitlist),
+    is_cancelled: flag(row.is_cancelled),
+    is_trash: flag(row.is_trash),
+    is_digital: row.is_digital == null ? isDigitalSource(sourceId, info) : flag(row.is_digital),
+    is_excluded: row.is_excluded == null ? isExcludedSource(sourceId, info) : flag(row.is_excluded),
+    demo_country: text(row.demo_country),
+    demo_citizenship: text(row.demo_citizenship),
+    demo_gender: text(row.demo_gender),
+    demo_employment: text(row.demo_employment),
+  };
+}
+
+export function isWebsiteCallback(deal: Pick<MarketingDeal, "attr_platform" | "source_id" | "source_name">): boolean {
+  return deal.attr_platform === "website" && isCallbackSource(deal.source_id, deal.source_name);
+}
+
+export function emptyMarketingDeal(id: number, patch: Partial<MarketingDeal> = {}): MarketingDeal {
+  return {
+    deal_id: id,
+    date_create_tbilisi: null,
+    stage_id: null,
+    project_raw: null,
+    contract_date: null,
+    contract_cancel_date: null,
+    price: null,
+    source_id: null,
+    source_name: null,
+    info_channel: null,
+    utm_source: null,
+    utm_medium: null,
+    utm_campaign: null,
+    utm_content: null,
+    utm_term: null,
+    attr_method: "source",
+    attr_platform: "unknown",
+    attr_campaign_id: null,
+    attr_campaign_name: null,
+    is_sold: false,
+    is_booked: false,
+    is_currently_booked: false,
+    booked_at: null,
+    is_lost: false,
+    is_waitlist: false,
+    is_cancelled: false,
+    is_trash: false,
+    is_digital: false,
+    is_excluded: false,
+    demo_country: null,
+    demo_citizenship: null,
+    demo_gender: null,
+    demo_employment: null,
+    ...patch,
+  };
+}

@@ -16,6 +16,8 @@ import {
   withHistoryTimestamps,
   type StageHistoryEvent,
 } from "./digitalSales";
+import { demoMarketingDeals } from "./marketingDemo";
+import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
 
@@ -68,6 +70,23 @@ async function fetchDigitalMonthDeals(month: string, live: boolean): Promise<Rec
     if (rows.length < DIGITAL_MONTH_PAGE) return out;
   }
   throw new Error("digital_sales_month_deals: გვერდების ლიმიტი ამოიწურა");
+}
+
+/** `marketing_deal_attribution` deal_id-ის მიხედვით, 1000-იან გვერდებად. */
+async function fetchMarketingDeals(from: string, to: string, mode: MarketingDateMode): Promise<MarketingDeal[]> {
+  const out: MarketingDeal[] = [];
+  for (let page = 0; page < MARKETING_PAGE_CAP; page++) {
+    const start = page * MARKETING_PAGE;
+    const { data, error } = await sb()
+      .rpc("marketing_deal_attribution", { p_from: from, p_to: to, p_date_mode: mode })
+      .order("deal_id", { ascending: true })
+      .range(start, start + MARKETING_PAGE - 1);
+    if (error) throw new Error(error.message);
+    const rows = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    out.push(...rows.map(normalizeMarketingDeal));
+    if (rows.length < MARKETING_PAGE) return out;
+  }
+  throw new Error("marketing_deal_attribution: გვერდების ლიმიტი ამოიწურა");
 }
 
 const DEALS_PAGE = 1000;
@@ -444,6 +463,11 @@ export const api = {
       if (id && name && name !== id) out[id] = name;
     }
     return out;
+  },
+
+  async marketingDeals(from: string, to: string, dateMode: MarketingDateMode = "created") {
+    if (isDemo) return demoMarketingDeals(from, to, dateMode);
+    return fetchMarketingDeals(from, to, dateMode);
   },
 };
 

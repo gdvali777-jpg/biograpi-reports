@@ -4,12 +4,13 @@ import { Tabs } from "../../components/ui";
 import { canSeeReport, type ReportKey } from "../../lib/domain";
 import { go } from "../../router";
 import { DigitalSalesReport } from "../sales/DigitalSales";
+import { MarketingAnalytics } from "./MarketingAnalytics";
 
-type Tab = "digital";
+type Tab = "digital" | "analytics";
 
-/** შემდეგი ტაბები (Overview, Channels) აქვე დაჯდება, გაყიდვების ტაბების მსგავსად. */
 const TABS: [Tab, string, ReportKey][] = [
   ["digital", "დიჯიტალ გაყიდვები", "digital_sales"],
+  ["analytics", "მარკეტინგის ანალიტიკა", "marketing_analytics"],
 ];
 
 export function MarketingPage({ tab }: { tab: string }) {
@@ -21,18 +22,22 @@ export function MarketingPage({ tab }: { tab: string }) {
   }, [tab, profile]);
 
   const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "digital") as Tab;
+  const head = t === "analytics"
+    ? { title: "მარკეტინგის ანალიტიკა", sub: "კოჰორტა შექმნის თარიღით · გაყიდვა ხელშეკრულების თარიღით · USD" }
+    : { title: "მარკეტინგი", sub: "დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა" };
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>მარკეტინგი</h1>
-          <p className="muted">დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა</p>
+          <h1>{head.title}</h1>
+          <p className="muted">{head.sub}</p>
         </div>
       </div>
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(value) => go(`/marketing/${value}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
       {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
       {t === "digital" && allowed.has("digital") && <DigitalSalesReport />}
+      {t === "analytics" && allowed.has("analytics") && <MarketingAnalytics />}
     </>
   );
 }

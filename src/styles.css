@@ -567,6 +567,10 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
   .defect-desktop { display: none; }
   .defect-mobile { display: grid; gap: 10px; min-width: 0; max-width: 100%; }
   .defect-block, .defect-block .card, .defect-block .filters { min-width: 0; max-width: 100%; }
+  .mkt-kpis, .mkt-kpis-2, .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }
+  .mkt-funnel-row { grid-template-columns: minmax(0, 1fr); }
+  .mkt-kpi .value { font-size: 24px; }
+  .mkt-chart { height: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .source-sheet { scroll-behavior: auto; }
@@ -596,4 +600,63 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .digi-delta article { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 1100px) {
   .digi-charts { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* მარკეტინგის ანალიტიკა — თბილი ბარათები, ჩაისფერი აქცენტი, აბის ტაბები */
+.mkt { min-width: 0; max-width: 100%; }
+.mkt-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; min-width: 0; }
+.mkt-controls .field { min-width: 0; }
+.mkt-controls .input { max-width: 100%; }
+.mkt .seg button.on { background: #058a9c; color: #fff; }
+.mkt-badge {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px;
+  background: #058a9c; color: #fff; font-weight: 800; font-size: 12px;
+}
+.mkt-live, .mkt-note { margin: 0 0 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.mkt-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; min-width: 0; max-width: 100%; }
+.mkt-pills button {
+  border: 1px solid var(--line); background: var(--surface); color: var(--bl-black-80);
+  font: inherit; font-weight: 700; font-size: 13px; border-radius: 999px; padding: 8px 12px;
+  cursor: pointer; max-width: 100%;
+}
+.mkt-pills button.on { background: #058a9c; border-color: #058a9c; color: #fff; }
+.mkt-mini {
+  margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #fbe7c7; color: #7a4a00;
+  font-size: 10px; font-weight: 800;
+}
+.mkt-pills button.on .mkt-mini { background: rgba(255,255,255,.2); color: #fff; }
+.mkt-stack { display: grid; gap: 16px; min-width: 0; }
+.mkt-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+.mkt-kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mkt-kpi {
+  background: var(--surface); border-radius: var(--r-card); padding: 16px 16px 14px; box-shadow: var(--shadow);
+  border-top: 3px solid #058a9c; min-width: 0; overflow-wrap: anywhere;
+}
+.mkt-kpi .label { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.mkt-kpi .value { font-size: 28px; font-weight: 800; margin-top: 6px; letter-spacing: -.02em; }
+.mkt-kpi .foot { margin-top: 6px; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.mkt-up { color: #2e7d5e; font-weight: 800; }
+.mkt-down { color: #b63a32; font-weight: 800; }
+.mkt-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+.mkt-chart { width: 100%; min-width: 0; height: 280px; overflow: hidden; }
+.mkt-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
+.mkt-table { min-width: 680px; }
+.mkt-sub td:first-child { padding-left: 28px; color: var(--text-2); font-weight: 700; }
+.mkt-funnel { display: grid; gap: 10px; }
+.mkt-funnel-row { display: grid; grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; }
+.mkt-funnel-track { height: 28px; background: #f3efe2; border-radius: 8px; overflow: hidden; min-width: 0; }
+.mkt-funnel-track > div { height: 100%; border-radius: 8px; min-width: 0; }
+.mkt-side { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mkt-side li {
+  display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bl-warm-50); min-width: 0;
+}
+.mkt-side li span { overflow-wrap: anywhere; }
+.mkt-speeds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.mkt-speeds article { background: var(--bl-warm-50); border-radius: 14px; padding: 12px; display: grid; gap: 4px; min-width: 0; }
+.mkt-speeds span { font-size: 22px; font-weight: 800; }
+.mkt-speeds small { color: var(--text-2); }
+.mkt-soon-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mkt-soon p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .mkt-kpis, .mkt-split, .mkt-speeds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
