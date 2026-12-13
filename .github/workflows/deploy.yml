@@ -8,6 +8,10 @@ name: გამოქვეყნება (Supabase, შემდეგ სა�
 #   SYNC_SECRET            — ნებისმიერი გრძელი შემთხვევითი სტრიქონი
 # საჭირო Variables: SITE_URL, SUPABASE_URL, SUPABASE_ANON_KEY
 #
+# თუ ამ ხუთი Secret-იდან რომელიმე აკლია, Supabase CLI ნაბიჯები გამოტოვება
+# ::warning::-ით და exit 0-ით. Job მწვანე რჩება, GitHub Pages კი მაინც ქვეყნდება.
+# ხუთივე Secret რომ დგას, link / db push / functions deploy უცვლელად ეშვება.
+#
 # CLI 3.6.0 ლოკალურ სტეკს იყენებს, თუ --remote არ გადაეცა, ხოლო ჰოსტზე ცვლილებას
 # CI-ში --yes სჭირდება. db push მხოლოდ ჯერ არ გაშვებულ მიგრაციებს სვამს.
 
@@ -31,6 +35,7 @@ jobs:
     outputs:
       supabase: ${{ steps.filter.outputs.supabase }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      workflow: ${{ steps.filter.outputs.workflow }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +43,10 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
+          # every — ! ნიმუში გამორიცხავს. frontend-ის ** (dot) და workflow ფილტრი
+          # ორივე ხედავს .github/workflows/deploy.yml-ს, ამიტომ ამ ფაილის ცვლილება
+          # main-ზე (ან workflow_dispatch) pages-სა და pages-deploy-ს რთავს.
+          predicate-quantifier: every
           filters: |
             supabase:
               - 'supabase/**'
@@ -46,6 +55,8 @@ jobs:
               - '!supabase/**'
               - '!*.md'
               - '!**/*.md'
+            workflow:
+              - '.github/workflows/deploy.yml'
 
   supabase:
     needs: changes
@@ -61,6 +72,7 @@ jobs:
       COLUMNS: "240"
     steps:
       - name: Secrets-ის შემოწმება
+        id: secrets-check
         run: |
           missing=()
           [ -z "$SUPABASE_ACCESS_TOKEN" ] && missing+=("SUPABASE_ACCESS_TOKEN")
@@ -71,29 +83,39 @@ jobs:
           if [ ${#missing[@]} -gt 0 ]; then
             joined=$(printf '%s, ' "${missing[@]}")
             joined=${joined%, }
-            echo "::error::გაშვება ვერ მოხერხდა — აკლია Secrets: ${joined}. ისინი უნდა დაემატოს Settings → Secrets and variables → Actions-ში."
-            exit 1
+            echo "::warning::Supabase CLI გამოტოვებულია — აკლია Secrets: ${joined}. ისინი უნდა დაემატოს Settings → Secrets and variables → Actions-ში. საიტის გამოქვეყნება გრძელდება."
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v4
+        if: steps.secrets-check.outputs.has_secrets == 'true'
       - uses: supabase/setup-cli@v1
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         with:
           version: 3.6.0
       - name: პროექტთან დაკავშირება
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: supabase link --project-ref "$PROJECT_REF"
       - name: მიგრაციების გეგმა
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: supabase db push --dry-run --remote
       - name: ბაზის მიგრაციები
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: supabase db push --yes --remote
       - name: ფუნქციების საიდუმლოებები
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: |
           args=("BITRIX_WEBHOOK_URL=$BITRIX_WEBHOOK_URL" "SYNC_SECRET=$SYNC_SECRET")
           [ -n "$SITE_URL" ] && args+=("SITE_URL=$SITE_URL")
           supabase secrets set --yes "${args[@]}"
       - name: Edge ფუნქციები
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: |
           supabase functions deploy admin-users --no-verify-jwt --yes
           supabase functions deploy bitrix-sync --no-verify-jwt --yes
       - name: განთავსების შემოწმება
+        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: |
           python3 - << 'PY'
           import json, os, re, subprocess, sys
@@ -214,7 +236,7 @@ jobs:
 
   pages:
     needs: [changes, supabase]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.supabase.result == 'success' || (needs.supabase.result == 'skipped' && needs.changes.outputs.frontend == 'true')) }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.supabase.result == 'success' || (needs.supabase.result == 'skipped' && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.workflow == 'true' || github.event_name == 'workflow_dispatch'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
