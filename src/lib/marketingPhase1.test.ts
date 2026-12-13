@@ -70,9 +70,11 @@ describe("marketing phase 1 მიგრაცია", () => {
     expect(sql).toContain("enable row level security");
     expect(sql).toContain("revoke all on table public.marketing_spend_daily from public, anon");
     expect(sql).toContain("revoke all on table public.communiq_calls_daily from public, anon");
-    expect(sql).toContain("revoke all on table public.marketing_external_factors from public, anon");
+    expect(sql).toContain("revoke all on table public.marketing_external_factors from public, anon, authenticated");
     expect(sql).toContain("grant select on table public.marketing_spend_daily to authenticated");
-    expect(sql).toContain("grant insert, update on table public.marketing_external_factors to authenticated");
+    expect(sql).toContain("grant select, insert, update on table public.marketing_external_factors to authenticated");
+    expect(sql).not.toContain("grant delete on table public.marketing_external_factors");
+    expect(sql).not.toContain("grant all on table public.marketing_external_factors to authenticated");
     expect(sql).toContain("has_module('marketing')");
     expect(sql).toContain("has_report('marketing_analytics')");
     expect(sql).toContain("public.is_admin()");
@@ -82,14 +84,22 @@ describe("marketing phase 1 მიგრაცია", () => {
   });
 
   it("ატრიბუციის RPC Pipeline 0-ზეა, PII-ს არ აბრუნებს და პრიორიტეტს იცავს", () => {
-    expect(sql).toContain("function public.marketing_deal_attribution(p_from date default null, p_to date default null)");
+    expect(sql).toContain("drop function if exists public.marketing_deal_attribution(date, date)");
+    expect(sql).toContain("p_from date default null");
+    expect(sql).toContain("p_to date default null");
+    expect(sql).toContain("p_date_mode text default 'created'");
     expect(sql).toContain("security definer");
     expect(sql).toContain("set search_path = public");
     expect(sql).toContain("raise exception 'წვდომა აკრძალულია' using errcode = '42501'");
+    expect(sql).toContain("p_date_mode is null or p_date_mode not in ('created', 'contract')");
+    expect(sql).toContain("using errcode = '22023'");
     expect(sql).toContain("d.category_id = 0");
     expect(sql).toContain("public.sees_all_projects() or public.project_allowed(d.project_raw)");
     expect(sql).toContain("(d.date_create at time zone 'Asia/Tbilisi')::date >= p_from");
     expect(sql).toContain("(d.date_create at time zone 'Asia/Tbilisi')::date <= p_to");
+    expect(sql).toContain("d.contract_date is not null");
+    expect(sql).toContain("d.contract_date >= p_from");
+    expect(sql).toContain("d.contract_date <= p_to");
     expect(sql).toContain("order by m.id asc");
     expect(sql).toContain("UF_CRM_1785410070026");
     expect(sql).toContain("UF_CRM_1785410157982");
@@ -97,8 +107,12 @@ describe("marketing phase 1 მიგრაცია", () => {
     expect(sql).toContain("UF_CRM_1795443713");
     expect(sql).toContain("'UC_JZUOYF', 'UC_TDFF5K', 'UC_41XZPE', 'WON'");
     expect(sql).toContain("'UC_5MVO1H', 'UC_CJOUU6', 'UC_VBOXJO'");
-    expect(sql).toContain("revoke all on function public.marketing_deal_attribution(date, date) from public, anon");
-    expect(sql).toContain("grant execute on function public.marketing_deal_attribution(date, date) to authenticated");
+    expect(sql).toContain("d.booked_at is not null");
+    expect(sql).toContain("from public.deal_stage_history h");
+    expect(sql).toContain("is_currently_booked boolean");
+    expect(sql).toContain("booked_at timestamptz");
+    expect(sql).toContain("revoke all on function public.marketing_deal_attribution(date, date, text) from public, anon");
+    expect(sql).toContain("grant execute on function public.marketing_deal_attribution(date, date, text) to authenticated");
     const fn = sql.slice(sql.indexOf("function public.marketing_deal_attribution"));
     const returns = fn.slice(fn.indexOf("returns table ("), fn.indexOf("language plpgsql"));
     for (const hidden of ["contact_name", "personal_id", "comments", "email", "phone"]) {

@@ -4,7 +4,9 @@
 --
 -- გაყიდული ეტაპები 7–10 = digital_sales J-ის იგივე ოთხი ეტაპი
 -- (UC_JZUOYF, UC_TDFF5K, UC_41XZPE, WON). გაუქმება (30) და ბინის ცვლილება (31) არ შედის.
--- ჯავშანი = deal_stage_history-ის lvl>=4: UC_5MVO1H, UC_CJOUU6, UC_VBOXJO.
+-- ჯავშანი = UC_5MVO1H, UC_CJOUU6, UC_VBOXJO.
+-- is_booked = ოდესმე დაჯავშნა (ისტორია, booked_at, ან მიმდინარე ჯავშანი/გაყიდვა).
+-- is_currently_booked = მიმდინარე stage_id სამ ჯავშნის ეტაპშია.
 -- წაგებული = bx_stages junk (semantics F/failure/apology ან grp lost), 30/31/19-ის გარეშე.
 
 -- ---------------------------------------------------------------------
@@ -214,15 +216,16 @@ create policy marketing_external_factors_update on public.marketing_external_fac
 
 revoke all on table public.marketing_spend_daily from public, anon;
 revoke all on table public.communiq_calls_daily from public, anon;
-revoke all on table public.marketing_external_factors from public, anon;
+-- CREATE TABLE-ის ნაგულისხმევი ALL authenticated-ს DELETE/TRUNCATE-საც ტოვებს.
+-- TRUNCATE RLS-ს არ ემორჩილება, ამიტომ ჯერ ყველაფერი ჩამოერთმევა და მერე მხოლოდ SELECT/INSERT/UPDATE ბრუნდება.
+revoke all on table public.marketing_external_factors from public, anon, authenticated;
 
 revoke insert, update, delete, truncate, references, trigger
   on table public.marketing_spend_daily, public.communiq_calls_daily from authenticated;
 
 grant select on table public.marketing_spend_daily to authenticated;
 grant select on table public.communiq_calls_daily to authenticated;
-grant select on table public.marketing_external_factors to authenticated;
-grant insert, update on table public.marketing_external_factors to authenticated;
+grant select, insert, update on table public.marketing_external_factors to authenticated;
 
 grant all on table public.marketing_spend_daily to service_role;
 grant all on table public.communiq_calls_daily to service_role;
@@ -258,8 +261,15 @@ revoke all on function public.marketing_classify_platform(text) from public, ano
 -- პრიორიტეტი: UTM → Meta UF (1785410070026…0157982) → GCLID/GBRAID → source_id → info_channel → unknown.
 -- PII არ ბრუნდება: სახელი, პირადი ნომერი, ტელეფონი, ელ-ფოსტა, კომენტარი, ნედლი raw.
 -- category_id int-ია; Pipeline 0 = 0. პროექტის სკოპი digital_sales_month_deals-ის იგივე წესია.
+-- p_date_mode: created = date_create თბილისის დღე; contract = contract_date (მხოლოდ შევსებული).
 -- ---------------------------------------------------------------------
-create or replace function public.marketing_deal_attribution(p_from date default null, p_to date default null)
+drop function if exists public.marketing_deal_attribution(date, date);
+
+create or replace function public.marketing_deal_attribution(
+  p_from date default null,
+  p_to date default null,
+  p_date_mode text default 'created'
+)
 returns table (
   deal_id bigint,
   date_create_tbilisi date,
@@ -292,6 +302,8 @@ returns table (
   attr_campaign_name text,
   is_sold boolean,
   is_booked boolean,
+  is_currently_booked boolean,
+  booked_at timestamptz,
   is_lost boolean,
   demo_country text,
   demo_citizenship text,
@@ -307,6 +319,9 @@ as $fn$
 begin
   if not (public.has_module('marketing') and public.has_report('marketing_analytics')) then
     raise exception 'წვდომა აკრძალულია' using errcode = '42501';
+  end if;
+  if p_date_mode is null or p_date_mode not in ('created', 'contract') then
+    raise exception 'p_date_mode უნდა იყოს created ან contract' using errcode = '22023';
   end if;
 
   return query
@@ -342,7 +357,16 @@ begin
       nullif(btrim(d.raw->>'UF_CRM_1686211436896'), '') as gender_value,
       nullif(btrim(d.raw->>'UF_CRM_1686318594349'), '') as employment_value,
       coalesce(d.stage_id in ('UC_JZUOYF', 'UC_TDFF5K', 'UC_41XZPE', 'WON'), false) as sold_flag,
-      coalesce(d.stage_id in ('UC_5MVO1H', 'UC_CJOUU6', 'UC_VBOXJO'), false) as booked_flag,
+      (
+        d.booked_at is not null
+        or coalesce(d.stage_id in (
+          'UC_5MVO1H', 'UC_CJOUU6', 'UC_VBOXJO',
+          'UC_JZUOYF', 'UC_TDFF5K', 'UC_41XZPE', 'WON'
+        ), false)
+        or booked_hist.seen is true
+      ) as ever_booked,
+      coalesce(d.stage_id in ('UC_5MVO1H', 'UC_CJOUU6', 'UC_VBOXJO'), false) as current_booked,
+      d.booked_at as booked_stamp,
       (
         d.stage_id is not null
         and d.stage_id not in (
@@ -359,10 +383,25 @@ begin
       ) as lost_flag
     from public.deals d
     left join public.bx_stages s on s.id = d.stage_id and s.category_id = 0
+    left join lateral (
+      select true as seen
+      from public.deal_stage_history h
+      where h.deal_id = d.id
+        and coalesce(h.category_id, 0) = 0
+        and h.stage_id in ('UC_5MVO1H', 'UC_CJOUU6', 'UC_VBOXJO')
+      limit 1
+    ) booked_hist on true
     where d.category_id = 0
       and (public.sees_all_projects() or public.project_allowed(d.project_raw))
-      and (p_from is null or (d.date_create at time zone 'Asia/Tbilisi')::date >= p_from)
-      and (p_to is null or (d.date_create at time zone 'Asia/Tbilisi')::date <= p_to)
+      and case p_date_mode
+        when 'contract' then
+          d.contract_date is not null
+          and (p_from is null or d.contract_date >= p_from)
+          and (p_to is null or d.contract_date <= p_to)
+        else
+          (p_from is null or (d.date_create at time zone 'Asia/Tbilisi')::date >= p_from)
+          and (p_to is null or (d.date_create at time zone 'Asia/Tbilisi')::date <= p_to)
+      end
   ),
   marked as (
     select r.*,
@@ -434,7 +473,9 @@ begin
       else null::text
     end,
     m.sold_flag,
-    m.booked_flag,
+    m.ever_booked,
+    m.current_booked,
+    m.booked_stamp,
     m.lost_flag,
     m.country_value,
     m.citizenship_value,
@@ -445,6 +486,6 @@ begin
 end
 $fn$;
 
-revoke all on function public.marketing_deal_attribution(date, date) from public, anon;
-grant execute on function public.marketing_deal_attribution(date, date) to authenticated;
-grant execute on function public.marketing_deal_attribution(date, date) to service_role;
+revoke all on function public.marketing_deal_attribution(date, date, text) from public, anon;
+grant execute on function public.marketing_deal_attribution(date, date, text) to authenticated;
+grant execute on function public.marketing_deal_attribution(date, date, text) to service_role;
