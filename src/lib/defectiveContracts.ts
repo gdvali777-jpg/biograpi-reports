@@ -5,6 +5,7 @@
 import { normalizeProject } from "./brand";
 import { DEFECTIVE_STAGE_ID, excelPrice, parseBitrixDate, tbilisiDay } from "./domain";
 import { avg, median } from "./metrics";
+import { sourceKey as sourceNameKey } from "./sourceFilter";
 import type { Calendar } from "./worktime";
 import { workMinutes } from "./worktime";
 
@@ -93,12 +94,10 @@ export type DefectiveKpis = {
 
 type OrderedHistory = DefectiveHistory & { t: number };
 
-/** წყაროს სტაბილური გასაღები. source_id პირველია, სახელი მხოლოდ მაშინ, როცა id არ არის. */
-export function sourceKey(deal: { source_id?: string | null; source_name?: string | null; source?: string | null }): string {
-  const id = (deal.source_id ?? "").trim();
-  if (id) return id;
-  const name = (deal.source_name ?? deal.source ?? "").trim();
-  return name || "(არ არის მითითებული)";
+/** იგივე გასაღები, რასაც გაყიდვების წყაროს მრავალარჩევანი იყენებს: მხოლოდ source_name. */
+export function sourceKey(deal: { source_name?: string | null; source?: string | null }): string {
+  if (deal.source_name !== undefined) return sourceNameKey(deal.source_name);
+  return sourceNameKey(deal.source ?? null);
 }
 
 export function sourceLabel(deal: { source_id?: string | null; source_name?: string | null; source?: string | null }): string {

@@ -80,7 +80,7 @@ describe("UC_JZUOYF ჭრილი პერიოდის გარეშე"
       history,
       cal,
       now: NOW,
-      filters: { project: "HISNI", manager: "მენეჯერი ა", sourceKeys: ["CALL", "BROKER"] },
+      filters: { project: "HISNI", manager: "მენეჯერი ა", sourceKeys: ["ზარი", "ბროკერი"] },
     });
     expect(rows.map((row) => row.id)).toEqual([1]);
     const many = buildDefectiveContracts({
@@ -88,10 +88,10 @@ describe("UC_JZUOYF ჭრილი პერიოდის გარეშე"
       history,
       cal,
       now: NOW,
-      filters: { sourceKeys: ["WEB", "BROKER"] },
+      filters: { sourceKeys: ["ვებ-გვერდი", "ბროკერი"] },
     });
     expect(many.map((row) => row.id).sort((a, b) => a - b)).toEqual([2, 5]);
-    expect(many.find((row) => row.id === 5)?.sourceKey).toBe("BROKER");
+    expect(many.find((row) => row.id === 5)?.sourceKey).toBe("ბროკერი");
   });
 });
 

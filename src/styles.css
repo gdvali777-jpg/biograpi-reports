@@ -471,22 +471,96 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .defect-card-mid span, .defect-card-bot { min-width: 0; overflow-wrap: anywhere; }
 .defect-card-mid b { white-space: nowrap; }
 .defect-day-chip { border: 0; cursor: pointer; }
-.source-pick { position: relative; min-width: 0; max-width: 100%; flex: 1 1 200px; }
-.source-pick summary { list-style: none; cursor: pointer; display: flex; align-items: center; }
-.source-pick summary::-webkit-details-marker { display: none; }
-.source-menu {
-  position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); max-height: 220px; overflow: auto;
-  background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 8px; display: grid; gap: 6px;
-  min-width: 0; max-width: 100%; box-sizing: border-box;
+
+/* ---------------- წყაროს მრავალარჩევანი ---------------- */
+.source-filter { position: relative; display: inline-flex; max-width: 100%; min-width: 0; vertical-align: middle; }
+.source-trigger {
+  display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box;
+  height: 44px; min-height: 44px; min-width: 190px; max-width: 100%;
+  padding: 0 14px; border-radius: var(--r-lozenge); border: 1.5px solid var(--line);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700;
+  cursor: pointer; text-align: left;
 }
-.source-menu .check { display: flex; width: 100%; min-width: 0; }
+.source-trigger.has-clear { padding-right: 40px; }
+.source-trigger-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-caret { flex: none; color: var(--text-2); font-size: 14px; line-height: 1; }
+.source-badge {
+  flex: none; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 999px; background: var(--bl-red); color: var(--bl-warm); font-size: 12px; font-weight: 800; line-height: 1;
+}
+.source-clear {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 32px; height: 32px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--text-2); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0;
+}
+.source-clear:hover { background: var(--bl-warm-200); color: var(--text); }
+.source-trigger:focus-visible,
+.source-close:focus-visible,
+.source-clear:focus-visible,
+.source-action:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.source-backdrop {
+  position: fixed; inset: 0; z-index: 80; border: 0; padding: 0; margin: 0;
+  background: rgba(26, 17, 32, .45);
+}
+.source-sheet, .source-popover {
+  box-sizing: border-box; display: flex; flex-direction: column; overflow: auto;
+  background: var(--surface); color: var(--text); max-width: 100%; min-width: 0;
+}
+.source-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 81; width: auto;
+  max-height: 75vh; border-radius: 16px 16px 0 0; overflow-x: hidden;
+  box-shadow: 0 -12px 40px rgba(26, 17, 32, .28);
+}
+.source-popover {
+  position: fixed; z-index: 81; width: 300px; max-height: 380px;
+  border-radius: 16px; border: 1.5px solid var(--line); box-shadow: var(--shadow);
+}
+.source-head, .source-foot {
+  position: sticky; z-index: 1; background: var(--surface); box-sizing: border-box; max-width: 100%;
+}
+.source-head { top: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; }
+.source-foot {
+  bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
+  border-top: 1px solid var(--line); padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.source-foot .btn { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; white-space: normal; height: auto; min-height: 44px; }
+.source-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.source-title-row h2 { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-close {
+  flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1.5px solid var(--line);
+  background: transparent; color: var(--text); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.source-search {
+  width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; height: 44px; font-size: 16px;
+}
+.source-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.source-action {
+  border: 0; background: transparent; color: var(--bl-red); font: inherit; font-weight: 700;
+  font-size: 13px; min-height: 36px; padding: 4px 0; cursor: pointer;
+}
+.source-list { min-width: 0; max-width: 100%; }
+.source-option {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
+  padding: 8px 12px; box-sizing: border-box; cursor: pointer; font-weight: 400;
+}
+.source-option:hover { background: var(--bl-warm-50); }
+.source-option input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--bl-red); }
+.source-option-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.source-count { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.source-divider { height: 1px; margin: 4px 12px; background: var(--line); }
+.source-empty { padding: 16px 12px 20px; color: var(--text-2); font-size: 13px; }
 @media (max-width: 860px) {
+  .filters .source-filter { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; }
+  .filters .source-trigger { width: 100%; min-width: 0; max-width: 100%; }
   .defect-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .defect-kpis .kpi { padding: 14px 12px; }
   .defect-kpis .kpi .value { font-size: 20px; }
   .defect-chart { height: 200px; }
   .defect-desktop { display: none; }
   .defect-mobile { display: grid; gap: 10px; min-width: 0; max-width: 100%; }
-  .defect-block, .defect-block .card, .defect-block .filters, .source-pick { min-width: 0; max-width: 100%; }
-  .source-pick { flex: 1 1 100%; }
+  .defect-block, .defect-block .card, .defect-block .filters { min-width: 0; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-sheet { scroll-behavior: auto; }
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
+import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 import { Kpi } from "../../components/ui";
 import { canViewPii, displayPersonName } from "../../lib/domain";
 import {
@@ -14,9 +15,8 @@ import {
   floorAptText,
   fmtBusinessAging,
   fmtEntryShort,
-  sourceKey,
-  sourceLabel,
 } from "../../lib/defectiveContracts";
+import { listSourceOptions } from "../../lib/sourceFilter";
 import { fmtDateTime, fmtMoney, fmtNum } from "../../lib/format";
 import { axisProps, SERIES, useSales } from "./common";
 
@@ -54,14 +54,9 @@ export function DefectiveContracts() {
 
   const projects = useMemo(() => unique(universe.map((row) => row.project)), [universe]);
   const managers = useMemo(() => unique(universe.map((row) => row.manager)), [universe]);
-  const sources = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const deal of all) {
-      if (deal.category_id !== 0 || deal.stage_id !== "UC_JZUOYF") continue;
-      map.set(sourceKey(deal), sourceLabel(deal));
-    }
-    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ka"));
-  }, [all]);
+  const sourceOptions = useMemo(() => listSourceOptions(
+    all.filter((deal) => deal.category_id === 0 && deal.stage_id === "UC_JZUOYF"),
+  ), [all]);
 
   const kpis = useMemo(() => defectiveKpis(rows, now), [rows, now]);
   const days = useMemo(() => defectiveDaily(rows), [rows]);
@@ -69,11 +64,6 @@ export function DefectiveContracts() {
   const listed = selected ? rows.filter((row) => row.day === selected) : rows;
   const fresh = data.syncedAt ? fmtDateTime(data.syncedAt) : null;
   const anyFilter = project || manager || sourceKeys.length > 0;
-
-  function toggleSource(key: string) {
-    setSourceKeys((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
-    setDay(null);
-  }
 
   function onBar(entry: { day?: string; payload?: { day?: string } }) {
     const next = entry?.day ?? entry?.payload?.day;
@@ -107,18 +97,7 @@ export function DefectiveContracts() {
               <option value="">მენეჯერი: ყველა</option>
               {managers.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
-            <details className="source-pick">
-              <summary className="input">წყარო: {sourceKeys.length ? `${sourceKeys.length} არჩეული` : "ყველა"}</summary>
-              <div className="source-menu" role="group" aria-label="წყარო">
-                {sources.map(([key, label]) => (
-                  <label key={key} className="check">
-                    <input type="checkbox" checked={sourceKeys.includes(key)} onChange={() => toggleSource(key)} />
-                    {label}
-                  </label>
-                ))}
-                {!sources.length && <span className="small muted">წყარო არ არის</span>}
-              </div>
-            </details>
+            <SourceMultiSelect options={sourceOptions} value={sourceKeys} onChange={(next) => { setSourceKeys(next); setDay(null); }} />
             {anyFilter && (
               <button className="btn ghost sm" type="button" onClick={() => { setProject(""); setManager(""); setSourceKeys([]); setDay(null); }}>გასუფთავება ✕</button>
             )}
@@ -189,7 +168,7 @@ export function DefectiveContracts() {
                       <td className="num">{row.enteredAt ? fmtEntryShort(row.enteredAt) : "თარიღი უცნობია"}</td>
                     </tr>
                   ))}
-                  {!listed.length && <tr><td colSpan={8} className="empty">ამ დღეს დახარვეზებული ხელშეკრულება არ ჩანს</td></tr>}
+                  {!listed.length && <tr><td colSpan={8} className="empty">არჩეული ფილტრით დახარვეზებული ხელშეკრულება არ ჩანს</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -212,7 +191,7 @@ export function DefectiveContracts() {
                 {pii && <div className="small muted">{displayPersonName(profile, row.clientName)}</div>}
               </article>
             ))}
-            {!listed.length && <div className="card empty">ამ დღეს დახარვეზებული ხელშეკრულება არ ჩანს</div>}
+            {!listed.length && <div className="card empty">არჩეული ფილტრით დახარვეზებული ხელშეკრულება არ ჩანს</div>}
           </div>
         </>
       )}
