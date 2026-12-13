@@ -40,7 +40,8 @@ revoke all on function public.marketing_classify_platform(text) from public, ano
 
 -- ---------------------------------------------------------------------
 -- წყარო → არხი. ერთი CASE. თითო გარიგებას ერთი არხი აქვს.
---   14 Solo            → offline (is_excluded ცალკე ფლაგია, არხს არ ცვლის)
+--   14 Solo            → solo (არა offline, არა digital). is_excluded ცალკეა და არხის ჯამს არ ჭრის.
+--                        ნოე created: offline 141→138, solo 3 (0 booked / 0 sold). ჯამი უცვლელია.
 --   CALLBACK           → website (UI-ში ქვედა რიგი «მათ შორის უკუკავშირი», ჯამში არ ემატება)
 --   21                 → whatsapp
 --   UC_HCPVXX / STORE  → existing_client
@@ -60,7 +61,7 @@ immutable
 set search_path = public
 as $fn$
   select case
-    when p_source_id = '14' then 'offline'
+    when p_source_id = '14' then 'solo'
     when p_source_id = '21' then 'whatsapp'
     when p_source_id in ('15', 'UC_28GHC5') then 'broker'
     when p_source_id = 'RC_GENERATOR' then 'messenger'
@@ -89,7 +90,7 @@ revoke all on function public.marketing_source_channel(text, text, text) from pu
 --   is_digital   — digital_sales_class_source = 'digital'. არხს არ ცვლის.
 --   is_excluded  — მხოლოდ nullif(btrim(source_id),'') = '14' (Solo).
 --                  Digital Sales-ის excluded (7, CALL/1 + Solo/გარე რეკლამა) აქ არ შედის.
---                  ნოე created: 3. სულ (all-time): 25. source 14 არხი მაინც offline-ა.
+--                  ნოე created: 3. სულ (all-time): 25. არხი solo-ა, არა offline და არა digital.
 -- LOSE («კარგი ლიდი», semantics=failure) რჩება is_lost-ში.
 -- ---------------------------------------------------------------------
 drop function if exists public.marketing_deal_attribution(date, date, text);
