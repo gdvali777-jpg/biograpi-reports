@@ -7,6 +7,7 @@ import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
 import { NotificationBell } from "./components/NotificationBell";
 import { SoonModule } from "./components/SoonModule";
+import { ChangePasswordButton } from "./components/ChangePassword";
 import { Loading, Tabs } from "./components/ui";
 import { MOBILE_NAV_QUERY, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
@@ -146,9 +147,12 @@ function Shell() {
               <b>{who}</b>
               <span style={{ opacity: .65, fontSize: 12 }}>{ROLE_LABEL[profile?.role ?? ""] ?? "მომხმარებელი"}</span>
             </div>
-            <button className="btn sm logout" style={{ borderColor: "rgba(240,235,212,.4)", color: "var(--bl-warm)" }} onClick={signOut} title="გასვლა" aria-label="გასვლა">
-              <span className="logout-ico" aria-hidden>⎋</span><span className="label">გასვლა</span>
-            </button>
+            <div className="account-actions">
+              <ChangePasswordButton />
+              <button className="btn sm logout" onClick={signOut} title="გასვლა" aria-label="გასვლა">
+                <span className="logout-ico" aria-hidden>⎋</span><span className="label">გასვლა</span>
+              </button>
+            </div>
           </div>
         </aside>
         </div>

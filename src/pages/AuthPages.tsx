@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { authLinkError, siteUrl, supabase } from "../lib/supabase";
+import { passwordError } from "../lib/domain";
 import { useAuth } from "../auth";
 import { Alert } from "../components/ui";
 
@@ -79,8 +80,8 @@ export function SetPasswordPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (pw.length < 8) return setErr("პაროლი მინიმუმ 8 სიმბოლო უნდა იყოს");
-    if (pw !== pw2) return setErr("პაროლები არ ემთხვევა");
+    const problem = passwordError(pw, pw2);
+    if (problem) return setErr(problem);
     setBusy(true); setErr(null);
     const { error } = await supabase!.auth.updateUser({ password: pw, data: name ? { full_name: name } : undefined });
     setBusy(false);

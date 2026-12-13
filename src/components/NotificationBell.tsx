@@ -48,8 +48,8 @@ export function NotificationBell() {
   return (
     <div className="bell" ref={box}>
       <button
-        className="bell-btn"
-        aria-label={unread.length ? `შეტყობინებები, ${unread.length} წაუკითხავი` : "შეტყობინებები"}
+        className={`bell-btn${sales.error ? " error" : ""}`}
+        aria-label={sales.error ? "შეტყობინებები, ჯავშნის მონაცემები ვერ ჩაიტვირთა" : unread.length ? `შეტყობინებები, ${unread.length} წაუკითხავი` : "შეტყობინებები"}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
@@ -66,7 +66,11 @@ export function NotificationBell() {
             <button className="btn sm ghost" disabled={busy || !unread.length} onClick={() => void mark(notices.map((item) => item.id))}>ყველას წაკითხვა</button>
           </div>
           <ul className="bell-list">
-            {notices.map((item) => {
+            {sales.loading && <li className="bell-status">იტვირთება…</li>}
+            {!sales.loading && sales.error && (
+              <li className="bell-error" role="alert">ჯავშნის მონაცემები ვერ ჩაიტვირთა. განაახლეთ გვერდი.</li>
+            )}
+            {!sales.loading && !sales.error && notices.map((item) => {
               const isRead = seen.has(item.id);
               return (
                 <li key={item.id} className={isRead ? "read" : ""}>
@@ -81,7 +85,7 @@ export function NotificationBell() {
                 </li>
               );
             })}
-            {!notices.length && <li className="empty">აქტიური დარღვევა არ არის. ყველა ჯავშანი 7 დღეშია ან ნაკლებში.</li>}
+            {!sales.loading && !sales.error && !notices.length && <li className="empty">აქტიური დარღვევა არ არის. ყველა ჯავშანი 7 დღეშია ან ნაკლებში.</li>}
           </ul>
         </div>
       )}
