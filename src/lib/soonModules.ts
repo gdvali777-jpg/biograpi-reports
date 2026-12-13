@@ -5,11 +5,10 @@ export const SOON_BADGE = "მალე დაემატება";
 /** რა გამოჩნდება მოდულში, როცა ის ჯერ ცარიელია. */
 const SOON_DESCRIPTION: Record<string, string> = {
   operations: "აქ გამოჩნდება ობიექტების მიმდინარეობა, ვადები და სამუშაო პროცესების სტატუსი.",
-  marketing: "აქ გამოჩნდება კამპანიების შედეგები, არხები და ლიდების ხარისხი.",
   finance: "აქ გამოჩნდება შემოსავლები, გადახდები და პროექტების ფინანსური მაჩვენებლები.",
 };
 
-export const SOON_MODULE_KEYS = ["operations", "marketing", "finance"] as const;
+export const SOON_MODULE_KEYS = ["operations", "finance"] as const;
 
 export function soonModule(key: string): { title: string; description: string; badge: string } | null {
   const description = SOON_DESCRIPTION[key];

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { MODULES } from "./types";
 import {
   MODULE_KEYS,
   REPORT_KEYS,
+  REPORT_MODULE,
   SYNC_BUDGET_MS,
   SYNC_CONTINUATION_LIMIT,
   authLinkKind,
@@ -44,6 +46,17 @@ describe("დაცული სუპერ ადმინის შენა�
     expect(protectedSuperAdminUpdateNarrows({ reports: ["overview"] })).toBe(true);
     expect(protectedSuperAdminUpdateNarrows({ project_scope: ["HISNI"] })).toBe(true);
     expect(protectedSuperAdminUpdateNarrows({ ...fullAccess, can_export: false })).toBe(true);
+  });
+});
+
+describe("digital_sales მარკეტინგშია", () => {
+  it("ადმინის რეპორტი მარკეტინგის მოდულს მიყვება და მოდული აქტიურია", () => {
+    expect(REPORT_MODULE.digital_sales).toBe("marketing");
+    expect(REPORT_KEYS).toContain("digital_sales");
+    expect(MODULE_KEYS).toContain("marketing");
+    expect(MODULES.find((item) => item.key === "marketing")?.enabled).toBe(true);
+    expect(MODULES.find((item) => item.key === "finance")?.enabled).toBe(false);
+    expect(MODULES.find((item) => item.key === "operations")?.enabled).toBe(false);
   });
 });
 

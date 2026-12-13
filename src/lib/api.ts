@@ -49,6 +49,27 @@ async function fetchAll<T>(table: string, select: string, build?: (q: any) => an
   return out.flat();
 }
 
+const DIGITAL_MONTH_PAGE = 1000;
+/** 50 გვერდი × 1000. PostgREST ერთ RPC-ს 1000 სტრიქონზე ჭრის; ზღვარი უსასრულო ციკლს კეტავს. */
+const DIGITAL_MONTH_PAGE_CAP = 50;
+
+/** `digital_sales_month_deals` deal_id-ის მიხედვით, 1000-იან გვერდებად, სანამ გვერდი სრულად არ ამოიწურება. */
+async function fetchDigitalMonthDeals(month: string, live: boolean): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (let page = 0; page < DIGITAL_MONTH_PAGE_CAP; page++) {
+    const from = page * DIGITAL_MONTH_PAGE;
+    const { data, error } = await sb()
+      .rpc("digital_sales_month_deals", { p_month: month, p_live: live })
+      .order("deal_id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    const rows = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    out.push(...rows);
+    if (rows.length < DIGITAL_MONTH_PAGE) return out;
+  }
+  throw new Error("digital_sales_month_deals: გვერდების ლიმიტი ამოიწურა");
+}
+
 const DEALS_PAGE = 1000;
 /** 100 გვერდი × 1000. ცოცხალი ბაზა ~23000 გარიგებაა; ზღვარი უსასრულო ციკლს კეტავს. */
 const DEALS_SAFE_PAGE_CAP = 100;
@@ -364,16 +385,15 @@ export const api = {
 
   async digitalMonth(month: string, live = false) {
     if (isDemo) return demoMonthPayload(month, live);
-    const [rpc, header] = await Promise.all([
-      sb().rpc("digital_sales_month_deals", { p_month: month, p_live: live }),
+    const [rows, header] = await Promise.all([
+      fetchDigitalMonthDeals(month, live),
       sb().from("digital_sales_snapshots").select("id,is_reconstructed,cutoff_at").eq("month", month).eq("is_current", true).maybeSingle(),
     ]);
-    if (rpc.error) throw new Error(rpc.error.message);
     if (header.error) throw new Error(header.error.message);
     const snap = header.data
       ? { id: Number(header.data.id), is_reconstructed: Boolean(header.data.is_reconstructed), cutoff_at: header.data.cutoff_at ?? null }
       : null;
-    return assembleMonth(month, live, (rpc.data ?? []) as Record<string, unknown>[], snap);
+    return assembleMonth(month, live, rows, snap);
   },
 
   async digitalDeltas(month: string) {

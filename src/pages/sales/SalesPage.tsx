@@ -16,12 +16,11 @@ import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { BookingSlaReport } from "./BookingSlaReport";
-import { DigitalSalesPage } from "./DigitalSales";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking" | "digital";
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
 const TABS: [Tab, string, ReportKey][] = [
   ["overview", "მიმოხილვა", "overview"],
   ["funnel", "ფანელი", "funnel"],
@@ -31,13 +30,9 @@ const TABS: [Tab, string, ReportKey][] = [
   ["cancellations", "გაუქმებები", "cancellations_report"],
   ["changes", "ბინის ცვლილება", "apartment_changes_report"],
   ["booking", "ჯავშანი / SLA", "booking_sla"],
-  ["digital", "დიჯიტალ გაყიდვები", "digital_sales"],
 ];
 
 export function SalesPage({ tab }: { tab: string }) {
-  const { profile } = useAuth();
-  const visibleTabs = TABS.filter(([, , report]) => canSeeReport(profile, report));
-  if (tab === "digital") return <DigitalSalesPage tabs={visibleTabs.map(([key, label]) => [key, label])} />;
   return <SalesWorkspace tab={tab} />;
 }
 

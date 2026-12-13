@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SOON_BADGE, SOON_MODULE_KEYS, soonModule } from "./soonModules";
 
 describe("მალე დაემატება", () => {
-  it("ოპერაციებს, მარკეტინგს და ფინანსებს აქვს სათაური, აღწერა და ბეჯი", () => {
-    expect([...SOON_MODULE_KEYS]).toEqual(["operations", "marketing", "finance"]);
+  it("ოპერაციებს და ფინანსებს აქვს სათაური, აღწერა და ბეჯი", () => {
+    expect([...SOON_MODULE_KEYS]).toEqual(["operations", "finance"]);
     for (const key of SOON_MODULE_KEYS) {
       const copy = soonModule(key);
       expect(copy?.badge).toBe(SOON_BADGE);
@@ -12,11 +12,11 @@ describe("მალე დაემატება", () => {
       expect(copy?.description).not.toMatch(/^\s*$/);
     }
     expect(soonModule("operations")?.title).toBe("ოპერაციები");
-    expect(soonModule("marketing")?.title).toBe("მარკეტინგი");
     expect(soonModule("finance")?.title).toBe("ფინანსები");
   });
 
-  it("გაყიდვები ამ ცარიელ მდგომარეობაში არ შედის", () => {
+  it("გაყიდვები და მარკეტინგი ამ ცარიელ მდგომარეობაში არ შედის", () => {
     expect(soonModule("sales")).toBeNull();
+    expect(soonModule("marketing")).toBeNull();
   });
 });

@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MOBILE_NAV_MAX_PX, isNarrowViewport, nextNavOpen, shellClassName } from "./shellNav";
+import { MODULES } from "./types";
+import { MOBILE_NAV_MAX_PX, isNarrowViewport, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./shellNav";
 
 describe("მობილური მენიუ", () => {
   it("390×844 ითვლება ვიწრო ეკრანად, დესკტოპი კი არა", () => {
@@ -26,5 +28,30 @@ describe("მობილური მენიუ", () => {
     expect(nextNavOpen(true, "toggle")).toBe(false);
     expect(nextNavOpen(true, "close")).toBe(false);
     expect(nextNavOpen(true, "navigate")).toBe(false);
+  });
+
+  it("მარკეტინგი აქტიური მოდულია და მალე ბეჯი არ აქვს", () => {
+    const marketing = MODULES.find((item) => item.key === "marketing");
+    expect(marketing?.enabled).toBe(true);
+    expect(moduleSoonTag(true)).toBeUndefined();
+    expect(moduleSoonTag(!!marketing?.enabled)).toBeUndefined();
+    expect(moduleSoonTag(false)).toBe("მალე");
+    const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+    const sales = readFileSync(new URL("../pages/sales/SalesPage.tsx", import.meta.url), "utf8");
+    const marketingPage = readFileSync(new URL("../pages/marketing/MarketingPage.tsx", import.meta.url), "utf8");
+    expect(app).toContain("legacySalesDigitalRedirect");
+    expect(app).toContain("MarketingPage");
+    expect(app).not.toContain('top === "marketing" || top === "finance"');
+    expect(sales).not.toContain("დიჯიტალ გაყიდვები");
+    expect(marketingPage).toContain("დიჯიტალ გაყიდვები");
+    expect(marketingPage).toContain("/marketing/");
+  });
+
+  it("#/sales/digital გადადის #/marketing/digital-ზე", () => {
+    expect(legacySalesDigitalRedirect("/sales/digital")).toBe("/marketing/digital");
+    expect(legacySalesDigitalRedirect("/sales/digital?x=1")).toBe("/marketing/digital");
+    expect(legacySalesDigitalRedirect("/sales/overview")).toBeNull();
+    expect(legacySalesDigitalRedirect("/marketing/digital")).toBeNull();
+    expect(legacySalesDigitalRedirect("/marketing")).toBeNull();
   });
 });

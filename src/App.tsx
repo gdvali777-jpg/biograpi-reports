@@ -9,8 +9,9 @@ import { NotificationBell } from "./components/NotificationBell";
 import { SoonModule } from "./components/SoonModule";
 import { ChangePasswordButton } from "./components/ChangePassword";
 import { Loading, Tabs } from "./components/ui";
-import { MOBILE_NAV_QUERY, nextNavOpen, shellClassName } from "./lib/shellNav";
+import { MOBILE_NAV_QUERY, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
+import { MarketingPage } from "./pages/marketing/MarketingPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { UsersAdmin } from "./pages/admin/Users";
 import { BitrixAdmin, FieldsAdmin, MappingAdmin, ScheduleAdmin, StagesAdmin } from "./pages/admin/Bitrix";
@@ -97,10 +98,14 @@ function Shell() {
   }, [narrow, navOpen]);
   const who = profile?.full_name || profile?.email || "";
   const initials = (profile?.full_name || profile?.email || "?").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+  const legacyDigital = legacySalesDigitalRedirect(`/${seg.join("/")}`);
+  useEffect(() => { if (legacyDigital) go(legacyDigital); }, [legacyDigital]);
 
   let page: ReactNode;
-  if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
-  else if ((top === "marketing" || top === "finance" || top === "operations") && canSee(profile, top)) page = <SoonModule moduleKey={top} />;
+  if (legacyDigital) page = canSee(profile, "marketing") ? <MarketingPage tab="digital" /> : <Home />;
+  else if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
+  else if (top === "marketing" && canSee(profile, "marketing")) page = <MarketingPage tab={seg[1] ?? ""} />;
+  else if ((top === "finance" || top === "operations") && canSee(profile, top)) page = <SoonModule moduleKey={top} />;
   else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} manageUsers={managesUsers} />;
   else page = <Home />;
 
@@ -139,7 +144,7 @@ function Shell() {
           </div>
           <Nav to="/" k="home" label="მთავარი" />
           <div className="section caps">მიმართულებები</div>
-          {MODULES.map((m) => canSee(profile, m.key) && <Nav key={m.key} to={`/${m.key}`} k={m.key} label={m.name} tag={m.enabled ? undefined : "მალე"} />)}
+          {MODULES.map((m) => canSee(profile, m.key) && <Nav key={m.key} to={`/${m.key}`} k={m.key} label={m.name} tag={moduleSoonTag(m.enabled)} />)}
           {isAdmin && <><div className="section caps">მართვა</div><Nav to="/admin" k="admin" label="ადმინისტრირება" /></>}
           <div className="me">
             <span className="avatar" title={`${who} · ${ROLE_LABEL[profile?.role ?? ""] ?? "მომხმარებელი"}`} aria-hidden>{initials}</span>

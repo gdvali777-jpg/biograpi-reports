@@ -2,7 +2,7 @@
 // კლასიფიკაცია ემთხვევა public.digital_sales_class_source / class_info (PR A).
 // თუ გარიგებას class_source / class_info უკვე აქვს (RPC), ის სჭარბობს.
 
-import { canSeeReport, isProtectedSuperAdmin, normalizeRole, type AccessProfile } from "./domain";
+import { canSeeModule, canSeeReport, isProtectedSuperAdmin, normalizeRole, REPORT_MODULE, type AccessProfile } from "./domain";
 
 export const DIGITAL_SALES_REPORT = "digital_sales" as const;
 
@@ -615,23 +615,13 @@ function tbilisiIso(iso: string): string | null {
 }
 
 /** cutoff არის (M+1)-08 00:00 თბილისი. ბეჯი აჩვენებს წინა წუთს — ბოლო ჩათვლილ დღეს. */
-export function includedThroughLabel(cutoff: string | null | undefined): string | null {
+export function includedThroughLabel(cutoff: string | null | undefined, withYear = false): string | null {
   if (!cutoff) return null;
   const parsed = Date.parse(cutoff);
   if (!Number.isFinite(parsed)) return null;
   const s = new Date(parsed - 60_000 + TB).toISOString();
-  return `${s.slice(8, 10)}.${s.slice(5, 7)}`;
-}
-
-export function tbilisiStamp(iso: string | null | undefined): { date: string; time: string; short: string } | null {
-  if (!iso) return null;
-  const s = tbilisiIso(iso);
-  if (!s) return null;
-  const d = s.slice(8, 10);
-  const m = s.slice(5, 7);
-  const y = s.slice(0, 4);
-  const time = `${s.slice(11, 13)}:${s.slice(14, 16)}`;
-  return { date: `${d}.${m}.${y}`, time, short: `${d}.${m}` };
+  const day = `${s.slice(8, 10)}.${s.slice(5, 7)}`;
+  return withYear ? `${day}.${s.slice(0, 4)}` : day;
 }
 
 export function tbilisiDay(iso: string | null | undefined): string | null {
@@ -643,12 +633,12 @@ export function tbilisiDay(iso: string | null | undefined): string | null {
 
 export function freezeBadge(meta: Pick<MonthMeta, "dataSource" | "isReconstructed" | "cutoffAt">): FreezeBadge {
   if (meta.dataSource === "live") return { kind: "live", title: "მიმდინარე (Live)", detail: null, note: null };
-  const stamp = tbilisiStamp(meta.cutoffAt);
   if (meta.isReconstructed) {
+    const through = includedThroughLabel(meta.cutoffAt, true);
     return {
       kind: "reconstructed",
       title: "აღდგენილი",
-      detail: stamp ? `გაყინვის თარიღი: ${stamp.date} ${stamp.time}` : null,
+      detail: through ? `${through}-ის ჩათვლით` : null,
       note: RECONSTRUCTED_NOTE,
     };
   }
@@ -695,7 +685,7 @@ export function defaultDigitalMonth(rows: readonly { month: string; dataSource: 
 }
 
 export function canOpenDigitalSales(profile: AccessProfile | null | undefined): boolean {
-  return canSeeReport(profile, DIGITAL_SALES_REPORT);
+  return canSeeModule(profile, REPORT_MODULE.digital_sales) && canSeeReport(profile, DIGITAL_SALES_REPORT);
 }
 
 export function canCommentDigitalDelta(profile: AccessProfile | null | undefined): boolean {
