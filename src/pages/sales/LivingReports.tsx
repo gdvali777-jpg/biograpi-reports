@@ -6,7 +6,7 @@ import { projectColor } from "../../lib/brand";
 import { canExport, displayPersonName, displayPersonalId, filterSalesStage, productTypeLabel } from "../../lib/domain";
 import { downloadCsv, downloadExcel, fmtDay, fmtMoney, fmtNum, fmtPct } from "../../lib/format";
 import { EnrichedDeal } from "../../lib/metrics";
-import { cancelDeals, changeDay, changeDeals, dealArea, dealValue, monthLabel, monthlyCancellationStats, projectStats, saleDeals } from "../../lib/reports";
+import { cancelDeals, changeDay, changeDeals, dealArea, dealValue, monthLabel, monthlyCancellationStats, projectStats, saleDeals, salesReportSheet } from "../../lib/reports";
 import { axisProps, ChartTip, useSales } from "./common";
 
 const PAGE = 50;
@@ -83,15 +83,12 @@ export function ContractsReport() {
   const view = rows.slice(page * PAGE, page * PAGE + PAGE);
   const total = rows.reduce((sum, deal) => sum + dealValue(deal), 0);
   const s = (k: string, label: string, right?: boolean) => <SortTh k={k} label={label} sort={sort} setSort={(next) => { setSort(next); setPage(0); }} right={right} />;
-  const sheetRows: (string | number | null)[][] = [
-    ["#", "პროექტი", "გარიგების/ხელშეკრულების ნომერი", "ეტაპი", "სახელი და გვარი/კომპანიის დასახელება", "პასუხისმგებელი", "პირადი ნომერი/საიდენტიფიკაციო", "ბინის ღირებულება", "ხელშეკრულების გაფორმების თარიღი", "სართული", "ბინის №", "არხი", "რა არხით გაიგო ინფორმაცია"],
-    ...rows.map((deal, index) => [
-      index + 1, deal.project, deal.id, deal.stageName, displayPersonName(profile, deal.contact_name), deal.responsible,
-      displayPersonalId(profile, deal.personal_id), dealValue(deal), deal.contract_date ? fmtDay(deal.contract_date) : "",
-      deal.floor ?? "", deal.apartment || deal.apartment_no || "", deal.source, deal.info_channel || deal.channel || "",
-    ]),
-    ["ჯამი", "", "", "", "", "", "", Math.round(total * 100) / 100, "", "", "", "", ""],
-  ];
+  const sheetRows = salesReportSheet(
+    rows,
+    (deal) => displayPersonName(profile, deal.contact_name),
+    (deal) => displayPersonalId(profile, deal.personal_id),
+    dealValue,
+  );
 
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -142,7 +139,7 @@ export function ContractsReport() {
                   <td className="num">{deal.floor ?? "—"}</td>
                   <td className="num">{deal.apartment || deal.apartment_no || "—"}</td>
                   <td>{deal.source}</td>
-                  <td>{deal.info_channel || deal.channel || "—"}</td>
+                  <td>{deal.channelLabel}</td>
                 </tr>
               ))}
               {!view.length && <tr><td colSpan={13} className="empty">შერჩეულ ჭრილში ხელშეკრულება არ არის</td></tr>}

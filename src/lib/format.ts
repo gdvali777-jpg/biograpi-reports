@@ -46,17 +46,21 @@ export function downloadCsv(filename: string, rows: (string | number | null | un
 }
 
 /** Excel-ში პირდაპირ გახსნადი ცხრილი, დამატებითი ბიბლიოთეკის გარეშე. */
-export function downloadExcel(filename: string, rows: (string | number | null | undefined)[][], sheet = "რეპორტი") {
+export function excelWorkbookXml(rows: (string | number | null | undefined)[][], sheet = "რეპორტი"): string {
   const xmlEsc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const cell = (v: string | number | null | undefined) => {
     if (typeof v === "number" && Number.isFinite(v)) return `<Cell><Data ss:Type="Number">${v}</Data></Cell>`;
     return `<Cell><Data ss:Type="String">${xmlEsc(neutralizeSpreadsheetFormula(v))}</Data></Cell>`;
   };
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
 <Worksheet ss:Name="${xmlEsc(sheet)}"><Table>
 ${rows.map((r) => `<Row>${r.map(cell).join("")}</Row>`).join("")}
 </Table></Worksheet></Workbook>`;
+}
+
+export function downloadExcel(filename: string, rows: (string | number | null | undefined)[][], sheet = "რეპორტი") {
+  const xml = excelWorkbookXml(rows, sheet);
   saveBlob(filename.endsWith(".xls") ? filename : `${filename}.xls`, new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" }));
 }

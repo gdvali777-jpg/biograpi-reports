@@ -104,6 +104,130 @@ export function productTypeLabel(value: string | null | undefined): string {
   return PRODUCT_TYPE_LABEL[raw] ?? raw;
 }
 
+/** „რა არხით გაიგო“ — იგივე enumeration, რასაც `channel` იყენებს. ახალი მნიშვნელობა `bx_fields.items`-იდან იკითხება. */
+export const INFO_CHANNEL_CODE = BITRIX_FIELDS.channel;
+
+/** ცარიელი არხი ფანელში, ცხრილში და CSV-ში. */
+export const EMPTY_CHANNEL_LABEL = "(არ არის შევსებული)";
+
+type EnumPair = { id: string; label: string };
+
+function enumText(value: unknown): string {
+  if (value == null) return "";
+  return String(value).trim();
+}
+
+function enumRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/** `crm.deal.fields` items: `[{ID,VALUE}]` ან ობიექტი `{ "424": "FB" }`. */
+export function enumPairs(items: unknown): EnumPair[] {
+  const pairs: EnumPair[] = [];
+  const push = (id: unknown, label: unknown) => {
+    const key = enumText(id);
+    const value = enumText(label);
+    if (!key || !value) return;
+    pairs.push({ id: key, label: value });
+  };
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      const rec = enumRecord(item);
+      if (!rec) continue;
+      push(rec.ID ?? rec.id, rec.VALUE ?? rec.value);
+    }
+    return pairs;
+  }
+  const rec = enumRecord(items);
+  if (!rec) return pairs;
+  for (const [key, item] of Object.entries(rec)) {
+    if (typeof item === "string" || typeof item === "number") {
+      push(key, item);
+      continue;
+    }
+    const child = enumRecord(item);
+    if (!child) continue;
+    push(child.ID ?? child.id ?? key, child.VALUE ?? child.value);
+  }
+  return pairs;
+}
+
+function lookupEnumToken(token: string, pairs: EnumPair[]): string {
+  const trimmed = token.trim();
+  if (!trimmed) return "";
+  const asLabel = pairs.find((pair) => pair.label === trimmed);
+  if (asLabel) return asLabel.label;
+  const asId = pairs.find((pair) => pair.id === trimmed);
+  if (asId) return asId.label;
+  return trimmed;
+}
+
+function enumTokens(value: unknown): string[] {
+  if (value == null) return [];
+  if (Array.isArray(value)) return value.flatMap((item) => enumTokens(item));
+  const rec = enumRecord(value);
+  if (rec) {
+    const id = rec.ID ?? rec.id;
+    if (typeof id === "string" || typeof id === "number") return enumTokens(id);
+    const label = rec.VALUE ?? rec.value;
+    if (typeof label === "string" || typeof label === "number") return enumTokens(label);
+    return [];
+  }
+  const text = enumText(value);
+  if (!text) return [];
+  if (text.startsWith("[") && text.endsWith("]")) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.flatMap((item) => enumTokens(item));
+    } catch {
+      // დაზიანებული JSON რჩება ნედლი ტექსტი — სინქი არ ჩერდება.
+    }
+  }
+  return [text];
+}
+
+/**
+ * Bitrix enumeration ID → ლეიბლი `bx_fields.items`-ით.
+ * ცარიელი → null. უცნობი ID → მოჭრილი ნედლი მნიშვნელობა. უკვე ლეიბლი → უცვლელი.
+ * მასივი და JSON-მასივის სტრიქონი იშლება და იწერება მძიმით.
+ */
+export function resolveEnumLabel(value: unknown, items: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  if (Array.isArray(value) && value.length === 0) return null;
+  const labels = enumTokens(value).map((token) => lookupEnumToken(token, enumPairs(items))).filter((label) => label !== "");
+  return labels.length ? labels.join(", ") : null;
+}
+
+/** enumeration ტიპი, ან items უკვე ჩატვირთულია — ID ლეიბლად ითარგმნება კოდში ჩაწერილი სიის გარეშე. */
+export function isEnumerationField(field: { type?: string | null; items?: unknown } | null | undefined): boolean {
+  if (!field) return false;
+  if (field.type === "enumeration") return true;
+  if (Array.isArray(field.items)) return field.items.length > 0;
+  return !!field.items && typeof field.items === "object";
+}
+
+/** მხოლოდ ციფრები — Bitrix enumeration ID (`984`, `610`). რეალური ლეიბლი (`FB`, ქართული, `Website Chat…`) ასეთი არ არის. */
+export function isRawEnumId(value: string): boolean {
+  return /^\d+$/.test(value);
+}
+
+/**
+ * ეკრანზე და CSV-ში ჩანს ლეიბლი, არა `UF_CRM_1684838976302`-ის ID.
+ * `info_channel` ჯერ კიდევ ID-ია, `channel` კი უკვე ლეიბლი — ლეიბლი იმარჯვებს.
+ * ორივე ცარიელია → `(არ არის შევსებული)`. ლეიბლის გარეშე დარჩენილი უცნობი ID რჩება ნედლი ტექსტი.
+ */
+export function displayChannelLabel(infoChannel: unknown, channel?: unknown): string {
+  const primary = enumText(infoChannel);
+  const fallback = enumText(channel);
+  const label = [primary, fallback].find((value) => value !== "" && !isRawEnumId(value));
+  if (label) return label;
+  if (primary) return primary;
+  if (fallback) return fallback;
+  return EMPTY_CHANNEL_LABEL;
+}
+
 /** "19,765.90" → 19765.9. მძიმე ათასის გამყოფიც არის და ათწილადიც. */
 export function parseBitrixNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;

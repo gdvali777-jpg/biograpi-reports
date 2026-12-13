@@ -1,4 +1,5 @@
 import { excelPrice, isCancelDeal, isChangeDeal, isSaleDeal, type DealTypeInput } from "./domain";
+import { fmtDay } from "./format";
 
 export type ReportDeal = DealTypeInput & {
   id: number;
@@ -120,4 +121,46 @@ export function cancelDeals(deals: ReportDeal[], from = "", to = ""): ReportDeal
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+export type SalesReportLine = {
+  id: number;
+  project: string;
+  stageName: string;
+  responsible: string;
+  contract_date?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
+  apartment_no?: string | null;
+  source: string;
+  channelLabel: string;
+};
+
+/** `#/sales/report` ცხრილი, CSV და Excel ერთსა და იმავე ფურცელს იყენებს. არხის სვეტი `channelLabel`-ია. */
+export function salesReportSheet<T extends SalesReportLine>(
+  deals: readonly T[],
+  clientName: (deal: T) => string,
+  personalId: (deal: T) => string,
+  valueOf: (deal: T) => number,
+): (string | number | null)[][] {
+  const total = deals.reduce((sum, deal) => sum + valueOf(deal), 0);
+  return [
+    ["#", "პროექტი", "გარიგების/ხელშეკრულების ნომერი", "ეტაპი", "სახელი და გვარი/კომპანიის დასახელება", "პასუხისმგებელი", "პირადი ნომერი/საიდენტიფიკაციო", "ბინის ღირებულება", "ხელშეკრულების გაფორმების თარიღი", "სართული", "ბინის №", "არხი", "რა არხით გაიგო ინფორმაცია"],
+    ...deals.map((deal, index) => [
+      index + 1,
+      deal.project,
+      deal.id,
+      deal.stageName,
+      clientName(deal),
+      deal.responsible,
+      personalId(deal),
+      valueOf(deal),
+      deal.contract_date ? fmtDay(deal.contract_date) : "",
+      deal.floor ?? "",
+      deal.apartment || deal.apartment_no || "",
+      deal.source,
+      deal.channelLabel,
+    ]),
+    ["ჯამი", "", "", "", "", "", "", Math.round(total * 100) / 100, "", "", "", "", ""],
+  ];
 }
