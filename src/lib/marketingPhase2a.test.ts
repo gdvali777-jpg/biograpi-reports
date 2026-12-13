@@ -5,11 +5,15 @@ import {
   buildCitizenship,
   buildCountry,
   buildFunnel,
+  buildLifecycle,
   buildRefusal,
   cohortLeadToSold,
   countStatus,
   daysBetween,
+  dealStatus,
+  median,
   soldCount,
+  statusPartitionSums,
   sumChannelLines,
 } from "./marketingAggregate";
 import { NOV_2026_ACCEPTANCE } from "./marketingBaseline";
@@ -23,9 +27,9 @@ import {
 } from "./marketingChannels";
 import { normalizeCitizenship, normalizeCountry } from "./marketingCitizenship";
 import { demoMarketingDeals } from "./marketingDemo";
-import { canOpenMarketingAnalytics, emptyMarketingDeal } from "./marketingDeals";
+import { attributionFlagsReady, canOpenMarketingAnalytics, emptyMarketingDeal, isMarketingCallback } from "./marketingDeals";
 import { stageFlags, WAITLIST_STAGE_IDS } from "./marketingFlags";
-import { defaultWeekMonday, weeksOverlappingMonth } from "./marketingPeriod";
+import { currentMarketingMonth, defaultWeekMonday, isPartialMonth, tbilisiToday, weeksOverlappingMonth } from "./marketingPeriod";
 
 const sql = readFileSync(new URL("../../supabase/migrations/20261214090000_marketing_phase2a_taxonomy_flags.sql", import.meta.url), "utf8");
 
@@ -57,8 +61,10 @@ describe("არხის რუკა", () => {
     expect(sourceChannel("CALL", "ზარი", "REPEAT_SALE")).toBe("existing_client");
     expect(sourceChannel("RC_GENERATOR", "გაყიდვების გენერატორი")).toBe("messenger");
     expect(channelGroup("messenger")).toBe("digital");
-    expect(sourceChannel("14", "Solo გადმომისამართება")).toBe("offline");
-    expect(sourceChannel("14", "Solo", "REPEAT_SALE")).toBe("offline");
+    expect(sourceChannel("14", "Solo გადმომისამართება")).toBe("solo");
+    expect(sourceChannel("14", "Solo", "REPEAT_SALE")).toBe("solo");
+    expect(channelGroup("solo")).toBe("solo");
+    expect(channelGroup("solo")).not.toBe("digital");
     expect(sourceChannel("CALLBACK", "უკუკავშირი")).toBe("website");
     expect(sourceChannel("7", "გარე რეკლამა")).toBe("offline");
   });
@@ -194,8 +200,10 @@ describe("კოჰორტა და არხის ჯამი", () => {
     const lines = buildChannels(created, contract);
     const sub = lines.find((line) => line.sub);
     expect(sub?.label).toBe("მათ შორის უკუკავშირი");
-    expect(sub?.leads).toBe(1);
+    expect(sub?.leads).toBe(2);
+    expect(sub?.anchor).toBe("cross");
     expect(sub?.contractSold).toBe(1);
+    expect(isMarketingCallback(created[2])).toBe(true);
     const sum = sumChannelLines(lines);
     expect(sum.leads).toBe(created.length);
     expect(sum.cohortSold).toBe(soldCount(created));
@@ -215,7 +223,7 @@ describe("კოჰორტა და არხის ჯამი", () => {
     expect(sum.cohortSold).toBe(totals.sold);
     expect(sum.contractSold).toBe(soldCount(contract));
     expect(totals.sold + totals.lost + totals.waitlist + totals.cancelled + totals.open).toBe(created.length);
-    expect(created.find((deal) => deal.source_id === "14")).toMatchObject({ attr_platform: "offline", is_excluded: true });
+    expect(created.find((deal) => deal.source_id === "14")).toMatchObject({ attr_platform: "solo", is_excluded: true, is_digital: false });
     expect(created.find((deal) => deal.source_id === "RC_GENERATOR")?.attr_platform).toBe("messenger");
     expect(created.find((deal) => deal.stage_id === "28")).toMatchObject({ is_waitlist: true, is_lost: false });
     expect(created.find((deal) => deal.stage_id === "45")).toMatchObject({ is_waitlist: true, is_lost: false });
@@ -229,7 +237,64 @@ describe("კოჰორტა და არხის ჯამი", () => {
     expect(cohortLeadToSold(created)).toBeCloseTo(totals.sold / created.length);
     expect(cohortLeadToSold(created)).not.toBeCloseTo(soldCount(contract) / created.length);
     const sub = lines.find((line) => line.sub);
-    expect(sub && sub.leads < (lines.find((line) => line.key === "website" && !line.sub)?.leads ?? 0)).toBe(true);
+    const callbackLeads = created.filter((deal) => deal.source_id === "CALLBACK").length;
+    expect(sub?.leads).toBe(callbackLeads);
+    expect(sub?.anchor).toBe("cross");
+    expect(sum.leads).toBe(created.length);
+    expect(statusPartitionSums(created)).toBe(true);
+    const unknown = buildRefusal([
+      emptyMarketingDeal(99, { stage_id: "99", is_lost: true, is_waitlist: false, is_cancelled: false, is_sold: false }),
+    ]);
+    expect(unknown.lost[0]?.label).toBe("უცნობი ეტაპი");
+    expect(unknown.lost[0]?.label).not.toBe("99");
+  });
+
+  it("is_excluded Solo არხის ჯამიდან არ იჭრება", () => {
+    const created = [
+      emptyMarketingDeal(1, { source_id: "14", attr_platform: "solo", is_excluded: true, is_digital: false, is_waitlist: false }),
+      emptyMarketingDeal(2, { source_id: "1", attr_platform: "offline", is_excluded: false, is_waitlist: false, is_booked: true }),
+    ];
+    const lines = buildChannels(created, []);
+    expect(lines.find((line) => line.key === "solo" && !line.sub)?.leads).toBe(1);
+    expect(sumChannelLines(lines).leads).toBe(created.length);
+    expect(sumChannelLines(lines).booked).toBe(1);
+    expect(countStatus(created).leads).toBe(2);
+  });
+
+  it("CALLBACK source ითვლება არხის მიუხედავად და ჯამში არ ემატება", () => {
+    const created = Array.from({ length: 8 }, (_, index) => emptyMarketingDeal(index + 1, {
+      source_id: "CALLBACK",
+      info_channel: "FB",
+      attr_platform: index === 7 ? "meta" : "website",
+      is_waitlist: false,
+    }));
+    const lines = buildChannels(created, []);
+    const sub = lines.find((line) => line.sub);
+    expect(sub?.leads).toBe(8);
+    expect(sub?.anchor).toBe("cross");
+    expect(sumChannelLines(lines).leads).toBe(8);
+    expect(sumChannelLines(lines).leads).not.toBe(16);
+    const onlyWeb = created.slice(0, 7);
+    expect(buildChannels(onlyWeb, []).find((line) => line.sub)?.anchor).toBe("website");
+  });
+
+  it("სტატუსის პრიორიტეტი ერთია და ჯამი ლიდებს უდრის", () => {
+    const mixed = emptyMarketingDeal(1, { is_sold: true, is_lost: true, is_cancelled: true, is_waitlist: true, is_trash: true });
+    expect(dealStatus(mixed)).toBe("cancelled");
+    expect(soldCount([mixed])).toBe(0);
+    expect(statusPartitionSums([mixed, emptyMarketingDeal(2, { is_waitlist: false, is_sold: true })])).toBe(true);
+    expect(median([1, 2, 100])).toBe(2);
+    expect(buildLifecycle([
+      emptyMarketingDeal(1, { is_sold: true, is_waitlist: false, date_create_tbilisi: "2026-12-01", contract_date: "2026-12-02", attr_platform: "meta" }),
+      emptyMarketingDeal(2, { is_sold: true, is_waitlist: false, date_create_tbilisi: "2026-12-01", contract_date: "2026-12-03", attr_platform: "meta" }),
+      emptyMarketingDeal(3, { is_sold: true, is_waitlist: false, date_create_tbilisi: "2026-12-01", contract_date: "2026-12-11", attr_platform: "meta" }),
+    ]).medianCycle).toBe(2);
+  });
+
+  it("ძველი RPC is_waitlist-ის გარეშე მზად არ არის", () => {
+    expect(attributionFlagsReady([])).toBe(true);
+    expect(attributionFlagsReady([emptyMarketingDeal(1, { is_waitlist: false })])).toBe(true);
+    expect(attributionFlagsReady([emptyMarketingDeal(1, { is_waitlist: undefined })])).toBe(false);
   });
 
   it("ხელშეკრულების დღეები უარყოფითს არ საშუალებს", () => {
@@ -243,7 +308,13 @@ describe("კვირა", () => {
     const weeks = weeksOverlappingMonth("2026-12");
     expect(weeks[0]).toMatchObject({ monday: "2026-11-30", sunday: "2026-12-06" });
     expect(weeks.map((week) => week.monday)).toContain("2026-12-07");
-    expect(defaultWeekMonday("2026-12")).toBe("2026-12-07");
+    const now = new Date("2026-12-13T08:00:00Z");
+    expect(tbilisiToday(now)).toBe("2026-12-13");
+    expect(currentMarketingMonth(now)).toBe("2026-12");
+    expect(isPartialMonth("2026-12", now)).toBe(true);
+    expect(isPartialMonth("2026-11", now)).toBe(false);
+    expect(defaultWeekMonday("2026-12", now)).toBe("2026-12-07");
+    expect(defaultWeekMonday("2026-11", now)).toBe("2026-11-30");
   });
 });
 
@@ -282,7 +353,9 @@ describe("phase 2a მიგრაცია", () => {
     expect(sql).not.toContain("|ვებ|");
     expect(sql).toContain("when p_source_id = 'RC_GENERATOR' then 'messenger'");
     expect(sql).toContain("when p_source_id = '21' then 'whatsapp'");
-    expect(sql).toContain("when p_source_id = '14' then 'offline'");
+    expect(sql).toContain("when p_source_id = '14' then 'solo'");
+    expect(sql).toContain("offline 141");
+    expect(sql).not.toContain("when p_source_id = '14' then 'offline'");
     expect(sql).toContain("'CALLBACK'");
     expect(sql).toContain("REPEAT_SALE");
     expect(sql).toContain("'UC_HCPVXX', 'STORE'");

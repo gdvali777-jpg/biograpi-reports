@@ -23,7 +23,7 @@ export function MarketingPage({ tab }: { tab: string }) {
 
   const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "digital") as Tab;
   const head = t === "analytics"
-    ? { title: "მარკეტინგის ანალიტიკა", sub: "კოჰორტა შექმნის თარიღით · გაყიდვა ხელშეკრულების თარიღით · USD" }
+    ? { title: "მარკეტინგის ანალიტიკა", sub: "ლიდი — შექმნის თარიღი. კოჰორტის გაყიდვა — იმავე ლიდების ხელშეკრულება. ხელშეკრულებით გაყიდვა — ხელშეკრულების თარიღი. USD" }
     : { title: "მარკეტინგი", sub: "დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა" };
 
   return (

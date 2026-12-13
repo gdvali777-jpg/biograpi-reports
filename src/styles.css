@@ -567,10 +567,12 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
   .defect-desktop { display: none; }
   .defect-mobile { display: grid; gap: 10px; min-width: 0; max-width: 100%; }
   .defect-block, .defect-block .card, .defect-block .filters { min-width: 0; max-width: 100%; }
-  .mkt-kpis, .mkt-kpis-2, .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }
+  .mkt-kpis, .mkt-kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }
   .mkt-funnel-row { grid-template-columns: minmax(0, 1fr); }
-  .mkt-kpi .value { font-size: 24px; }
+  .mkt-kpi .value { font-size: 22px; }
   .mkt-chart { height: 240px; }
+  .mkt-scroll-hint, .mkt-values { display: grid; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .source-sheet { scroll-behavior: auto; }
@@ -607,17 +609,21 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .mkt-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; min-width: 0; }
 .mkt-controls .field { min-width: 0; }
 .mkt-controls .input { max-width: 100%; }
+.mkt .seg button { min-height: 44px; padding: 0 16px; }
 .mkt .seg button.on { background: #058a9c; color: #fff; }
 .mkt-badge {
-  display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 999px;
-  background: #058a9c; color: #fff; font-weight: 800; font-size: 12px;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px;
+  background: transparent; color: var(--text); border: 1.5px dashed var(--line); font-weight: 700; font-size: 13px;
 }
 .mkt-live, .mkt-note { margin: 0 0 12px; color: var(--text-2); overflow-wrap: anywhere; }
-.mkt-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; min-width: 0; max-width: 100%; }
+.mkt-pills {
+  display: flex; flex-wrap: nowrap; gap: 6px; margin: 0 0 16px; min-width: 0; max-width: 100%;
+  overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+}
 .mkt-pills button {
   border: 1px solid var(--line); background: var(--surface); color: var(--bl-black-80);
-  font: inherit; font-weight: 700; font-size: 13px; border-radius: 999px; padding: 8px 12px;
-  cursor: pointer; max-width: 100%;
+  font: inherit; font-weight: 700; font-size: 13px; border-radius: 999px; padding: 0 14px;
+  min-height: 44px; cursor: pointer; flex: none; scroll-snap-align: start;
 }
 .mkt-pills button.on { background: #058a9c; border-color: #058a9c; color: #fff; }
 .mkt-mini {
@@ -640,6 +646,12 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .mkt-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 .mkt-chart { width: 100%; min-width: 0; height: 280px; overflow: hidden; }
 .mkt-scroll { overflow-x: auto; max-width: 100%; min-width: 0; }
+.mkt-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mkt-scroll-hint, .mkt-values { display: none; margin: 8px 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: 12px; }
+.mkt-stage { position: relative; min-height: 80px; min-width: 0; }
+.mkt-busy { min-height: 120px; display: grid; place-items: center; font-weight: 800; color: var(--text-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.mkt-side li.mkt-sub { margin-left: 18px; background: transparent; }
 .mkt-table { min-width: 680px; }
 .mkt-sub td:first-child { padding-left: 28px; color: var(--text-2); font-weight: 700; }
 .mkt-funnel { display: grid; gap: 10px; }

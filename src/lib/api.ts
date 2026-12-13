@@ -466,7 +466,13 @@ export const api = {
   },
 
   async marketingDeals(from: string, to: string, dateMode: MarketingDateMode = "created") {
-    if (isDemo) return demoMarketingDeals(from, to, dateMode);
+    if (isDemo) {
+      const preview = new URLSearchParams(location.search).get("mkt");
+      if (preview === "slow") await new Promise((resolve) => setTimeout(resolve, 8000));
+      const rows = demoMarketingDeals(from, to, dateMode);
+      if (preview === "legacy") return rows.map((row) => ({ ...row, is_waitlist: undefined }));
+      return rows;
+    }
     return fetchMarketingDeals(from, to, dateMode);
   },
 };

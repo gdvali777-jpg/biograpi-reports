@@ -1,9 +1,9 @@
 import { normalizeProject } from "./brand";
-import { JUNK_STAGE_LABELS } from "./digitalSales";
+import { stageLabel as liveStageLabel, type StageNameMap } from "./digitalSales";
 import { weekOf } from "./overviewWeekly";
 import { normalizeCitizenship, normalizeCountry, summarizeNorm, type NormSummary } from "./marketingCitizenship";
 import { CHANNEL_ORDER, channelLabel, groupLabel, type ChannelKey } from "./marketingChannels";
-import { isWebsiteCallback, type MarketingDeal } from "./marketingDeals";
+import { isMarketingCallback, type MarketingDeal } from "./marketingDeals";
 import { shortDay } from "./marketingPeriod";
 
 export function ratio(part: number, whole: number): number | null {
@@ -16,14 +16,19 @@ export type DealStatus = "sold" | "lost" | "waitlist" | "cancelled" | "open";
 /** დანაყოფი: გაუქმება და მომლოდინე წაგებულსა და გაყიდვას წინ უსწრებს. */
 export function dealStatus(deal: Pick<MarketingDeal, "is_sold" | "is_lost" | "is_waitlist" | "is_cancelled">): DealStatus {
   if (deal.is_cancelled) return "cancelled";
-  if (deal.is_waitlist) return "waitlist";
+  if (deal.is_waitlist === true) return "waitlist";
   if (deal.is_sold) return "sold";
   if (deal.is_lost) return "lost";
   return "open";
 }
 
-export function soldCount(deals: readonly Pick<MarketingDeal, "is_sold">[]): number {
-  return deals.reduce((sum, deal) => sum + (deal.is_sold ? 1 : 0), 0);
+export function soldCount(deals: readonly MarketingDeal[]): number {
+  return deals.reduce((sum, deal) => sum + (dealStatus(deal) === "sold" ? 1 : 0), 0);
+}
+
+export function statusPartitionSums(deals: readonly MarketingDeal[]): boolean {
+  const totals = countStatus(deals);
+  return totals.sold + totals.lost + totals.waitlist + totals.cancelled + totals.open === totals.leads;
 }
 
 /** მხოლოდ კოჰორტის გაყიდვა / ლიდი. ხელშეკრულების გაყიდვა აქ არ შედის. */
@@ -58,7 +63,7 @@ export function countStatus(deals: readonly MarketingDeal[]): StatusTotals {
     if (deal.is_trash) out.trash += 1;
     if (deal.is_digital) out.digital += 1;
     if (deal.is_excluded) out.excluded += 1;
-    if (deal.is_sold && deal.price) out.revenue += deal.price;
+    if (dealStatus(deal) === "sold" && deal.price) out.revenue += deal.price;
   }
   return out;
 }
@@ -68,6 +73,8 @@ export type ChannelLine = {
   label: string;
   groupLabel: string;
   sub: boolean;
+  /** website = ყველა უკუკავშირი website-შია; cross = ნაწილი სხვა არხშია. ჯამში არც ერთი არ ემატება. */
+  anchor: "channel" | "website" | "cross";
   leads: number;
   booked: number;
   cohortSold: number;
@@ -83,12 +90,13 @@ function blankAcc(): Acc {
   return { leads: 0, booked: 0, cohortSold: 0, contractSold: 0, revenue: 0 };
 }
 
-function lineFrom(key: string, acc: Acc, sub: boolean): ChannelLine {
+function lineFrom(key: string, acc: Acc, sub: boolean, anchor: ChannelLine["anchor"] = "channel"): ChannelLine {
   return {
     key,
     label: sub ? "მათ შორის უკუკავშირი" : channelLabel(key),
     groupLabel: sub ? "" : groupLabel(key),
     sub,
+    anchor,
     leads: acc.leads,
     booked: acc.booked,
     cohortSold: acc.cohortSold,
@@ -110,44 +118,49 @@ export function buildChannels(created: readonly MarketingDeal[], contract: reado
     return row;
   };
   const callback = blankAcc();
+  let callbackOutside = false;
+  const noteCallback = (deal: MarketingDeal, kind: "created" | "contract") => {
+    if (!isMarketingCallback(deal)) return;
+    if ((deal.attr_platform || "unknown") !== "website") callbackOutside = true;
+    if (kind === "contract") {
+      if (dealStatus(deal) === "sold") callback.contractSold += 1;
+      return;
+    }
+    callback.leads += 1;
+    if (deal.is_booked) callback.booked += 1;
+    if (dealStatus(deal) === "sold") {
+      callback.cohortSold += 1;
+      if (deal.price) callback.revenue += deal.price;
+    }
+  };
   for (const deal of created) {
     const key = deal.attr_platform || "unknown";
     const row = touch(key);
     row.leads += 1;
     if (deal.is_booked) row.booked += 1;
-    if (deal.is_sold) {
+    if (dealStatus(deal) === "sold") {
       row.cohortSold += 1;
       if (deal.price) row.revenue += deal.price;
     }
-    if (isWebsiteCallback(deal)) {
-      callback.leads += 1;
-      if (deal.is_booked) callback.booked += 1;
-      if (deal.is_sold) {
-        callback.cohortSold += 1;
-        if (deal.price) callback.revenue += deal.price;
-      }
-    }
+    noteCallback(deal, "created");
   }
   for (const deal of contract) {
-    if (!deal.is_sold) continue;
     const key = deal.attr_platform || "unknown";
-    touch(key).contractSold += 1;
-    if (isWebsiteCallback(deal)) callback.contractSold += 1;
+    if (dealStatus(deal) === "sold") touch(key).contractSold += 1;
+    noteCallback(deal, "contract");
   }
   const ordered = [
     ...CHANNEL_ORDER.filter((key) => byKey.has(key)),
     ...[...byKey.keys()].filter((key) => !CHANNEL_ORDER.includes(key as ChannelKey)).sort(),
   ];
+  const showCallback = callback.leads + callback.booked + callback.cohortSold + callback.contractSold > 0;
+  const callbackLine = lineFrom("callback", callback, true, callbackOutside ? "cross" : "website");
   const lines: ChannelLine[] = [];
   for (const key of ordered) {
     lines.push(lineFrom(key, byKey.get(key) ?? blankAcc(), false));
-    if (key === "website" && (byKey.has("website") || callback.leads || callback.contractSold)) {
-      lines.push(lineFrom("website-callback", callback, true));
-    }
+    if (showCallback && !callbackOutside && key === "website") lines.push(callbackLine);
   }
-  if (!ordered.includes("website") && (callback.leads || callback.contractSold)) {
-    lines.push(lineFrom("website-callback", callback, true));
-  }
+  if (showCallback && (callbackOutside || !ordered.includes("website"))) lines.push(callbackLine);
   return lines;
 }
 
@@ -223,13 +236,13 @@ export function buildProducts(created: readonly MarketingDeal[], contract: reado
     const row = touch(normalizeProject(deal.project_raw));
     row.leads += 1;
     if (deal.is_booked) row.booked += 1;
-    if (deal.is_sold) {
+    if (dealStatus(deal) === "sold") {
       row.cohortSold += 1;
       if (deal.price) row.revenue += deal.price;
     }
   }
   for (const deal of contract) {
-    if (!deal.is_sold) continue;
+    if (dealStatus(deal) !== "sold") continue;
     touch(normalizeProject(deal.project_raw)).contractSold += 1;
   }
   return [...map.values()]
@@ -239,9 +252,8 @@ export function buildProducts(created: readonly MarketingDeal[], contract: reado
 
 export type ReasonLine = { stageId: string; label: string; count: number };
 
-function stageLabel(stageId: string): string {
-  if (stageId === "21") return "ნაგავი";
-  return JUNK_STAGE_LABELS[stageId] ?? stageId;
+function reasonLabel(stageId: string, stages?: StageNameMap): string {
+  return liveStageLabel(stageId === "—" ? "" : stageId, stages);
 }
 
 export type RefusalModel = {
@@ -253,28 +265,29 @@ export type RefusalModel = {
   waitlist: number;
 };
 
-export function buildRefusal(created: readonly MarketingDeal[]): RefusalModel {
+export function buildRefusal(created: readonly MarketingDeal[], stages?: StageNameMap): RefusalModel {
   const lost = new Map<string, number>();
   const cancelled = new Map<string, number>();
   let trash = 0;
   let waitlist = 0;
   for (const deal of created) {
     const stageId = (deal.stage_id ?? "").trim() || "—";
-    if (deal.is_waitlist) {
+    const status = dealStatus(deal);
+    if (status === "waitlist") {
       waitlist += 1;
       continue;
     }
-    if (deal.is_cancelled) {
+    if (status === "cancelled") {
       cancelled.set(stageId, (cancelled.get(stageId) ?? 0) + 1);
       continue;
     }
-    if (deal.is_lost) {
+    if (status === "lost") {
       lost.set(stageId, (lost.get(stageId) ?? 0) + 1);
       if (deal.is_trash) trash += 1;
     }
   }
   const toLines = (map: Map<string, number>) => [...map.entries()]
-    .map(([stageId, count]) => ({ stageId, label: stageLabel(stageId), count }))
+    .map(([stageId, count]) => ({ stageId, label: reasonLabel(stageId, stages), count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "ka"));
   const lostLines = toLines(lost);
   return {
@@ -311,6 +324,13 @@ function average(values: number[]): number | null {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 export type SpeedBucket = { key: string; label: string; count: number; shareOfLeads: number | null; shareOfSold: number | null };
 
 export type LifecycleChannel = {
@@ -320,12 +340,16 @@ export type LifecycleChannel = {
   cohortSold: number;
   waitlist: number;
   avgCycle: number | null;
+  medianCycle: number | null;
   avgToBook: number | null;
+  medianToBook: number | null;
 };
 
 export type LifecycleModel = {
   avgCycle: number | null;
+  medianCycle: number | null;
   avgToBook: number | null;
+  medianToBook: number | null;
   waitlist: number;
   soldWithoutDates: number;
   channels: LifecycleChannel[];
@@ -354,7 +378,8 @@ export function buildLifecycle(created: readonly MarketingDeal[]): LifecycleMode
       byKey.set(key, row);
     }
     row.leads += 1;
-    if (deal.is_waitlist) {
+    const status = dealStatus(deal);
+    if (status === "waitlist") {
       waitlist += 1;
       row.waitlist += 1;
     }
@@ -363,7 +388,7 @@ export function buildLifecycle(created: readonly MarketingDeal[]): LifecycleMode
       books.push(toBook);
       row.books.push(toBook);
     }
-    if (!deal.is_sold) continue;
+    if (status !== "sold") continue;
     row.cohortSold += 1;
     const cycle = daysBetween(deal.date_create_tbilisi, deal.contract_date);
     if (cycle == null) {
@@ -384,12 +409,16 @@ export function buildLifecycle(created: readonly MarketingDeal[]): LifecycleMode
       cohortSold: row.cohortSold,
       waitlist: row.waitlist,
       avgCycle: average(row.cycles),
+      medianCycle: median(row.cycles),
       avgToBook: average(row.books),
+      medianToBook: median(row.books),
     }))
     .sort((a, b) => b.leads - a.leads || a.label.localeCompare(b.label, "ka"));
   return {
     avgCycle: average(cycles),
+    medianCycle: median(cycles),
     avgToBook: average(books),
+    medianToBook: median(books),
     waitlist,
     soldWithoutDates,
     channels,
@@ -420,8 +449,8 @@ export function buildWeekly(created: readonly MarketingDeal[]): WeekPoint[] {
     if (!deal.date_create_tbilisi) continue;
     const row = touch(deal.date_create_tbilisi);
     row.leads += 1;
-    if (deal.is_sold) row.cohortSold += 1;
-    if (deal.is_waitlist) row.waitlist += 1;
+    if (dealStatus(deal) === "sold") row.cohortSold += 1;
+    if (dealStatus(deal) === "waitlist") row.waitlist += 1;
   }
   return [...map.values()].sort((a, b) => (a.week < b.week ? -1 : 1));
 }

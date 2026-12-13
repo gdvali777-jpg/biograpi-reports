@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
-import { Alert, Loading, useAsync } from "../../components/ui";
+import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
   buildChannels,
@@ -15,38 +15,36 @@ import {
   cohortLeadToSold,
   countStatus,
   sumChannelLines,
+  type ChannelLine,
 } from "../../lib/marketingAggregate";
 import { CHANNEL_COLOR } from "../../lib/marketingChannels";
-import { canOpenMarketingAnalytics } from "../../lib/marketingDeals";
+import { attributionFlagsReady, canOpenMarketingAnalytics, type MarketingDeal } from "../../lib/marketingDeals";
 import {
-  DEFAULT_MARKETING_MONTH,
+  addDays,
+  currentMarketingMonth,
   defaultWeekMonday,
+  isPartialMonth,
   monthBounds,
   monthLabel,
   previousRange,
+  tbilisiToday,
   weekRange,
   weeksOverlappingMonth,
 } from "../../lib/marketingPeriod";
+import { ANALYTICS_TABS, SOON_ANALYTICS_TABS, SOON_COPY, type AnalyticsTab } from "../../lib/marketingTabs";
 import { fmtMoney, fmtNum, fmtPct } from "../../lib/format";
+import type { StageNameMap } from "../../lib/digitalSales";
 import { axisProps, ChartTip } from "../sales/common";
 
-type AnalyticsTab = "overview" | "channels" | "funnel" | "products" | "refusal" | "lifecycle" | "demographics" | "cost" | "external" | "faq";
 type Grain = "month" | "week";
-
-const TABS: [AnalyticsTab, string][] = [
-  ["overview", "Overview"],
-  ["channels", "Channels"],
-  ["funnel", "Funnel"],
-  ["products", "Products"],
-  ["refusal", "Refusal Analysis"],
-  ["lifecycle", "Lifecycle"],
-  ["demographics", "Demographics"],
-  ["cost", "Cost / Revenue"],
-  ["external", "External Factors"],
-  ["faq", "FAQ & Objections"],
-];
-
-const SOON = new Set<AnalyticsTab>(["cost", "external", "faq"]);
+type Pack = {
+  created: MarketingDeal[];
+  contract: MarketingDeal[];
+  prevCreated: MarketingDeal[];
+  prevContract: MarketingDeal[];
+  from: string;
+  to: string;
+};
 
 const KPI_TONE = ["#058a9c", "#416ec3", "#b63a32", "#2e7d5e", "#c47c1a", "#7a5ea7", "#204037", "#24427e"];
 
@@ -57,31 +55,68 @@ export function MarketingAnalytics() {
 }
 
 function AnalyticsBody() {
-  const [month, setMonth] = useState(DEFAULT_MARKETING_MONTH);
+  const nowMonth = currentMarketingMonth();
+  const [month, setMonth] = useState(nowMonth);
   const [grain, setGrain] = useState<Grain>("month");
-  const [weekMonday, setWeekMonday] = useState(() => defaultWeekMonday(DEFAULT_MARKETING_MONTH));
+  const [weekMonday, setWeekMonday] = useState(() => defaultWeekMonday(nowMonth));
   const [tab, setTab] = useState<AnalyticsTab>("overview");
+  const keyNav = useRef(false);
   const weeks = useMemo(() => weeksOverlappingMonth(month), [month]);
+  const year = nowMonth.slice(0, 4);
 
   useEffect(() => {
     if (weeks.length && !weeks.some((week) => week.monday === weekMonday)) setWeekMonday(defaultWeekMonday(month));
   }, [month, weeks, weekMonday]);
 
+  useEffect(() => {
+    if (!keyNav.current) return;
+    keyNav.current = false;
+    document.getElementById(`mkt-tab-${tab}`)?.focus();
+  }, [tab]);
+
   const range = grain === "month" ? monthBounds(month) : weekRange(weekMonday);
   const prev = previousRange(grain, month, weekMonday);
-  const pack = useAsync(async () => {
-    const [created, contract, prevCreated, prevContract] = await Promise.all([
+  const [pack, setPack] = useState<{ loading: boolean; data?: Pack; error?: string }>({ loading: true });
+  const request = useRef(0);
+
+  useEffect(() => {
+    const id = ++request.current;
+    setPack((state) => ({ ...state, loading: true, error: undefined }));
+    Promise.all([
       api.marketingDeals(range.from, range.to, "created"),
       api.marketingDeals(range.from, range.to, "contract"),
       api.marketingDeals(prev.from, prev.to, "created"),
       api.marketingDeals(prev.from, prev.to, "contract"),
-    ]);
-    return { created, contract, prevCreated, prevContract };
+    ]).then(([created, contract, prevCreated, prevContract]) => {
+      if (id !== request.current) return;
+      setPack({ loading: false, data: { created, contract, prevCreated, prevContract, from: range.from, to: range.to } });
+    }).catch((error: unknown) => {
+      if (id !== request.current) return;
+      setPack({ loading: false, error: error instanceof Error ? error.message : String(error) });
+    });
   }, [range.from, range.to, prev.from, prev.to]);
 
-  const periodLabel = grain === "month"
-    ? monthLabel(month)
-    : (weeks.find((week) => week.monday === weekMonday)?.label ?? weekMonday);
+  const stages = useStageNames();
+  const fresh = pack.data && pack.data.from === range.from && pack.data.to === range.to && !pack.loading;
+  const partial = grain === "month"
+    ? isPartialMonth(month)
+    : tbilisiToday() >= weekMonday && tbilisiToday() < addDays(weekMonday, 6);
+  const periodLabel = grain === "month" ? monthLabel(month) : (weeks.find((week) => week.monday === weekMonday)?.label ?? weekMonday);
+  const soon = SOON_ANALYTICS_TABS.has(tab) ? SOON_COPY[tab as "cost" | "external" | "faq"] : null;
+
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const ids = ANALYTICS_TABS.map(([id]) => id);
+    const index = ids.indexOf(tab);
+    const move = (next: number) => {
+      event.preventDefault();
+      keyNav.current = true;
+      setTab(ids[(next + ids.length) % ids.length]);
+    };
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") move(index + 1);
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") move(index - 1);
+    if (event.key === "Home") move(-index);
+    if (event.key === "End") move(ids.length - 1 - index);
+  };
 
   return (
     <div className="mkt">
@@ -90,7 +125,7 @@ function AnalyticsBody() {
           <span className="hint">თვე</span>
           <select className="input" aria-label="თვე" value={month} onChange={(event) => setMonth(event.target.value)}>
             {Array.from({ length: 12 }, (_, index) => {
-              const value = `2026-${String(index + 1).padStart(2, "0")}`;
+              const value = `${year}-${String(index + 1).padStart(2, "0")}`;
               return <option key={value} value={value}>{monthLabel(value)}</option>;
             })}
           </select>
@@ -110,32 +145,64 @@ function AnalyticsBody() {
         <span className="mkt-badge">{periodLabel}</span>
         <span className="mkt-badge">USD</span>
       </div>
-      {month === DEFAULT_MARKETING_MONTH && <p className="mkt-live">დეკემბერი ცოცხალი თვეა — რიცხვები იცვლება.</p>}
-      <div className="mkt-pills" role="tablist" aria-label="ანალიტიკის ჩანართები">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
+      {partial && <p className="mkt-live">მიმდინარე პერიოდი არასრულია — სრულ წინა პერიოდთან შედარება არ ჩანს.</p>}
+      <div className="mkt-pills" role="tablist" aria-label="ანალიტიკის ჩანართები" onKeyDown={onTabKey}>
+        {ANALYTICS_TABS.map(([id, label]) => (
+          <button
+            key={id}
+            id={`mkt-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`mkt-panel-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            className={tab === id ? "on" : ""}
+            onClick={() => setTab(id)}
+          >
             {label}
-            {SOON.has(id) && <span className="mkt-mini">მალე</span>}
+            {SOON_ANALYTICS_TABS.has(id) && <span className="mkt-mini">მალე</span>}
           </button>
         ))}
       </div>
-      {pack.loading && !pack.data && <Loading text="ანალიტიკა იტვირთება…" />}
-      {pack.error && <Alert kind="err">{pack.error}</Alert>}
-      {pack.data && (
-        <AnalyticsTabs
-          tab={tab}
-          created={pack.data.created}
-          contract={pack.data.contract}
-          prevCreated={pack.data.prevCreated}
-          prevContract={pack.data.prevContract}
-          grain={grain}
-        />
-      )}
+      <div className="mkt-stage" aria-busy={pack.loading} id={`mkt-panel-${tab}`} role="tabpanel" aria-labelledby={`mkt-tab-${tab}`}>
+        {soon && <SoonPanel title={soon.title} text={soon.text} />}
+        {!soon && pack.error && <Alert kind="err">{pack.error}</Alert>}
+        {!soon && !pack.error && (pack.loading || !fresh) && <div className="mkt-busy" role="status">იტვირთება…</div>}
+        {!soon && fresh && pack.data && !attributionFlagsReady([...pack.data.created, ...pack.data.contract]) && (
+          <Alert kind="info">მიგრაცია ჯერ არ არის გაშვებული</Alert>
+        )}
+        {!soon && fresh && pack.data && attributionFlagsReady([...pack.data.created, ...pack.data.contract]) && pack.data.created.length === 0 && pack.data.contract.length === 0 && (
+          <p className="empty">ამ პერიოდში გარიგება არ არის.</p>
+        )}
+        {!soon && fresh && pack.data && attributionFlagsReady([...pack.data.created, ...pack.data.contract]) && (pack.data.created.length > 0 || pack.data.contract.length > 0) && (
+          <AnalyticsTabs tab={tab} pack={pack.data} stages={stages} grain={grain} compare={!partial} />
+        )}
+      </div>
     </div>
   );
 }
 
-function Delta({ now, was }: { now: number; was: number }) {
+function useStageNames(): StageNameMap | undefined {
+  const [names, setNames] = useState<StageNameMap>();
+  useEffect(() => {
+    let alive = true;
+    api.digitalStageNames().then((rows) => { if (alive) setNames(rows); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+  return names;
+}
+
+function SoonPanel({ title, text }: { title: string; text: string }) {
+  return (
+    <section className="card mkt-soon">
+      <div className="mkt-soon-top"><h3>{title}</h3><span className="pill warn">მალე</span></div>
+      <p>{text}</p>
+    </section>
+  );
+}
+
+function Delta({ now, was, compare }: { now: number; was: number; compare: boolean }) {
+  if (!compare) return null;
   if (!was) return <span className="muted">წინა პერიოდი 0</span>;
   const rel = (now - was) / was;
   const up = rel >= 0;
@@ -152,83 +219,103 @@ function Kpi({ label, value, foot, tone }: { label: string; value: string; foot?
   );
 }
 
-function SoonPanel({ title, text }: { title: string; text: string }) {
+function MktSortTh({ k, label, sort, setSort, right }: { k: string; label: string; sort: SortState; setSort: (s: SortState) => void; right?: boolean }) {
+  const on = sort.key === k;
   return (
-    <section className="card mkt-soon">
-      <div className="mkt-soon-top"><h3>{title}</h3><span className="pill warn">მალე</span></div>
-      <p>{text}</p>
-    </section>
+    <th className={right ? "sortable r" : "sortable"} aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+      <button type="button" className="sort-hit" onClick={() => setSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : -1 })}>
+        {label}{on ? <span aria-hidden="true">{sort.dir === 1 ? " ↑" : " ↓"}</span> : null}
+      </button>
+    </th>
   );
 }
 
-function AnalyticsTabs({
-  tab, created, contract, prevCreated, prevContract, grain,
-}: {
-  tab: AnalyticsTab;
-  created: Awaited<ReturnType<typeof api.marketingDeals>>;
-  contract: Awaited<ReturnType<typeof api.marketingDeals>>;
-  prevCreated: Awaited<ReturnType<typeof api.marketingDeals>>;
-  prevContract: Awaited<ReturnType<typeof api.marketingDeals>>;
-  grain: Grain;
-}) {
+function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <p className="mkt-scroll-hint">ცხრილი გვერდით იწევა</p>
+      <div className="mkt-scroll" tabIndex={0} role="region" aria-label={label}>{children}</div>
+    </>
+  );
+}
+
+function barLabel(value: unknown) {
+  const n = Number(value);
+  return Number.isFinite(n) && n !== 0 ? fmtNum(n) : "";
+}
+
+function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTab; pack: Pack; stages?: StageNameMap; grain: Grain; compare: boolean }) {
+  const { created, contract, prevCreated, prevContract } = pack;
   const totals = useMemo(() => countStatus(created), [created]);
   const prevTotals = useMemo(() => countStatus(prevCreated), [prevCreated]);
-  const contractSold = useMemo(() => contract.filter((deal) => deal.is_sold).length, [contract]);
-  const prevContractSold = useMemo(() => prevContract.filter((deal) => deal.is_sold).length, [prevContract]);
+  const contractSold = useMemo(() => countStatus(contract).sold, [contract]);
+  const prevContractSold = useMemo(() => countStatus(prevContract).sold, [prevContract]);
   const contractRevenue = useMemo(() => countStatus(contract).revenue, [contract]);
   const channels = useMemo(() => buildChannels(created, contract), [created, contract]);
   const channelSum = useMemo(() => sumChannelLines(channels), [channels]);
   const funnel = useMemo(() => buildFunnel(created, contract), [created, contract]);
   const products = useMemo(() => buildProducts(created, contract), [created, contract]);
-  const refusal = useMemo(() => buildRefusal(created), [created]);
+  const refusal = useMemo(() => buildRefusal(created, stages), [created, stages]);
   const life = useMemo(() => buildLifecycle(created), [created]);
-  const weeks = useMemo(() => buildWeekly(created), [created]);
+  const weekPoints = useMemo(() => buildWeekly(created), [created]);
   const citizenship = useMemo(() => buildCitizenship(created), [created]);
   const country = useMemo(() => buildCountry(created), [created]);
   const leadToSold = cohortLeadToSold(created);
-
-  if (tab === "cost") return <SoonPanel title="ხარჯი და შემოსავალი" text="სარეკლამო ხარჯი, CPL და ROAS ჯერ არ არის დაკავშირებული. ამ ჩანართზე ციფრებს არ ვაჩვენებთ." />;
-  if (tab === "external") return <SoonPanel title="გარე ფაქტორები" text="ბაზარი, იპოთეკა და ინფლაცია ჯერ არ არის დაკავშირებული. ციფრებს არ ვაჩვენებთ." />;
-  if (tab === "faq") return <SoonPanel title="შეკითხვები და წინააღმდეგობები" text="ზარების თემები და წინააღმდეგობები ჯერ არ არის დაკავშირებული. ციფრებს არ ვაჩვენებთ." />;
+  const [channelSort, setChannelSort] = useState<SortState>({ key: "leads", dir: -1 });
+  const [productSort, setProductSort] = useState<SortState>({ key: "leads", dir: -1 });
+  const [lostSort, setLostSort] = useState<SortState>({ key: "count", dir: -1 });
+  const [lifeSort, setLifeSort] = useState<SortState>({ key: "leads", dir: -1 });
+  const [citizenSort, setCitizenSort] = useState<SortState>({ key: "count", dir: -1 });
 
   if (tab === "overview") {
     const cards: { label: string; value: string; foot: ReactNode }[] = [
-      { label: "ლიდი", value: fmtNum(totals.leads), foot: <><span className="muted">წინა {fmtNum(prevTotals.leads)}</span> <Delta now={totals.leads} was={prevTotals.leads} /></> },
-      { label: "დაჯავშნილი", value: fmtNum(totals.booked), foot: <>ახლა ჯავშანზე {fmtNum(totals.currentlyBooked)} · <Delta now={totals.booked} was={prevTotals.booked} /></> },
-      { label: "გაყიდული (კოჰორტა)", value: fmtNum(totals.sold), foot: <>ლიდი→გაყიდვა {fmtPct(leadToSold)} · <Delta now={totals.sold} was={prevTotals.sold} /></> },
-      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <><Delta now={contractSold} was={prevContractSold} /> · ლიდებზე არ იყოფა</> },
-      { label: "ლიდი → ჯავშანი", value: fmtPct(totals.leads ? totals.booked / totals.leads : null), foot: "კოჰორტის დაჯავშნა" },
+      { label: "ლიდი", value: fmtNum(totals.leads), foot: <><span className="muted">წინა {fmtNum(prevTotals.leads)}</span> <Delta now={totals.leads} was={prevTotals.leads} compare={compare} /></> },
+      { label: "ოდესმე დაჯავშნილი", value: fmtNum(totals.booked), foot: <>ახლა ჯავშანზე {fmtNum(totals.currentlyBooked)} · <Delta now={totals.booked} was={prevTotals.booked} compare={compare} /></> },
+      { label: "გაყიდული (კოჰორტა)", value: fmtNum(totals.sold), foot: <>ლიდი→გაყიდვა {fmtPct(leadToSold)} · <Delta now={totals.sold} was={prevTotals.sold} compare={compare} /></> },
+      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <><Delta now={contractSold} was={prevContractSold} compare={compare} /> · ლიდებზე არ იყოფა</> },
+      { label: "ლიდი → ჯავშანი", value: fmtPct(totals.leads ? totals.booked / totals.leads : null), foot: "კოჰორტა, შექმნის თარიღი" },
       { label: "წაგებული", value: fmtNum(totals.lost), foot: <>მომლოდინის გარეშე · ნაგავი {fmtNum(totals.trash)}</> },
       { label: "მომლოდინე", value: fmtNum(totals.waitlist), foot: "ცალკე სტატუსი, წაგებულში არ შედის" },
-      { label: "გაუქმებული", value: fmtNum(totals.cancelled), foot: "ეტაპები 30, 31, 19" },
+      { label: "გაუქმება და ბინის ცვლილება", value: fmtNum(totals.cancelled), foot: "წაგებულსა და გაყიდვაში არ შედის" },
     ];
+    const channelBars = channels.filter((line) => !line.sub);
     return (
       <div className="mkt-stack">
-        <p className="mkt-note">ლიდი → გაყიდვა ითვლის მხოლოდ ამ კოჰორტის გაყიდვას ({fmtNum(totals.sold)} / {fmtNum(totals.leads)}). ხელშეკრულებით გაყიდული ({fmtNum(contractSold)}) სხვა პოპულაციაა.</p>
+        <p className="mkt-note">ლიდი ითვლება შექმნის თარიღით. ლიდი → გაყიდვა მხოლოდ ამ კოჰორტის გაყიდვაა ({fmtNum(totals.sold)} / {fmtNum(totals.leads)}). ხელშეკრულებით გაყიდული ({fmtNum(contractSold)}) ხელშეკრულების თარიღია და სხვა პოპულაციაა.</p>
         <div className="mkt-kpis">
           {cards.map((card, index) => <Kpi key={card.label} {...card} tone={KPI_TONE[index % KPI_TONE.length]} />)}
         </div>
         <div className="mkt-kpis mkt-kpis-2">
-          <Kpi label="შემოსავალი (კოჰორტა)" value={fmtMoney(totals.revenue, "USD")} tone="#2e7d5e" foot={<>ხელშეკრულებით {fmtMoney(contractRevenue, "USD")} · USD</>} />
+          <Kpi label="შემოსავალი (კოჰორტა)" value={fmtMoney(totals.revenue, "USD")} tone="#2e7d5e" foot={<>ხელშეკრულების თარიღით {fmtMoney(contractRevenue, "USD")} · USD</>} />
           <Kpi label="ციფრული ლიდი" value={fmtNum(totals.digital)} tone="#058a9c" foot={`გამორიცხული ${fmtNum(totals.excluded)} · არხის ჯამს არ ცვლის`} />
         </div>
         <div className="mkt-split">
           <section className="card">
             <h3>{grain === "week" ? "კვირის კოჰორტა" : "კვირეები — შექმნის კვირა"}</h3>
-            <p className="sub">გაყიდვა იმ კვირის ლიდების კოჰორტაა, ხელშეკრულების კვირა არა.</p>
-            {weeks.length ? (
-              <div className="mkt-chart">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weeks} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid stroke="#eee7cf" vertical={false} />
-                    <XAxis dataKey="label" {...axisProps} />
-                    <YAxis {...axisProps} allowDecimals={false} width={32} />
-                    <Tooltip content={<ChartTip />} />
-                    <Bar dataKey="leads" name="ლიდი" fill="#058a9c" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="cohortSold" name="გაყიდული (კოჰორტა)" fill="#2e7d5e" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+            <p className="sub">გაყიდვა იმ კვირის ლიდების კოჰორტაა, ხელშეკრულების კვირა არა. პირველი და ბოლო კვირა შეიძლება თვის მიღმა გაგრძელდეს და არასრული იყოს.</p>
+            {weekPoints.length ? (
+              <>
+                <div className="mkt-chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={weekPoints} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke="#eee7cf" vertical={false} />
+                      <XAxis dataKey="label" {...axisProps} />
+                      <YAxis {...axisProps} allowDecimals={false} width={32} />
+                      <Tooltip content={<ChartTip />} />
+                      <Legend />
+                      <Bar dataKey="leads" name="ლიდი" fill="#058a9c" radius={[4, 4, 0, 0]}>
+                        <LabelList dataKey="leads" position="top" formatter={barLabel} />
+                      </Bar>
+                      <Bar dataKey="cohortSold" name="გაყიდული (კოჰორტა)" fill="#2e7d5e" radius={[4, 4, 0, 0]}>
+                        <LabelList dataKey="cohortSold" position="top" formatter={barLabel} />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <ul className="mkt-values">
+                  {weekPoints.map((point) => <li key={point.week}><b>{point.label}</b> ლიდი {fmtNum(point.leads)}, გაყიდული (კოჰორტა) {fmtNum(point.cohortSold)}</li>)}
+                </ul>
+              </>
             ) : <p className="muted">ამ პერიოდში შექმნილი გარიგება არ არის.</p>}
           </section>
           <section className="card">
@@ -236,16 +323,21 @@ function AnalyticsTabs({
             <p className="sub">ჯამი {fmtNum(channelSum.leads)} ლიდი · უკუკავშირი ჯამში არ ემატება.</p>
             <div className="mkt-chart">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={channels.filter((line) => !line.sub)} layout="vertical" margin={{ top: 4, right: 12, left: 8, bottom: 0 }}>
+                <BarChart data={channelBars} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="label" width={108} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip content={<ChartTip />} />
+                  <Legend />
                   <Bar dataKey="leads" name="ლიდი" radius={[0, 4, 4, 0]} barSize={14}>
-                    {channels.filter((line) => !line.sub).map((line) => <Cell key={line.key} fill={CHANNEL_COLOR[line.key] ?? "#9a9083"} />)}
+                    {channelBars.map((line) => <Cell key={line.key} fill={CHANNEL_COLOR[line.key] ?? "#9a9083"} />)}
+                    <LabelList dataKey="leads" position="right" formatter={barLabel} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            <ul className="mkt-values">
+              {channelBars.map((line) => <li key={line.key}><b>{line.label}</b> ლიდი {fmtNum(line.leads)}</li>)}
+            </ul>
           </section>
         </div>
       </div>
@@ -253,22 +345,31 @@ function AnalyticsTabs({
   }
 
   if (tab === "channels") {
+    const parents = sortRows(channels.filter((line) => !line.sub), channelSort, (row, key) => row[key as keyof ChannelLine]);
+    const sub = channels.find((line) => line.sub);
+    const ordered = parents.flatMap((line) => (sub && sub.anchor === "website" && line.key === "website" ? [line, sub] : [line]));
+    if (sub && sub.anchor === "cross") ordered.push(sub);
     return (
       <section className="card">
         <h3>არხები</h3>
-        <p className="sub">ლიდი→გაყიდვა მხოლოდ კოჰორტაა. «მათ შორის უკუკავშირი» website-ის ნაწილია და ჯამში მეორედ არ ემატება. ჯამი: {fmtNum(channelSum.leads)} ლიდი · {fmtNum(channelSum.cohortSold)} კოჰორტის გაყიდვა · {fmtNum(channelSum.contractSold)} ხელშეკრულებით.</p>
-        <div className="mkt-scroll">
+        <p className="sub">ლიდი — შექმნის თარიღი. ლიდი→გაყიდვა მხოლოდ კოჰორტაა. უკუკავშირი source CALLBACK-ია, არხის მიუხედავად, და ჯამში არ ემატება. ჯამი: {fmtNum(channelSum.leads)} ლიდი · {fmtNum(channelSum.cohortSold)} კოჰორტის გაყიდვა · {fmtNum(channelSum.contractSold)} ხელშეკრულების თარიღით.</p>
+        <ScrollTable label="არხების ცხრილი, ჰორიზონტალურად იწევა">
           <table className="t mkt-table">
             <thead>
               <tr>
-                <th>არხი</th><th>ჯგუფი</th><th className="r">ლიდი</th><th className="r">დაჯავშნილი</th>
-                <th className="r">გაყიდული (კოჰორტა)</th><th className="r">ლიდი→გაყიდვა</th><th className="r">გაყიდული ხელშ.</th>
+                <MktSortTh k="label" label="არხი" sort={channelSort} setSort={setChannelSort} />
+                <MktSortTh k="groupLabel" label="ჯგუფი" sort={channelSort} setSort={setChannelSort} />
+                <MktSortTh k="leads" label="ლიდი" sort={channelSort} setSort={setChannelSort} right />
+                <MktSortTh k="booked" label="ოდესმე დაჯავშნილი" sort={channelSort} setSort={setChannelSort} right />
+                <MktSortTh k="cohortSold" label="გაყიდული (კოჰორტა)" sort={channelSort} setSort={setChannelSort} right />
+                <MktSortTh k="leadToSold" label="ლიდი→გაყიდვა" sort={channelSort} setSort={setChannelSort} right />
+                <MktSortTh k="contractSold" label="გაყიდული ხელშეკრულებით" sort={channelSort} setSort={setChannelSort} right />
               </tr>
             </thead>
             <tbody>
-              {channels.map((line) => (
+              {ordered.map((line) => (
                 <tr key={`${line.key}-${line.sub ? "sub" : "row"}`} className={line.sub ? "mkt-sub" : ""}>
-                  <td>{line.label}</td>
+                  <td>{line.sub && <span className="sr-only">ქვეჯამი, ჯამში არ შედის. </span>}{line.label}</td>
                   <td>{line.groupLabel}</td>
                   <td className="r">{fmtNum(line.leads)}</td>
                   <td className="r">{fmtNum(line.booked)}</td>
@@ -284,12 +385,12 @@ function AnalyticsTabs({
                 <td className="r">{fmtNum(channelSum.leads)}</td>
                 <td className="r">{fmtNum(channelSum.booked)}</td>
                 <td className="r">{fmtNum(channelSum.cohortSold)}</td>
-                <td className="r">{fmtPct(cohortLeadToSold(created))}</td>
+                <td className="r">{fmtPct(leadToSold)}</td>
                 <td className="r">{fmtNum(channelSum.contractSold)}</td>
               </tr>
             </tfoot>
           </table>
-        </div>
+        </ScrollTable>
       </section>
     );
   }
@@ -297,21 +398,14 @@ function AnalyticsTabs({
   if (tab === "funnel") {
     const steps = [
       { label: "ლიდი", value: funnel.leads, color: "#058a9c" },
-      { label: "დაჯავშნილი", value: funnel.booked, color: "#416ec3" },
-      { label: "გაყიდული (კოჰორტა)", value: funnel.cohortSold, color: "#2e7d5e" },
+      { label: "ოდესმე დაჯავშნილი", value: funnel.booked, color: "#416ec3" },
+      { label: "გაყიდული", value: funnel.cohortSold, color: "#2e7d5e" },
     ];
-    const sides = [
-      ["წაგებული", funnel.lost],
-      ["მათ შორის ნაგავი", funnel.trash],
-      ["მომლოდინე", funnel.waitlist],
-      ["გაუქმებული", funnel.cancelled],
-      ["ღია", funnel.open],
-    ] as const;
     return (
       <div className="mkt-split">
         <section className="card">
-          <h3>ფანელი</h3>
-          <p className="sub">ლიდი→გაყიდვა {fmtPct(funnel.leadToSold)} · ჯავშანი→გაყიდვა {fmtPct(funnel.bookedToSold)}. ორივე კოჰორტაა.</p>
+          <h3>გამარტივებული ძაბრი</h3>
+          <p className="sub">ლიდი → ოდესმე დაჯავშნილი → გაყიდული (შექმნის თვის კოჰორტა)</p>
           <div className="mkt-funnel">
             {steps.map((step) => (
               <div key={step.label} className="mkt-funnel-row">
@@ -323,16 +417,19 @@ function AnalyticsTabs({
               </div>
             ))}
           </div>
-          <p className="mkt-note">ყველაზე დიდი ვარდნა: {funnel.dropToBooked >= funnel.dropToSold ? `ლიდი → ჯავშანი, ${fmtNum(funnel.dropToBooked)} გარიგება` : `ჯავშანი → გაყიდვა, ${fmtNum(funnel.dropToSold)} გარიგება`}.</p>
-          <p className="mkt-note">ხელშეკრულებით გაყიდული: {fmtNum(funnel.contractSold)}. ეს სხვა პოპულაციაა და {fmtNum(funnel.leads)} ლიდზე არ იყოფა.</p>
+          <p className="mkt-note">ყველაზე დიდი ვარდნა: {funnel.dropToBooked >= funnel.dropToSold ? `ლიდი → ოდესმე დაჯავშნილი, ${fmtNum(funnel.dropToBooked)} გარიგება` : `ოდესმე დაჯავშნილი → გაყიდული, ${fmtNum(funnel.dropToSold)} გარიგება`}.</p>
+          <p className="mkt-note">ხელშეკრულების თარიღით გაყიდული: {fmtNum(funnel.contractSold)}. ეს სხვა პოპულაციაა და {fmtNum(funnel.leads)} ლიდზე არ იყოფა.</p>
         </section>
         <section className="card">
           <h3>სტატუსები</h3>
-          <p className="sub">წაგებული, მომლოდინე, გაუქმებული და ღია ერთმანეთს არ ფარავს. ნაგავი წაგებულის ნაწილია.</p>
+          <p className="sub">გაყიდული, წაგებული, მომლოდინე, გაუქმება და ღია ერთმანეთს არ ფარავს და ლიდების ჯამია. ნაგავი წაგებულის ნაწილია.</p>
           <ul className="mkt-side">
-            {sides.map(([label, value]) => (
-              <li key={label}><span>{label}</span><b className="num">{fmtNum(value)}</b></li>
-            ))}
+            <li><span>გაყიდული</span><b className="num">{fmtNum(funnel.cohortSold)}</b></li>
+            <li><span>წაგებული</span><b className="num">{fmtNum(funnel.lost)}</b></li>
+            <li className="mkt-sub"><span><span className="sr-only">ქვეჯამი. </span>მათ შორის ნაგავი</span><b className="num">{fmtNum(funnel.trash)}</b></li>
+            <li><span>მომლოდინე</span><b className="num">{fmtNum(funnel.waitlist)}</b></li>
+            <li><span>გაუქმება და ბინის ცვლილება</span><b className="num">{fmtNum(funnel.cancelled)}</b></li>
+            <li><span>ღია</span><b className="num">{fmtNum(funnel.open)}</b></li>
           </ul>
         </section>
       </div>
@@ -340,21 +437,26 @@ function AnalyticsTabs({
   }
 
   if (tab === "products") {
+    const rows = sortRows(products, productSort, (row, key) => row[key as keyof typeof row]);
     return (
       <section className="card">
         <h3>პროექტები</h3>
-        <p className="sub">{fmtNum(products.length)} პროექტი · კონვერსია კოჰორტის გაყიდვაა.</p>
-        <div className="mkt-scroll">
+        <p className="sub">{fmtNum(products.length)} პროექტი. ლიდი და კოჰორტის გაყიდვა — შექმნის თარიღი. გაყიდული ხელშეკრულებით — ხელშეკრულების თარიღი, ლიდებზე არ იყოფა.</p>
+        <ScrollTable label="პროექტების ცხრილი, ჰორიზონტალურად იწევა">
           <table className="t mkt-table">
             <thead>
               <tr>
-                <th>პროექტი</th><th className="r">ლიდი</th><th className="r">დაჯავშნილი</th>
-                <th className="r">გაყიდული (კოჰორტა)</th><th className="r">ლიდი→გაყიდვა</th>
-                <th className="r">შემოსავალი</th><th className="r">გაყიდული ხელშ.</th>
+                <MktSortTh k="project" label="პროექტი" sort={productSort} setSort={setProductSort} />
+                <MktSortTh k="leads" label="ლიდი" sort={productSort} setSort={setProductSort} right />
+                <MktSortTh k="booked" label="ოდესმე დაჯავშნილი" sort={productSort} setSort={setProductSort} right />
+                <MktSortTh k="cohortSold" label="გაყიდული (კოჰორტა)" sort={productSort} setSort={setProductSort} right />
+                <MktSortTh k="leadToSold" label="ლიდი→გაყიდვა" sort={productSort} setSort={setProductSort} right />
+                <MktSortTh k="revenue" label="შემოსავალი" sort={productSort} setSort={setProductSort} right />
+                <MktSortTh k="contractSold" label="გაყიდული ხელშეკრულებით" sort={productSort} setSort={setProductSort} right />
               </tr>
             </thead>
             <tbody>
-              {products.map((row) => (
+              {rows.map((row) => (
                 <tr key={row.project}>
                   <td>{row.project}</td>
                   <td className="r">{fmtNum(row.leads)}</td>
@@ -367,37 +469,42 @@ function AnalyticsTabs({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       </section>
     );
   }
 
   if (tab === "refusal") {
+    const lost = sortRows(refusal.lost, lostSort, (row, key) => row[key as keyof typeof row]);
     return (
       <div className="mkt-stack">
         <section className="card">
           <h3>წაგების მიზეზები</h3>
-          <p className="sub">სულ {fmtNum(refusal.lostTotal)}. მომლოდინე ({fmtNum(refusal.waitlist)}) აქ არ შედის. ნაგავი ({fmtNum(refusal.trash)}) წაგებულში რჩება. «კარგი ლიდი» (LOSE) წაგებულია.</p>
-          {refusal.lost.length ? (
-            <div className="mkt-scroll">
+          <p className="sub">შექმნის თარიღის კოჰორტა. სულ {fmtNum(refusal.lostTotal)}. მომლოდინე ({fmtNum(refusal.waitlist)}) აქ არ შედის. ნაგავი ({fmtNum(refusal.trash)}) წაგებულში რჩება.</p>
+          {lost.length ? (
+            <ScrollTable label="წაგების მიზეზების ცხრილი, ჰორიზონტალურად იწევა">
               <table className="t mkt-table">
-                <thead><tr><th>მიზეზი</th><th className="r">რაოდენობა</th><th className="r">წილი</th></tr></thead>
+                <thead>
+                  <tr>
+                    <MktSortTh k="label" label="მიზეზი" sort={lostSort} setSort={setLostSort} />
+                    <MktSortTh k="count" label="რაოდენობა" sort={lostSort} setSort={setLostSort} right />
+                  </tr>
+                </thead>
                 <tbody>
-                  {refusal.lost.map((row) => (
+                  {lost.map((row) => (
                     <tr key={row.stageId}>
                       <td>{row.label}</td>
                       <td className="r">{fmtNum(row.count)}</td>
-                      <td className="r">{fmtPct(refusal.lostTotal ? row.count / refusal.lostTotal : null)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollTable>
           ) : <p className="muted">ამ პერიოდში წაგებული გარიგება არ არის.</p>}
         </section>
         <section className="card">
-          <h3>გაუქმება</h3>
-          <p className="sub">ეტაპები 30, 31 და 19. ეს ბლოკი წაგების მიზეზებს არ ერევა და გაყიდვაშიც არ ითვლება. სულ {fmtNum(refusal.cancelledTotal)}.</p>
+          <h3>გაუქმება და ბინის ცვლილება</h3>
+          <p className="sub">შექმნის თარიღის კოჰორტა. ეს ბლოკი წაგების მიზეზებს არ ერევა და გაყიდვაშიც არ ითვლება. სულ {fmtNum(refusal.cancelledTotal)}.</p>
           {refusal.cancelled.length ? (
             <ul className="mkt-side">
               {refusal.cancelled.map((row) => (
@@ -411,13 +518,15 @@ function AnalyticsTabs({
   }
 
   if (tab === "lifecycle") {
+    const rows = sortRows(life.channels, lifeSort, (row, key) => row[key as keyof typeof row]);
+    const days = (value: number | null) => (value == null ? "—" : value.toFixed(1));
     return (
       <div className="mkt-stack">
-        <p className="mkt-note">ეტაპებს შორის დღეები ამ მონაცემში არ არის. ნაჩვენებია შექმნიდან ჯავშნამდე და შექმნიდან ხელშეკრულებამდე, მხოლოდ კოჰორტაზე.</p>
+        <p className="mkt-note">შექმნის თარიღიდან ჯავშნამდე და შექმნიდან ხელშეკრულებამდე, მხოლოდ კოჰორტაზე. ეტაპებს შორის დღეები ამ მონაცემში არ არის.</p>
         <div className="mkt-kpis">
-          <Kpi label="სრული ციკლი" value={life.avgCycle == null ? "—" : `${life.avgCycle.toFixed(1)} დღე`} tone="#2e7d5e" foot="გაყიდული კოჰორტა" />
-          <Kpi label="შექმნა → ჯავშანი" value={life.avgToBook == null ? "—" : `${life.avgToBook.toFixed(1)} დღე`} tone="#416ec3" foot="სადაც ჯავშნის დროა" />
-          <Kpi label="მომლოდინე" value={fmtNum(life.waitlist)} tone="#c47c1a" foot="ცალკე სტატუსი, ციკლის საშუალოში არ შედის" />
+          <Kpi label="სრული ციკლი" value={days(life.avgCycle) === "—" ? "—" : `${days(life.avgCycle)} დღე`} tone="#2e7d5e" foot={`მედიანა ${days(life.medianCycle)} დღე`} />
+          <Kpi label="შექმნა → ჯავშანი" value={days(life.avgToBook) === "—" ? "—" : `${days(life.avgToBook)} დღე`} tone="#416ec3" foot={`მედიანა ${days(life.medianToBook)} დღე`} />
+          <Kpi label="მომლოდინე" value={fmtNum(life.waitlist)} tone="#c47c1a" foot="ცალკე სტატუსი, საშუალოში არ შედის" />
           <Kpi label="თარიღის გარეშე გაყიდვა" value={fmtNum(life.soldWithoutDates)} tone="#9a9083" foot="საშუალოში არ შედის" />
         </div>
         <section className="card">
@@ -434,28 +543,32 @@ function AnalyticsTabs({
         </section>
         <section className="card">
           <h3>არხის მიხედვით</h3>
-          <div className="mkt-scroll">
+          <ScrollTable label="ციკლის ცხრილი, ჰორიზონტალურად იწევა">
             <table className="t mkt-table">
               <thead>
                 <tr>
-                  <th>არხი</th><th className="r">ლიდი</th><th className="r">გაყიდული</th><th className="r">მომლოდინე</th>
-                  <th className="r">ციკლი, დღე</th><th className="r">ჯავშნამდე, დღე</th>
+                  <MktSortTh k="label" label="არხი" sort={lifeSort} setSort={setLifeSort} />
+                  <MktSortTh k="leads" label="ლიდი" sort={lifeSort} setSort={setLifeSort} right />
+                  <MktSortTh k="cohortSold" label="გაყიდული" sort={lifeSort} setSort={setLifeSort} right />
+                  <MktSortTh k="waitlist" label="მომლოდინე" sort={lifeSort} setSort={setLifeSort} right />
+                  <MktSortTh k="avgCycle" label="საშუალო ციკლი" sort={lifeSort} setSort={setLifeSort} right />
+                  <MktSortTh k="medianCycle" label="მედიანა ციკლი" sort={lifeSort} setSort={setLifeSort} right />
                 </tr>
               </thead>
               <tbody>
-                {life.channels.map((row) => (
+                {rows.map((row) => (
                   <tr key={row.key}>
                     <td>{row.label}</td>
                     <td className="r">{fmtNum(row.leads)}</td>
                     <td className="r">{fmtNum(row.cohortSold)}</td>
                     <td className="r">{fmtNum(row.waitlist)}</td>
-                    <td className="r">{row.avgCycle == null ? "—" : row.avgCycle.toFixed(1)}</td>
-                    <td className="r">{row.avgToBook == null ? "—" : row.avgToBook.toFixed(1)}</td>
+                    <td className="r">{days(row.avgCycle)}</td>
+                    <td className="r">{days(row.medianCycle)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </section>
       </div>
     );
@@ -463,10 +576,11 @@ function AnalyticsTabs({
 
   const citizenBars = citizenship.rows.filter((row) => row.kind !== "unknown");
   const countryBars = country.rows.filter((row) => row.kind !== "unknown");
+  const citizenRows = sortRows(citizenship.rows, citizenSort, (row, key) => row[key as keyof typeof row]);
   return (
     <div className="mkt-stack">
       <div className="mkt-kpis">
-        <Kpi label="მოქალაქეობის შევსება" value={fmtPct(citizenship.fillRate)} tone="#058a9c" foot={`${fmtNum(citizenship.filled)} / ${fmtNum(citizenship.total)}`} />
+        <Kpi label="მოქალაქეობის შევსება" value={fmtPct(citizenship.fillRate)} tone="#058a9c" foot={`${fmtNum(citizenship.filled)} / ${fmtNum(citizenship.total)} · შექმნის კოჰორტა`} />
         <Kpi label="დაუმეპავი მოქალაქეობა" value={fmtNum(citizenship.unmatched)} tone="#c47c1a" foot="«სხვა» — ცნობარში გადასატანი" />
         <Kpi label="ქვეყნის შევსება" value={fmtPct(country.fillRate)} tone="#416ec3" foot="Bitrix-ის enum ID" />
         <Kpi label="დაუმეპავი ქვეყანა" value={fmtNum(country.unmatched)} tone="#b63a32" foot="უცნობი enum ID" />
@@ -474,7 +588,7 @@ function AnalyticsTabs({
       <div className="mkt-split">
         <section className="card">
           <h3>მოქალაქეობა</h3>
-          <p className="sub">თავისუფალი ტექსტი. უცნობი და ცარიელი ({fmtNum(citizenship.unknown)}) გრაფიკს არ ფარავს. კონვერსია კოჰორტის გაყიდვაა.</p>
+          <p className="sub">თავისუფალი ტექსტი, შექმნის კოჰორტა. უცნობი ({fmtNum(citizenship.unknown)}) გრაფიკს არ ფარავს. კონვერსია კოჰორტის გაყიდვაა.</p>
           <NormChart rows={citizenBars} />
         </section>
         <section className="card">
@@ -485,11 +599,18 @@ function AnalyticsTabs({
       </div>
       <section className="card">
         <h3>კონვერსია მოქალაქეობით</h3>
-        <div className="mkt-scroll">
+        <ScrollTable label="მოქალაქეობის ცხრილი, ჰორიზონტალურად იწევა">
           <table className="t mkt-table">
-            <thead><tr><th>მოქალაქეობა</th><th className="r">ლიდი</th><th className="r">გაყიდული (კოჰორტა)</th><th className="r">ლიდი→გაყიდვა</th></tr></thead>
+            <thead>
+              <tr>
+                <MktSortTh k="label" label="მოქალაქეობა" sort={citizenSort} setSort={setCitizenSort} />
+                <MktSortTh k="count" label="ლიდი" sort={citizenSort} setSort={setCitizenSort} right />
+                <MktSortTh k="sold" label="გაყიდული (კოჰორტა)" sort={citizenSort} setSort={setCitizenSort} right />
+                <MktSortTh k="cvr" label="ლიდი→გაყიდვა" sort={citizenSort} setSort={setCitizenSort} right />
+              </tr>
+            </thead>
             <tbody>
-              {citizenship.rows.map((row) => (
+              {citizenRows.map((row) => (
                 <tr key={row.label}>
                   <td>{row.label}</td>
                   <td className="r">{fmtNum(row.count)}</td>
@@ -499,7 +620,7 @@ function AnalyticsTabs({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       </section>
       <SoonPanel title="ასაკი და სქესი" text="ასაკი და სქესი ჯერ არ არის დაკავშირებული. ამ ბლოკზე ციფრებს არ ვაჩვენებთ." />
     </div>
@@ -510,16 +631,26 @@ function NormChart({ rows }: { rows: { label: string; count: number; sold: numbe
   if (!rows.length) return <p className="muted">შევსებული მნიშვნელობა არ არის.</p>;
   const data = rows.slice(0, 8).map((row) => ({ ...row, name: row.label }));
   return (
-    <div className="mkt-chart">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, left: 8, bottom: 0 }}>
-          <XAxis type="number" hide />
-          <YAxis type="category" dataKey="name" width={110} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
-          <Tooltip content={<ChartTip />} />
-          <Bar dataKey="count" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={12} />
-          <Bar dataKey="sold" name="გაყიდული (კოჰორტა)" fill="#2e7d5e" radius={[0, 4, 4, 0]} barSize={12} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <>
+      <div className="mkt-chart">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
+            <XAxis type="number" hide />
+            <YAxis type="category" dataKey="name" width={110} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
+            <Tooltip content={<ChartTip />} />
+            <Legend />
+            <Bar dataKey="count" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={12}>
+              <LabelList dataKey="count" position="right" formatter={barLabel} />
+            </Bar>
+            <Bar dataKey="sold" name="გაყიდული (კოჰორტა)" fill="#2e7d5e" radius={[0, 4, 4, 0]} barSize={12}>
+              <LabelList dataKey="sold" position="right" formatter={barLabel} />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="mkt-values">
+        {data.map((row) => <li key={row.name}><b>{row.name}</b> ლიდი {fmtNum(row.count)}, გაყიდული (კოჰორტა) {fmtNum(row.sold)}</li>)}
+      </ul>
+    </>
   );
 }

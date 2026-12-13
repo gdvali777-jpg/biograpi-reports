@@ -4,7 +4,7 @@
 
 import { classifySource } from "./digitalSales";
 
-export type ChannelGroup = "digital" | "offline" | "broker" | "referral" | "existing_client" | "other" | "unknown";
+export type ChannelGroup = "digital" | "offline" | "solo" | "broker" | "referral" | "existing_client" | "other" | "unknown";
 
 export type ChannelKey =
   | "meta"
@@ -16,6 +16,7 @@ export type ChannelKey =
   | "organic"
   | "phone"
   | "offline"
+  | "solo"
   | "broker"
   | "referral"
   | "existing_client"
@@ -24,7 +25,7 @@ export type ChannelKey =
 
 export const CHANNEL_ORDER: ChannelKey[] = [
   "meta", "google", "tiktok", "messenger", "whatsapp", "website", "organic",
-  "phone", "offline", "broker", "referral", "existing_client", "other", "unknown",
+  "phone", "offline", "solo", "broker", "referral", "existing_client", "other", "unknown",
 ];
 
 export const CHANNEL_META: Record<ChannelKey, { label: string; group: ChannelGroup }> = {
@@ -37,6 +38,7 @@ export const CHANNEL_META: Record<ChannelKey, { label: string; group: ChannelGro
   organic: { label: "ორგანული / SEO", group: "digital" },
   phone: { label: "ზარი", group: "offline" },
   offline: { label: "ოფლაინი", group: "offline" },
+  solo: { label: "Solo გადმომისამართება", group: "solo" },
   broker: { label: "ბროკერი", group: "broker" },
   referral: { label: "რეფერალი", group: "referral" },
   existing_client: { label: "არსებული კლიენტი", group: "existing_client" },
@@ -47,6 +49,7 @@ export const CHANNEL_META: Record<ChannelKey, { label: string; group: ChannelGro
 export const GROUP_LABEL: Record<ChannelGroup, string> = {
   digital: "დიჯიტალი",
   offline: "ოფლაინი",
+  solo: "Solo",
   broker: "ბროკერი",
   referral: "რეფერალი",
   existing_client: "არსებული კლიენტი",
@@ -64,6 +67,7 @@ export const CHANNEL_COLOR: Record<string, string> = {
   organic: "#8c9b48",
   phone: "#b63a32",
   offline: "#8c6a3d",
+  solo: "#6a4a12",
   broker: "#204037",
   referral: "#e27050",
   existing_client: "#24427e",
@@ -116,7 +120,7 @@ export function sourceChannel(
 ): string {
   const id = (sourceId ?? "").trim();
   const type = (typeId ?? "").trim().toUpperCase();
-  if (id === "14") return "offline";
+  if (id === "14") return "solo";
   if (id === "21") return "whatsapp";
   if (id === "15" || id === "UC_28GHC5") return "broker";
   if (id === "RC_GENERATOR") return "messenger";
@@ -148,7 +152,7 @@ export function attributePlatform(input: {
   }
 }
 
-/** CALLBACK website-ის ქვეშ ჩანს და ჯამში მეორედ არ ემატება. meta_uf CALLBACK meta-ში რჩება. */
+/** სახელით ან id-ით უკუკავშირი. ჯამის რიგი `isMarketingCallback`-ია (მხოლოდ source CALLBACK). */
 export function isCallbackSource(sourceId: string | null | undefined, sourceName?: string | null): boolean {
   return (sourceId ?? "").trim() === "CALLBACK" || (sourceName ?? "").trim() === "უკუკავშირი";
 }

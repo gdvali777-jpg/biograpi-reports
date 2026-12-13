@@ -1,7 +1,20 @@
 import { weekOf } from "./overviewWeekly";
 
-/** ნაგულისხმევი თვე ფიქსირებულია — დეკემბერი 2026, მიმდინარე კალენდარზე არ გადადის. */
-export const DEFAULT_MARKETING_MONTH = "2026-12";
+/** თბილისის კალენდარული დღე (UTC+4, ზაფხულის დროის გარეშე). */
+export function tbilisiToday(now = new Date()): string {
+  return new Date(now.getTime() + 4 * 3600_000).toISOString().slice(0, 10);
+}
+
+export function currentMarketingMonth(now = new Date()): string {
+  return tbilisiToday(now).slice(0, 7);
+}
+
+/** მიმდინარე თვე ჯერ არ დასრულებულა — წინა სრულ თვესთან დელტა არ ჩანს. */
+export function isPartialMonth(month: string, now = new Date()): boolean {
+  const today = tbilisiToday(now);
+  if (today.slice(0, 7) !== month) return false;
+  return today < monthBounds(month).to;
+}
 
 const MONTHS = ["იანვარი", "თებერვალი", "მარტი", "აპრილი", "მაისი", "ივნისი", "ივლისი", "აგვისტო", "სექტემბერი", "ოქტომბერი", "ნოემბერი", "დეკემბერი"];
 
@@ -50,11 +63,12 @@ export function weeksOverlappingMonth(month: string): WeekSpan[] {
   return spans;
 }
 
-/** დეკემბერი 2026 იხსნება 7–13 დეკემბრის კვირაზე; სხვა თვე — ბოლო კვირა. */
-export function defaultWeekMonday(month: string): string {
+/** მიმდინარე თვეში — კვირა, რომელშიც თბილისის დღევანდელი დღეა. სხვა თვე — ბოლო კვირა. */
+export function defaultWeekMonday(month: string, now = new Date()): string {
   const weeks = weeksOverlappingMonth(month);
   if (!weeks.length) return `${month}-01`;
-  const anchor = month === DEFAULT_MARKETING_MONTH ? "2026-12-13" : weeks[weeks.length - 1].sunday;
+  const today = tbilisiToday(now);
+  const anchor = today.slice(0, 7) === month ? today : weeks[weeks.length - 1].sunday;
   return weeks.find((week) => week.monday <= anchor && anchor <= week.sunday)?.monday ?? weeks[0].monday;
 }
 

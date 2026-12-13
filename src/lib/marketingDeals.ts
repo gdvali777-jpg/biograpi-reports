@@ -32,7 +32,8 @@ export type MarketingDeal = {
   is_currently_booked: boolean;
   booked_at: string | null;
   is_lost: boolean;
-  is_waitlist: boolean;
+  /** `undefined` — ძველი RPC ამ სვეტს არ აბრუნებს. */
+  is_waitlist: boolean | undefined;
   is_cancelled: boolean;
   is_trash: boolean;
   is_digital: boolean;
@@ -55,6 +56,11 @@ function text(value: unknown): string | null {
 
 function flag(value: unknown): boolean {
   return value === true || value === "true" || value === "t" || value === 1 || value === "1";
+}
+
+function optionalFlag(value: unknown): boolean | undefined {
+  if (value == null) return undefined;
+  return flag(value);
 }
 
 function num(value: unknown): number | null {
@@ -97,7 +103,7 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     is_currently_booked: flag(row.is_currently_booked),
     booked_at: text(row.booked_at),
     is_lost: flag(row.is_lost),
-    is_waitlist: flag(row.is_waitlist),
+    is_waitlist: optionalFlag(row.is_waitlist),
     is_cancelled: flag(row.is_cancelled),
     is_trash: flag(row.is_trash),
     is_digital: row.is_digital == null ? isDigitalSource(sourceId, info) : flag(row.is_digital),
@@ -112,6 +118,20 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
 
 export function isWebsiteCallback(deal: Pick<MarketingDeal, "attr_platform" | "source_id" | "source_name">): boolean {
   return deal.attr_platform === "website" && isCallbackSource(deal.source_id, deal.source_name);
+}
+
+/**
+ * Digital Sales `digital_sales_class_source`: source `CALLBACK` ყოველთვის digital-ია,
+ * attr_platform-ისგან დამოუკიდებლად. ნოე created = 8.
+ */
+export function isMarketingCallback(deal: Pick<MarketingDeal, "source_id" | "info_channel">): boolean {
+  const id = (deal.source_id ?? "").trim();
+  return id === "CALLBACK" && isDigitalSource(id, deal.info_channel);
+}
+
+/** ცარიელი სია მიგრაციის ნიშანი არ არის. `is_waitlist` რომ აკლია, ძველი RPCაა. */
+export function attributionFlagsReady(rows: readonly Pick<MarketingDeal, "is_waitlist">[]): boolean {
+  return rows.every((row) => typeof row.is_waitlist === "boolean");
 }
 
 export function emptyMarketingDeal(id: number, patch: Partial<MarketingDeal> = {}): MarketingDeal {
