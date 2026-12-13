@@ -32,6 +32,11 @@ export function weeklyCountLabel(value: unknown): string {
   return Number.isFinite(n) && n !== 0 ? String(n) : "";
 }
 
+/** დადებით მნიშვნელობას მინიმუმ 3px სიმაღლე აქვს. 0, უარყოფითი და ცარიელი სვეტი არ იხატება. */
+export function weeklyMinPointSize(value: number | null | undefined): number {
+  return Number(value) > 0 ? 3 : 0;
+}
+
 /** შიდა სიგანე. ბარათზე ვერ ეტევა → ჰორიზონტალური სქროლი, გვერდი არ იწელება. */
 export function weeklyChartMinWidth(weekCount: number): number {
   if (weekCount <= 0) return 0;

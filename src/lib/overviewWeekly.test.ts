@@ -5,6 +5,7 @@ import {
   weekOf,
   weeklyChartMinWidth,
   weeklyCountLabel,
+  weeklyMinPointSize,
 } from "./overviewWeekly";
 
 /** თბილისის კედლის დრო → createdMs. */
@@ -104,6 +105,16 @@ describe("სვეტის რიცხვი და სიგანე", () =
     expect(weeklyCountLabel("0")).toBe("");
     expect(weeklyCountLabel(25)).toBe("25");
     expect(weeklyCountLabel(300)).toBe("300");
+  });
+
+  it("0-ზე სვეტის მინიმუმი 0-ია, დადებითზე 3px", () => {
+    expect(weeklyMinPointSize(0)).toBe(0);
+    expect(weeklyMinPointSize(-1)).toBe(0);
+    expect(weeklyMinPointSize(null)).toBe(0);
+    expect(weeklyMinPointSize(undefined)).toBe(0);
+    expect(weeklyMinPointSize(1)).toBe(3);
+    expect(weeklyMinPointSize(25)).toBe(3);
+    expect(weeklyMinPointSize(300)).toBe(3);
   });
 
   it("თითო კვირას საკუთარი მინიმალური სიგანე აქვს", () => {

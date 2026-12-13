@@ -4,7 +4,7 @@ import { useSales, ChartTip, axisProps, SERIES } from "./common";
 import { funnel, groupBy, median } from "../../lib/metrics";
 import { fmtWork } from "../../lib/worktime";
 import { fmtMoney, fmtNum, fmtPct, pct } from "../../lib/format";
-import { buildWeeklySeries, weeklyChartMinWidth, weeklyCountLabel } from "../../lib/overviewWeekly";
+import { buildWeeklySeries, weeklyChartMinWidth, weeklyCountLabel, weeklyMinPointSize } from "../../lib/overviewWeekly";
 import { projectColor } from "../../lib/brand";
 import { Kpi } from "../../components/ui";
 import {
@@ -97,10 +97,10 @@ export function Overview() {
                   <XAxis dataKey="label" {...axisProps} minTickGap={24} />
                   <YAxis {...axisProps} allowDecimals={false} width={36} />
                   <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
-                  <Bar dataKey="created" name="ახალი გარიგებები" fill={SERIES.primary} radius={[4, 4, 0, 0]} minPointSize={3}>
+                  <Bar dataKey="created" name="ახალი გარიგებები" fill={SERIES.primary} radius={[4, 4, 0, 0]} minPointSize={weeklyMinPointSize}>
                     <LabelList dataKey="created" position="top" formatter={weeklyCountLabel} style={{ fill: "#1a1120", fontSize: 12, fontWeight: 700 }} />
                   </Bar>
-                  <Bar dataKey="sold" name="გაყიდვები (4 სტატუსის ჯამი)" fill={SERIES.accent} radius={[4, 4, 0, 0]} minPointSize={3}>
+                  <Bar dataKey="sold" name="გაყიდვები (4 სტატუსის ჯამი)" fill={SERIES.accent} radius={[4, 4, 0, 0]} minPointSize={weeklyMinPointSize}>
                     <LabelList dataKey="sold" position="top" formatter={weeklyCountLabel} style={{ fill: "#1a1120", fontSize: 12, fontWeight: 700 }} />
                   </Bar>
                 </BarChart>
