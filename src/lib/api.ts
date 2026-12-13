@@ -3,7 +3,10 @@ import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
 import { accessCacheStamp, canManageUsers } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
+import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
+
+export type { SalesQuery };
 
 let demoCache: SalesData | null = null;
 const demo = () => (demoCache ??= demoSalesData());
@@ -12,7 +15,7 @@ const sb = () => {
   return supabase;
 };
 
-/** ცხრილის სრული წაკითხვა: ჯერ რაოდენობა, შემდეგ 1000-იანი გვერდები პარალელურად (6 ერთდროულად). */
+/** ცხრილის სრული წაკითხვა: ჯერ რაოდენობა, შემდეგ 1000-იანი გვერდები (მაქს. 4 ერთდროულად). */
 async function fetchAll<T>(table: string, select: string, build?: (q: any) => any): Promise<T[]> {
   const page = 1000;
   const head = sb().from(table).select("*", { count: "exact", head: true });
@@ -31,8 +34,57 @@ async function fetchAll<T>(table: string, select: string, build?: (q: any) => an
       out[i] = (data ?? []) as T[];
     }
   }
-  await Promise.all(Array.from({ length: Math.min(10, pages) }, worker));
+  await Promise.all(Array.from({ length: Math.min(4, pages) }, worker));
   return out.flat();
+}
+
+const DEALS_PAGE = 1000;
+/** 100 გვერდი × 1000. ცოცხალი ბაზა ~23000 გარიგებაა; ზღვარი უსასრულო ციკლს კეტავს. */
+const DEALS_SAFE_PAGE_CAP = 100;
+const CHILD_ID_CHUNK = 200;
+
+/** deals_safe ხედვას security_barrier აქვს და ORDER BY/LIMIT ინდექსამდე არ ჩადის.
+ *  გვერდები keyset RPC-ით მიდის, თითო მოთხოვნა წინას ელოდება. */
+async function fetchDealsSafe(query: SalesQuery): Promise<any[]> {
+  const out: any[] = [];
+  let after: number | null = null;
+  for (let page = 0; page < DEALS_SAFE_PAGE_CAP; page++) {
+    const { data, error } = await sb().rpc("deals_safe_page", {
+      p_after_id: after,
+      p_limit: DEALS_PAGE,
+      p_from: query.from,
+      p_to: query.to,
+      p_include_active_booked: query.includeActiveBooked,
+    });
+    if (error) throw new Error(`deals_safe: ${error.message}`);
+    const rows = (Array.isArray(data) ? data : []) as any[];
+    out.push(...rows);
+    if (rows.length < DEALS_PAGE) return out;
+    const nextId = Number(rows[rows.length - 1]?.id);
+    if (!Number.isFinite(nextId) || (after !== null && nextId <= after)) {
+      throw new Error("deals_safe: გვერდის გასაღები არ წაიწია");
+    }
+    after = nextId;
+  }
+  throw new Error("deals_safe: გვერდების ლიმიტი ამოიწურა");
+}
+
+/** dealIds === null — მთელი ცხრილი (მთელი პერიოდი). მასივი — მხოლოდ ჩატვირთული გარიგებების შვილები. */
+async function fetchForDeals<T extends Record<string, unknown>>(
+  table: string,
+  select: string,
+  orderCol: string,
+  dealIds: number[] | null,
+): Promise<T[]> {
+  if (dealIds == null) return fetchAll<T>(table, select, (q) => q.order(orderCol));
+  if (!dealIds.length) return [];
+  const parts: T[] = [];
+  for (let i = 0; i < dealIds.length; i += CHILD_ID_CHUNK) {
+    const ids = dealIds.slice(i, i + CHILD_ID_CHUNK);
+    parts.push(...await fetchAll<T>(table, select, (q) => q.in("deal_id", ids).order(orderCol)));
+  }
+  parts.sort((a, b) => Number(a[orderCol] ?? 0) - Number(b[orderCol] ?? 0));
+  return parts;
 }
 
 /** მონაცემების „ვერსია“: ბოლო სინქრონიზაციის კვალი (გარიგებები, ისტორია, ტასკები). */
@@ -43,7 +95,12 @@ async function dataStamp(): Promise<string | null> {
       if (error) return "x";
       return String((data?.[0] as any)?.[col] ?? "");
     };
-    const [d, h, t] = await Promise.all([one("deals_safe", "synced_at"), one("deal_stage_history", "id"), one("deal_tasks", "synced_at")]);
+    const dealsStamp = async () => {
+      const { data, error } = await sb().rpc("deals_safe_stamp");
+      if (error) return "x";
+      return data == null ? "" : String(data);
+    };
+    const [d, h, t] = await Promise.all([dealsStamp(), one("deal_stage_history", "id"), one("deal_tasks", "synced_at")]);
     return `${d}|${h}|${t}`;
   } catch { return null; }
 }
@@ -62,8 +119,6 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-const DEAL_COLS = "id,title,category_id,stage_id,type_id,source_id,source_name,channel,info_channel,project_raw,block,floor,apartment_no,apartment,apt_type,area,sq_m,price_sqm,total_price,price,amount,currency,assigned_by_id,assigned_name,contact_id,contact_name,personal_id,comments,utm_source,utm_campaign,date_create,date_modify,closedate,closed,contract_date,contract_cancel_date,change_date,commission,cancel_commission,cancel_penalty,cancel_type,product_type,changed_deal_id,change_type,deal_type,booked_at,reservation_deadline,booking_comment,booking_comment_by,booking_comment_at";
-
 let cache: { at: number; key: string; p: Promise<SalesData> } | null = null;
 let accessSeen = "";
 let purgedLegacy = false;
@@ -71,9 +126,13 @@ let purgedLegacy = false;
 async function salesCacheKey(): Promise<string> {
   const { data: sess } = await sb().auth.getSession();
   const uid = sess.session?.user.id ?? "anon";
-  if (!sess.session?.user.id) return `sales:v4:${uid}:anon`;
+  if (!sess.session?.user.id) return `sales:v5:${uid}:anon`;
   const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
-  return `sales:v4:${uid}:${accessCacheStamp(data)}`;
+  return `sales:v5:${uid}:${accessCacheStamp(data)}`;
+}
+
+function rangeToken(query: SalesQuery): string {
+  return `${query.from ?? "*"}..${query.to ?? "*"}:${query.includeActiveBooked ? "b" : "0"}`;
 }
 
 export const api = {
@@ -86,12 +145,13 @@ export const api = {
     }
   },
 
-  salesData(force = false): Promise<SalesData> {
+  /** query-ს გარეშე — მიმდინარე თბილისის თვე და ღია ჯავშნები. */
+  salesData(force = false, query: SalesQuery = defaultSalesQuery()): Promise<SalesData> {
     if (isDemo) return Promise.resolve(demo());
     return (async () => {
-      const key = await salesCacheKey();
+      const key = `${await salesCacheKey()}:${rangeToken(query)}`;
       if (!force && cache && cache.key === key && Date.now() - cache.at < 120_000) return cache.p;
-      const p = api._loadSales(force, key);
+      const p = api._loadSales(force, key, query);
       cache = { at: Date.now(), key, p };
       p.catch(() => { if (cache?.p === p) cache = null; });
       return p;
@@ -100,7 +160,7 @@ export const api = {
 
   /** მცირე ცხრილები ყოველთვის ახლიდან; დიდი (გარიგებები, ისტორია, პროდუქტები, ტასკები) —
    *  ბრაუზერის ქეშიდან, თუ სინქრონიზაციის შემდეგ არაფერი შეცვლილა (stamp ემთხვევა). */
-  async _loadSales(force = false, cacheKey?: string): Promise<SalesData> {
+  async _loadSales(force = false, cacheKey?: string, query: SalesQuery = defaultSalesQuery()): Promise<SalesData> {
     // მცირე ცხრილები — თითო ერთი მოთხოვნით (1000 ჩანაწერზე ნაკლებია)
     const plain = async <T,>(table: string, select: string, order?: string): Promise<T[]> => {
       let q = sb().from(table).select(select);
@@ -118,6 +178,7 @@ export const api = {
     if (!purgedLegacy) {
       purgedLegacy = true;
       void idbDeletePrefix("sales:v1:");
+      void idbDeletePrefix("sales:v4:");
     }
     const key = cacheKey ?? await salesCacheKey();
     type Big = Pick<SalesData, "deals" | "history" | "products" | "tasks">;
@@ -127,11 +188,15 @@ export const api = {
     if (!force && stamp && cached && cached.stamp === stamp) big = cached.data;
     const cachedBig = big;
     if (!big) {
-      const [deals, history, products, tasks] = await Promise.all([
-        fetchAll<any>("deals_safe", DEAL_COLS, (q) => q.order("id")),
-        fetchAll<any>("deal_stage_history", "id,deal_id,stage_id,category_id,type_id,created_time", (q) => q.order("id")),
-        fetchAll<any>("deal_products", "*", (q) => q.order("row_id")),
-        fetchAll<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", (q) => q.order("id")).catch(() => []),
+      // ჯერ გარიგებები (keyset, ერთი გვერდი). ფანჯარაზე შვილი ცხრილები მხოლოდ ამ id-ებით.
+      const deals = await fetchDealsSafe(query);
+      const dealIds = salesQueryIsBounded(query)
+        ? [...new Set(deals.map((row) => Number(row.id)).filter((id) => Number.isFinite(id)))]
+        : null;
+      const [history, products, tasks] = await Promise.all([
+        fetchForDeals<any>("deal_stage_history", "id,deal_id,stage_id,category_id,type_id,created_time", "id", dealIds),
+        fetchForDeals<any>("deal_products", "*", "row_id", dealIds),
+        fetchForDeals<any>("deal_tasks", "id,deal_id,kind,title,responsible_id,status,created_at,deadline,closed_at", "id", dealIds).catch(() => []),
       ]);
       big = { deals, history, products, tasks };
       if (stamp) void idbSet(key, { stamp, data: big });
