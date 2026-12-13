@@ -211,9 +211,10 @@ begin
       ) as waitlist_flag,
       coalesce(d.stage_id in ('30', '31', '19'), false) as cancelled_flag,
       coalesce(d.stage_id = '21', false) as trash_flag,
-      public.digital_sales_class_source(nullif(btrim(d.source_id), ''), nullif(btrim(d.info_channel), '')) = 'digital' as digital_flag,
+      coalesce(public.digital_sales_class_source(nullif(btrim(d.source_id), ''), nullif(btrim(d.info_channel), '')) = 'digital', false) as digital_flag,
       -- is_excluded მხოლოდ Solo. ნოე created: 3. სულ: 25. 7 და CALL/1+გარე რეკლამა არა.
-      (nullif(btrim(d.source_id), '') = '14') as excluded_flag,
+      -- ცარიელ source_id-ზე შედარება NULL-ია, ამიტომ ორივე ფლაგი false-ზე ჯდება.
+      coalesce(nullif(btrim(d.source_id), '') = '14', false) as excluded_flag,
       (
         coalesce(d.stage_id, '') ~ '(^|:)LOSE$'
         or coalesce(s.grp, '') = 'lost'

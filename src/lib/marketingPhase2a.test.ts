@@ -267,7 +267,8 @@ describe("phase 2a მიგრაცია", () => {
     expect(sql).toContain("is_trash boolean");
     expect(sql).toContain("is_digital boolean");
     expect(sql).toContain("is_excluded boolean");
-    expect(sql).toContain("(nullif(btrim(d.source_id), '') = '14') as excluded_flag");
+    expect(sql).toContain("coalesce(nullif(btrim(d.source_id), '') = '14', false) as excluded_flag");
+    expect(sql).toContain("coalesce(public.digital_sales_class_source(nullif(btrim(d.source_id), ''), nullif(btrim(d.info_channel), '')) = 'digital', false) as digital_flag");
     expect(sql).toContain("ნოე created: 3");
     expect(sql).toContain("სულ (all-time): 25");
     expect(sql).not.toContain("= 'excluded' as excluded_flag");
