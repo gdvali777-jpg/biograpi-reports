@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { AuthProvider, canSee, setDemoUser, useAuth } from "./auth";
 import { go, useRoute } from "./router";
 import { isDemo, configured } from "./lib/supabase";
@@ -6,7 +6,9 @@ import { demoUsers } from "./lib/demo";
 import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
 import { NotificationBell } from "./components/NotificationBell";
+import { SoonModule } from "./components/SoonModule";
 import { Loading, Tabs } from "./components/ui";
+import { MOBILE_NAV_QUERY, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { UsersAdmin } from "./pages/admin/Users";
@@ -29,6 +31,36 @@ function Gate() {
 
 const ICON: Record<string, string> = { home: "◐", sales: "▲", marketing: "◆", finance: "●", operations: "▣", admin: "✦" };
 
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => {
+    try { return window.matchMedia(MOBILE_NAV_QUERY).matches; } catch { return false; }
+  });
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_NAV_QUERY);
+    const apply = () => setNarrow(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
+  return narrow;
+}
+
+function MenuGlyph() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
+function CloseGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
 function Shell() {
   const { profile, signOut } = useAuth();
   const [path] = useRoute();
@@ -36,6 +68,9 @@ function Shell() {
   const top = seg[0] ?? "home";
   const isAdmin = canManageUsers(profile) || canSeeModule(profile, "admin");
   const managesUsers = canManageUsers(profile);
+  const narrow = useNarrow();
+  const [navOpen, setNavOpen] = useState(false);
+  const closeBtn = useRef<HTMLButtonElement>(null);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; }
   });
@@ -44,18 +79,34 @@ function Shell() {
     setCollapsed(v);
     try { localStorage.setItem("sidebar-collapsed", v ? "1" : "0"); } catch { /* */ }
   };
+  const closeNav = () => setNavOpen((open) => nextNavOpen(open, "close"));
+  useEffect(() => { setNavOpen((open) => nextNavOpen(open, "navigate")); }, [path]);
+  useEffect(() => { if (!narrow) setNavOpen(false); }, [narrow]);
+  useEffect(() => {
+    if (!narrow || !navOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeNav(); };
+    document.addEventListener("keydown", onKey);
+    closeBtn.current?.focus();
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [narrow, navOpen]);
   const who = profile?.full_name || profile?.email || "";
   const initials = (profile?.full_name || profile?.email || "?").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
 
   let page: ReactNode;
   if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
-  else if ((top === "marketing" || top === "finance" || top === "operations") && canSee(profile, top)) page = <Soon module={top} />;
+  else if ((top === "marketing" || top === "finance" || top === "operations") && canSee(profile, top)) page = <SoonModule moduleKey={top} />;
   else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} manageUsers={managesUsers} />;
   else page = <Home />;
 
+  const desktopCollapsed = !narrow && collapsed;
   const Nav = ({ to, k, label, disabled, tag }: { to: string; k: string; label: string; disabled?: boolean; tag?: string }) => (
-    <button className={`nav-item ${top === k ? "active" : ""} ${disabled ? "disabled" : ""}`} onClick={() => !disabled && go(to)} disabled={disabled}
-      title={collapsed ? (tag ? `${label} (${tag})` : label) : undefined} aria-label={label}>
+    <button className={`nav-item ${top === k ? "active" : ""} ${disabled ? "disabled" : ""}`} onClick={() => { if (disabled) return; go(to); setNavOpen((open) => nextNavOpen(open, "navigate")); }} disabled={disabled}
+      title={desktopCollapsed ? (tag ? `${label} (${tag})` : label) : undefined} aria-label={label}>
       <span className="ico" aria-hidden>{ICON[k]}</span><span className="label">{label}</span>{tag && <span className="tag">{tag}</span>}
     </button>
   );
@@ -69,15 +120,20 @@ function Shell() {
           </select>
         </label>
       </div>}
-      <div className={`shell ${collapsed ? "collapsed" : ""}`}>
-        <aside className="sidebar">
+      <div className={shellClassName({ collapsed, narrow, navOpen })}>
+        <div className="nav-scrim">
+        {narrow && navOpen && <button type="button" className="nav-backdrop" aria-label="მენიუს დახურვა" onClick={closeNav} />}
+        <aside className="sidebar" id="app-sidebar" aria-label="მთავარი მენიუ" aria-hidden={narrow && !navOpen ? true : undefined}>
           <div className="side-head">
-            <a href="#/" aria-label="მთავარი" className="logo-link">
+            <a href="#/" aria-label="მთავარი" className="logo-link" onClick={closeNav}>
               <img className="logo" src="./brand/logo-light.png" alt="Biograpi Living" />
               <span className="logo-mini" aria-hidden>B</span>
             </a>
             <button className="collapse-btn" onClick={toggle} aria-label={collapsed ? "მენიუს გაშლა" : "მენიუს შეკეცვა"} title={collapsed ? "მენიუს გაშლა" : "მენიუს შეკეცვა"} aria-expanded={!collapsed}>
               {collapsed ? "»" : "«"}
+            </button>
+            <button ref={closeBtn} type="button" className="drawer-close" onClick={closeNav} aria-label="მენიუს დახურვა">
+              <CloseGlyph />
             </button>
           </div>
           <Nav to="/" k="home" label="მთავარი" />
@@ -95,8 +151,15 @@ function Shell() {
             </button>
           </div>
         </aside>
+        </div>
         <main className="main">
           <header className="topbar">
+            <button type="button" className="menu-btn" aria-label={navOpen ? "მენიუს დახურვა" : "მენიუს გახსნა"} aria-expanded={navOpen} aria-controls="app-sidebar" onClick={() => setNavOpen((open) => nextNavOpen(open, "toggle"))}>
+              <MenuGlyph />
+            </button>
+            <a href="#/" className="mobile-logo" onClick={closeNav}>
+              <img src="./brand/logo-hero.png" alt="Biograpi Living" />
+            </a>
             <span className="topbar-title">ანგარიშები</span>
             <NotificationBell />
           </header>
@@ -122,15 +185,6 @@ function Home() {
         ))}
         {!mods.length && <div className="empty">ჯერ არცერთი მიმართულება არ გაქვს მინიჭებული.</div>}
       </div>
-    </div>
-  );
-}
-
-function Soon({ module }: { module: string }) {
-  const m = MODULES.find((x) => x.key === module)!;
-  return (
-    <div className="soon">
-      <div><div className="lz" /><h1>{m.name}</h1><p className="muted">მოდული მზადდება — მონაცემთა წყაროებს და მეტრიკებს შემდეგ ეტაპზე დავამატებთ.</p></div>
     </div>
   );
 }

@@ -1,0 +1,62 @@
+/// <reference types="vite/client" />
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import app from "../App.tsx?raw";
+import auth from "../pages/AuthPages.tsx?raw";
+
+const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+function mobileBlocks(): string {
+  const parts: string[] = [];
+  const re = /@media\s*\(max-width:\s*860px\)[^{]*\{/g;
+  for (let match = re.exec(css); match; match = re.exec(css)) {
+    let index = match.index + match[0].length;
+    let depth = 1;
+    const start = index;
+    while (index < css.length && depth > 0) {
+      if (css[index] === "{") depth += 1;
+      else if (css[index] === "}") depth -= 1;
+      index += 1;
+    }
+    parts.push(css.slice(start, index - 1));
+  }
+  return parts.join("\n");
+}
+
+describe("მობილური 390 სტილები", () => {
+  it("860px-მდე მენიუ დროუერად გადის და დესკტოპის შეკეცვა არ იშლება", () => {
+    const mobile = mobileBlocks();
+    expect(mobile).toContain(".nav-scrim");
+    expect(mobile).toContain(".nav-backdrop");
+    expect(mobile).toContain(".menu-btn");
+    expect(mobile).toContain(".drawer-close");
+    expect(mobile).toContain("translateX(-105%)");
+    expect(css).toContain(".shell.collapsed");
+    expect(css).not.toMatch(/\.soon\s+\.lz/);
+  });
+
+  it("შესვლის გვერდი 390px-ზე არ იძულებს 380px-იან ფიქსირებულ სიგანეს", () => {
+    expect(auth).not.toMatch(/width:\s*380/);
+    expect(css).toContain(".auth-panel");
+    expect(css).toContain("minmax(0, 1fr)");
+    const mobile = mobileBlocks();
+    expect(mobile).toContain("box-sizing: border-box");
+    expect(mobile).toContain("max-width: 100%");
+    expect(mobile).toContain("min-width: 0");
+    expect(mobile).toContain(".auth .input");
+    expect(mobile).toContain(".auth .btn");
+    expect(mobile).toContain("overflow-x: hidden");
+    expect(mobile).toContain(".main .tabs");
+    expect(mobile).toContain(".card:has(table)");
+  });
+
+  it("აპი მობილურ ჰედერს და დახურვას ნავიგაციაზე იყენებს", () => {
+    expect(app).toContain("mobile-logo");
+    expect(app).toContain("menu-btn");
+    expect(app).toContain("nav-backdrop");
+    expect(app).toContain("drawer-close");
+    expect(app).toContain('nextNavOpen(open, "navigate")');
+    expect(app).toContain("SoonModule");
+    expect(app).not.toContain('className="lz"');
+  });
+});
