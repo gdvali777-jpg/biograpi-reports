@@ -62,6 +62,19 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   admin: "ადმინისტრირება",
 };
 
+/** რეპორტი რომელ მოდულში ჩანს. `digital_sales` მარკეტინგშია (`#/marketing/digital`). */
+export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
+  overview: "sales",
+  sales_report: "sales",
+  cancellations_report: "sales",
+  apartment_changes_report: "sales",
+  funnel: "sales",
+  lead_cycle: "sales",
+  deals: "sales",
+  booking_sla: "sales",
+  digital_sales: "marketing",
+};
+
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;
 
 /** გაყიდვების მილსადენი. KPI მხოლოდ აქედან ითვლება — After Sale (3) იგივე მოვლენებს იმეორებს. */
@@ -512,7 +525,9 @@ export function canSeeModule(profile: AccessProfile | null | undefined, module: 
 
 export function canSeeReport(profile: AccessProfile | null | undefined, report: string): boolean {
   const access = effectiveAccess(profile);
-  return !!access && access.reports.includes(report);
+  if (!access || !access.reports.includes(report)) return false;
+  if (report === "digital_sales" && !access.modules.includes(REPORT_MODULE.digital_sales)) return false;
+  return true;
 }
 
 export function canManageUsers(profile: AccessProfile | null | undefined): boolean {
@@ -581,12 +596,12 @@ export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: R
   if (role === "department_head") {
     return {
       modules: ["sales"],
-      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla", "digital_sales"],
+      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla"],
       can_export: true,
       can_view_pii: true,
     };
   }
-  return { modules: ["sales"], reports: ["overview", "sales_report", "digital_sales"], can_export: false, can_view_pii: false };
+  return { modules: ["sales"], reports: ["overview", "sales_report"], can_export: false, can_view_pii: false };
 }
 
 export const MIN_PASSWORD_LENGTH = 8;

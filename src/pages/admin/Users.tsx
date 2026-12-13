@@ -6,8 +6,8 @@ import { Alert, Loading, Modal, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { PROJECT_COLORS } from "../../lib/brand";
 import {
-  MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, ROLE_LABEL,
-  AppRole, defaultGrants, isProtectedSuperAdmin, normalizeRole, passwordError,
+  MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, REPORT_MODULE, ROLE_LABEL,
+  AppRole, ReportKey, defaultGrants, isProtectedSuperAdmin, normalizeRole, passwordError,
 } from "../../lib/domain";
 
 function status(u: AdminUser) {
@@ -166,6 +166,14 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
   };
 
   const toggle = (list: string[], set: (v: string[]) => void, key: string, on: boolean) => set(on ? [...list, key] : list.filter((item) => item !== key));
+  const setModule = (key: string, on: boolean) => {
+    toggle(mods, setMods, key, on);
+    if (!on && key === "marketing") setReports(reports.filter((item) => item !== "digital_sales"));
+  };
+  const setReport = (key: ReportKey, on: boolean) => {
+    setReports(on ? [...reports, key] : reports.filter((item) => item !== key));
+    if (on && key === "digital_sales" && !mods.includes(REPORT_MODULE.digital_sales)) setMods([...mods, REPORT_MODULE.digital_sales]);
+  };
   const save = async () => {
     setBusy(true); setErr(null);
     try {
@@ -233,20 +241,29 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
           <div className="row">
             {MODULE_KEYS.map((key) => (
               <label key={key} className="check">
-                <input type="checkbox" disabled={superRole} checked={superRole || mods.includes(key)} onChange={(e) => toggle(mods, setMods, key, e.target.checked)} />
+                <input type="checkbox" disabled={superRole} checked={superRole || mods.includes(key)} onChange={(e) => setModule(key, e.target.checked)} />
                 {MODULE_LABEL[key]}{MODULES.find((item) => item.key === key && !item.enabled) ? <span className="muted small"> (მალე)</span> : null}
               </label>
             ))}
           </div>
           <h4>რეპორტები</h4>
-          <div className="row">
-            {REPORT_KEYS.map((key) => (
-              <label key={key} className="check">
-                <input type="checkbox" disabled={superRole} checked={superRole || reports.includes(key)} onChange={(e) => toggle(reports, setReports, key, e.target.checked)} />
-                {REPORT_LABEL[key]}
-              </label>
-            ))}
-          </div>
+          {(["sales", "marketing"] as const).map((moduleKey) => {
+            const keys = REPORT_KEYS.filter((key) => REPORT_MODULE[key] === moduleKey);
+            if (!keys.length) return null;
+            return (
+              <div key={moduleKey} className="stack" style={{ gap: 6 }}>
+                <span className="small muted">{MODULE_LABEL[moduleKey]}</span>
+                <div className="row">
+                  {keys.map((key) => (
+                    <label key={key} className="check">
+                      <input type="checkbox" disabled={superRole} checked={superRole || reports.includes(key)} onChange={(e) => setReport(key, e.target.checked)} />
+                      {REPORT_LABEL[key]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
           <h4>პროექტები</h4>
           <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || allProjects} onChange={(e) => { setAllProjects(e.target.checked); if (e.target.checked) setProjects([]); }} />ყველა პროექტი</label>
           {!superRole && !allProjects && <div className="row">

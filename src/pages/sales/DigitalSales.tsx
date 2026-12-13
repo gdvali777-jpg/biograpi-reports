@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
-import { Alert, Drawer, Kpi, Loading, Tabs, sortRows, useAsync, type SortState } from "../../components/ui";
+import { Alert, Drawer, Kpi, Loading, sortRows, useAsync, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import { canExport } from "../../lib/domain";
 import {
@@ -40,7 +40,6 @@ import {
   type MonthlyKpi,
 } from "../../lib/digitalSales";
 import { downloadCsv, fmtDateTime, fmtDay, fmtNum, fmtPct } from "../../lib/format";
-import { go } from "../../router";
 import { axisProps, ChartTip, SERIES } from "./common";
 
 const STAGE_COLOR = ["#d98a80", "#c9594d", "#b63a32", "#7d241f", "#1a1120"];
@@ -79,30 +78,17 @@ function monthOption(month: string, kpi?: MonthlyKpi): string {
   return kpi.dataSource === "live" ? `${base} · მიმდინარე` : `${base} · დაფრიზული`;
 }
 
-export function DigitalSalesPage({ tabs }: { tabs: [string, string][] }) {
+export function DigitalSalesReport() {
   const { profile } = useAuth();
-  const allowed = canOpenDigitalSales(profile);
-  useEffect(() => {
-    if (allowed) return;
-    const next = tabs.find(([key]) => key !== "digital");
-    go(next ? `/sales/${next[0]}` : "/");
-  }, [allowed, tabs]);
-  if (!allowed) return <div className="empty">ამ ანგარიშზე წვდომა არ გაქვთ.</div>;
+  if (!canOpenDigitalSales(profile)) return <div className="empty">ამ ანგარიშზე წვდომა არ გაქვთ.</div>;
   return (
     <div className="digi">
-      <div className="page-head">
-        <div>
-          <h1>გაყიდვები</h1>
-          <p className="muted">დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა</p>
-        </div>
-      </div>
-      {tabs.length > 0 && <Tabs<string> value="digital" onChange={(value) => go(`/sales/${value}`)} items={tabs} />}
-      <DigitalSalesReport />
+      <DigitalSalesBody />
     </div>
   );
 }
 
-function DigitalSalesReport() {
+function DigitalSalesBody() {
   const { profile } = useAuth();
   const kpis = useAsync(() => api.digitalMonthlyKpis(), []);
   const stageNames = useAsync(() => api.digitalStageNames(), []);
@@ -317,7 +303,7 @@ function DigitalSalesReport() {
 
         <div className="card">
           <h3>ლიდების ხარისხი და დაკარგვის მიზეზები</h3>
-          <div className="sub">დიჯიტალ ლიდები წყაროების მიხედვით · 100% სტეკი. Trash, UC_HESNDI და სხვა ჯანქი ცალკეა.</div>
+          <div className="sub">დიჯიტალ ლიდები წყაროების მიხედვით · 100% სტეკი. Trash, მიიღო ზოგადი ინფორმაცია და სხვა ჯანქი ცალკეა.</div>
           <div className="digi-chart" style={{ height: Math.max(240, quality.length * 32 + 36) }}>
             {quality.length ? (
               <ResponsiveContainer width="100%" height="100%">

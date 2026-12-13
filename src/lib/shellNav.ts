@@ -18,3 +18,18 @@ export function shellClassName(state: { collapsed: boolean; narrow: boolean; nav
 export function nextNavOpen(open: boolean, action: "toggle" | "close" | "navigate"): boolean {
   return action === "toggle" ? !open : false;
 }
+
+/** გვერდითი მენიუს „მალე“ მხოლოდ ჯერ გაუხსნელ მოდულზეა. */
+export function moduleSoonTag(enabled: boolean): "მალე" | undefined {
+  return enabled ? undefined : "მალე";
+}
+
+export const MARKETING_DIGITAL_PATH = "/marketing/digital";
+
+/** ძველი სალეს ბმული. ცარიელი შედეგი ნიშნავს, რომ მისამართი უკვე სწორ მოდულშია. */
+export function legacySalesDigitalRedirect(path: string): string | null {
+  const [pathname] = path.split("?");
+  const seg = pathname.split("/").filter(Boolean);
+  if (seg[0] === "sales" && seg[1] === "digital") return MARKETING_DIGITAL_PATH;
+  return null;
+}

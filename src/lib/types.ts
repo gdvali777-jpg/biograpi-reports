@@ -88,7 +88,7 @@ export type SalesData = {
 
 export const MODULES = [
   { key: "sales", name: "გაყიდვები", enabled: true },
-  { key: "marketing", name: "მარკეტინგი", enabled: false },
+  { key: "marketing", name: "მარკეტინგი", enabled: true },
   { key: "finance", name: "ფინანსები", enabled: false },
   { key: "operations", name: "ოპერაციები", enabled: false },
 ];

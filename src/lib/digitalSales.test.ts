@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canSeeReport, defaultGrants } from "./domain";
+import { canSeeModule, canSeeReport, defaultGrants, REPORT_MODULE } from "./domain";
 import {
   RECONSTRUCTED_NOTE,
   applyDigitalFilters,
@@ -284,7 +284,7 @@ describe("ბეჯი, დელტა და უფლება", () => {
     const badge = freezeBadge({ dataSource: "snapshot", isReconstructed: true, cutoffAt: "2026-12-07T20:00:00Z" });
     expect(badge.kind).toBe("reconstructed");
     expect(badge.title).toBe("აღდგენილი");
-    expect(badge.detail).toBe("გაყინვის თარიღი: 08.12.2026 00:00");
+    expect(badge.detail).toBe("07.12.2026-ის ჩათვლით");
     expect(badge.note).toBe(RECONSTRUCTED_NOTE);
     expect(badge.note).toContain("ეტაპების ისტორი");
     expect(badge.note).not.toContain("deal_stage_history");
@@ -370,11 +370,24 @@ describe("ბეჯი, დელტა და უფლება", () => {
     expect(canRefreezeDigital({ email: "executive@biograpi.ge", role: "executive", active: true })).toBe(false);
     expect(canRefreezeDigital({ email: "head@biograpi.ge", role: "department_head", active: true })).toBe(false);
     expect(canRefreezeDigital({ email: "admin@biograpi.ge", role: "super_admin", active: true })).toBe(true);
-    expect(defaultGrants("viewer").reports).toContain("digital_sales");
-    expect(defaultGrants("department_head").reports).toContain("digital_sales");
+    expect(REPORT_MODULE.digital_sales).toBe("marketing");
+    expect(defaultGrants("viewer").modules).toEqual(["sales"]);
+    expect(defaultGrants("department_head").modules).toEqual(["sales"]);
+    expect(defaultGrants("viewer").reports).not.toContain("digital_sales");
+    expect(defaultGrants("department_head").reports).not.toContain("digital_sales");
+    expect(defaultGrants("executive").modules).toContain("marketing");
+    expect(defaultGrants("executive").reports).toContain("digital_sales");
     expect(defaultGrants("viewer").reports).not.toContain("booking_sla");
-    expect(canOpenDigitalSales({ email: "viewer@biograpi.ge", role: "viewer", active: true, reports: ["digital_sales"] })).toBe(true);
+    expect(canOpenDigitalSales({ email: "viewer@biograpi.ge", role: "viewer", active: true, modules: ["marketing"], reports: ["digital_sales"] })).toBe(true);
+    expect(canOpenDigitalSales({ email: "viewer@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: ["digital_sales"] })).toBe(false);
+    expect(canSeeReport({ email: "viewer@biograpi.ge", role: "viewer", active: true, modules: ["marketing"], reports: ["digital_sales"] }, "digital_sales")).toBe(true);
+    expect(canSeeReport({ email: "viewer@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: ["digital_sales"] }, "digital_sales")).toBe(false);
     expect(canSeeReport({ email: "viewer@biograpi.ge", role: "viewer", active: true, reports: ["overview"] }, "digital_sales")).toBe(false);
+    expect(canSeeModule({ email: "g.dvali@biograpi.ge", role: "viewer", active: false, modules: [] }, "marketing")).toBe(true);
+    expect(canSeeReport({ email: "g.dvali@biograpi.ge", role: "viewer", active: false, reports: [] }, "digital_sales")).toBe(true);
+    expect(canOpenDigitalSales({ email: "g.dvali@biograpi.ge", role: "viewer", active: false, modules: [], reports: [] })).toBe(true);
+    expect(canOpenDigitalSales({ email: "dvaligaga@gmail.com", role: "super_admin", active: true, modules: [], reports: [] })).toBe(true);
+    expect(canSeeModule({ email: "dvaligaga@gmail.com", role: "super_admin", active: true, modules: [] }, "marketing")).toBe(true);
   });
 
   it("ცარიელი თვეც ინარჩუნებს სნეპშოტის მეტას", () => {
@@ -387,6 +400,7 @@ describe("ბეჯი, დელტა და უფლება", () => {
 
 describe("მიგრაცია", () => {
   const sql = readFileSync(new URL("../../supabase/migrations/20261213120000_add_digital_sales_report_permission.sql", import.meta.url), "utf8");
+  const move = readFileSync(new URL("../../supabase/migrations/20261213160000_move_digital_sales_to_marketing.sql", import.meta.url), "utf8");
 
   it("digital_sales ემატება ნაგულისხმევ სიას და is_admin კომენტარის შემოწმებას", () => {
     expect(sql).toContain("array_append(reports, 'digital_sales')");
@@ -396,6 +410,35 @@ describe("მიგრაცია", () => {
     expect(sql).toContain("public.is_admin()");
     expect(sql).toContain("'executive', 'department_head'");
     expect(sql).toContain("digital_sales_set_delta_comment");
+  });
+
+  it("digital_sales მარკეტინგის მოდულზე გადადის და ძველ მომხმარებელს marketing ემატება", () => {
+    expect(move).toContain("has_module('marketing')");
+    expect(move).toContain("has_report('digital_sales')");
+    expect(move).not.toContain("has_module('sales')");
+    expect(move).toContain("digital_sales_snapshots_read");
+    expect(move).toContain("digital_sales_snapshot_deals_read");
+    expect(move).toContain("digital_sales_snapshot_deltas_read");
+    expect(move).toContain("digital_sales_month_deals(p_month date, p_live boolean default false)");
+    expect(move).toContain("digital_sales_monthly_kpis(p_from date default '2026-01-01', p_to date default null)");
+    expect(move).toContain("digital_sales_refreeze(p_month date)");
+    expect(move).toContain("digital_sales_set_delta_comment(p_delta_id bigint, p_comment text)");
+    expect(move).toContain("public.is_admin()");
+    expect(move).toContain("security definer set search_path = public");
+    expect(move).toContain("revoke all on function public.digital_sales_month_deals(date, boolean) from public, anon");
+    expect(move).toContain("grant execute on function public.digital_sales_refreeze(date), public.digital_sales_set_delta_comment(bigint, text)");
+    expect(move).toContain("to authenticated");
+    expect(move).toContain("array_append(coalesce(modules, '{}'), 'marketing')");
+    expect(move).toContain("'digital_sales' = any (coalesce(reports, '{}'))");
+    expect(move).toContain("not ('marketing' = any (coalesce(modules, '{}')))");
+    expect(move).not.toContain("profiles_protect_gdvali");
+    expect(move).not.toContain("enforce_gdvali_super_admin");
+  });
+
+  it("ჩარტის ქვესათაური UC_HESNDI-ის ნაცვლად ეტაპის სახელს წერს", () => {
+    const ui = readFileSync(new URL("../pages/sales/DigitalSales.tsx", import.meta.url), "utf8");
+    expect(ui).toContain("Trash, მიიღო ზოგადი ინფორმაცია და სხვა ჯანქი ცალკეა.");
+    expect(ui).not.toContain("UC_HESNDI და სხვა ჯანქი");
   });
 
   it("აჩერებს შენიშვნას sync_state-ის 20 საათიან ფანჯარაზე", () => {
