@@ -21,6 +21,7 @@ import {
 import { downloadCsv, downloadExcel, fmtDay, fmtNum } from "../../lib/format";
 import { useRoute } from "../../router";
 import { useSales } from "./common";
+import { DefectiveContracts } from "./DefectiveContracts";
 
 const PAGE = 50;
 
@@ -109,6 +110,7 @@ export function BookingSlaReport() {
 
   return (
     <div className="stack" style={{ gap: 16 }}>
+      <DefectiveContracts />
       <div className="card">
         <div className="row">
           <div>

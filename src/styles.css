@@ -450,6 +450,28 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .recharts-tooltip-wrapper .tt { background: var(--bl-black); color: var(--bl-warm); padding: 8px 12px; border-radius: 12px; font-size: 12.5px; box-shadow: var(--shadow); }
 .tt b { display: block; margin-bottom: 2px; }
 
+.defect-block { min-width: 0; max-width: 100%; }
+.defect-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; }
+.defect-kpis .kpi { height: 100%; box-sizing: border-box; }
+.defect-kpis .kpi .value { font-size: 26px; line-height: 1.15; }
+.defect-chart { height: 240px; width: 100%; min-width: 0; max-width: 100%; }
+.defect-empty { background: #dcefd9; color: #1f5a29; text-align: center; font-weight: 800; }
+.defect-desktop { min-width: 0; max-width: 100%; }
+.defect-table { width: 100%; min-width: 0; }
+.defect-mobile { display: none; }
+.defect-id { font-weight: 800; color: inherit; white-space: nowrap; }
+.defect-card {
+  min-width: 0; max-width: 100%; box-sizing: border-box;
+  background: var(--bl-warm-50); border-radius: 14px; padding: 12px; display: grid; gap: 8px; cursor: pointer;
+}
+.defect-card-top, .defect-card-mid, .defect-card-bot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; max-width: 100%;
+}
+.defect-card-top { flex-wrap: wrap; }
+.defect-card-mid span, .defect-card-bot { min-width: 0; overflow-wrap: anywhere; }
+.defect-card-mid b { white-space: nowrap; }
+.defect-day-chip { border: 0; cursor: pointer; }
+
 /* ---------------- წყაროს მრავალარჩევანი ---------------- */
 .source-filter { position: relative; display: inline-flex; max-width: 100%; min-width: 0; vertical-align: middle; }
 .source-trigger {
@@ -531,6 +553,13 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 @media (max-width: 860px) {
   .filters .source-filter { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; }
   .filters .source-trigger { width: 100%; min-width: 0; max-width: 100%; }
+  .defect-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .defect-kpis .kpi { padding: 14px 12px; }
+  .defect-kpis .kpi .value { font-size: 20px; }
+  .defect-chart { height: 200px; }
+  .defect-desktop { display: none; }
+  .defect-mobile { display: grid; gap: 10px; min-width: 0; max-width: 100%; }
+  .defect-block, .defect-block .card, .defect-block .filters { min-width: 0; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .source-sheet { scroll-behavior: auto; }
