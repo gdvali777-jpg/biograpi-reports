@@ -330,6 +330,13 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 table.t th { text-align: left; font-weight: 700; color: var(--text-2); font-size: 12px; padding: 10px 12px; border-bottom: 1.5px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: var(--surface); z-index: 1; }
 table.t th.sortable { cursor: pointer; user-select: none; }
 table.t th.sortable:hover { color: var(--text); }
+table.t th.sortable:has(> .sort-hit) { padding: 0; }
+table.t th .sort-hit {
+  display: block; width: 100%; margin: 0; border: 0; background: transparent; font: inherit; font-weight: inherit;
+  color: inherit; cursor: pointer; padding: 10px 12px; white-space: nowrap; text-align: inherit; line-height: inherit;
+  font-variant-numeric: inherit; user-select: none;
+}
+table.t th .sort-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 table.t td { padding: 9px 12px; border-bottom: 1px solid #eee7cf; vertical-align: top; }
 table.t tr.click { cursor: pointer; }
 table.t tr.click:hover td { background: var(--bl-warm-50); }

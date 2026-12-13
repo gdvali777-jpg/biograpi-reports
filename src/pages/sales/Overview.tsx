@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useSales, ChartTip, axisProps, SERIES } from "./common";
 import { funnel, groupBy, median } from "../../lib/metrics";
@@ -6,9 +6,40 @@ import { fmtWork } from "../../lib/worktime";
 import { fmtMoney, fmtNum, fmtPct, localDay, pct } from "../../lib/format";
 import { projectColor } from "../../lib/brand";
 import { Kpi } from "../../components/ui";
+import {
+  DEFAULT_RESP_SORT,
+  DEFAULT_SOURCE_SORT,
+  RESP_DEFAULT_DIR,
+  SOURCE_DEFAULT_DIR,
+  type ColumnSort,
+  type SortDir,
+  sortResponsible,
+  sortSources,
+  toggleSort,
+} from "../../lib/overviewSort";
+
+function SortHead<K extends string>({ k, label, sort, defaults, onSort, right }: {
+  k: K;
+  label: string;
+  sort: ColumnSort<K>;
+  defaults: Readonly<Record<K, SortDir>>;
+  onSort: (next: ColumnSort<K>) => void;
+  right?: boolean;
+}) {
+  const active = sort.key === k;
+  return (
+    <th className={right ? "sortable r" : "sortable"} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" className="sort-hit" onClick={() => onSort(toggleSort(sort, k, defaults))}>
+        {label}{active ? <span aria-hidden="true">{sort.dir === "asc" ? " ↑" : " ↓"}</span> : null}
+      </button>
+    </th>
+  );
+}
 
 export function Overview() {
   const { deals, sales, cancels, cal } = useSales();
+  const [sourceSort, setSourceSort] = useState(DEFAULT_SOURCE_SORT);
+  const [respSort, setRespSort] = useState(DEFAULT_RESP_SORT);
   const f = funnel(deals);
   const leadMed = median(sales.map((d) => d.leadMin!).filter((x) => x !== null));
   const cycleMed = median(sales.map((d) => d.cycleMin!).filter((x) => x !== null));
@@ -32,20 +63,21 @@ export function Overview() {
 
   const bySource = useMemo(() => {
     const ld = groupBy(deals, (d) => d.source), sd = groupBy(sales, (d) => d.source);
-    return [...new Set([...ld.keys(), ...sd.keys()])].map((source) => ({ source, leads: ld.get(source)?.length ?? 0, contracted: sd.get(source)?.length ?? 0 }))
-      .sort((a, b) => b.leads - a.leads || b.contracted - a.contracted);
-  }, [deals, sales]);
+    const rows = [...new Set([...ld.keys(), ...sd.keys()])].map((source) => ({ source, leads: ld.get(source)?.length ?? 0, contracted: sd.get(source)?.length ?? 0 }));
+    return sortSources(rows, sourceSort);
+  }, [deals, sales, sourceSort]);
   const maxLeads = Math.max(1, ...bySource.map((s) => s.leads));
 
   const byResp = useMemo(() => {
     const sold = groupBy(sales, (d) => d.responsible);
     const names = new Set([...groupBy(deals, (d) => d.responsible).keys(), ...sold.keys()]);
-    return [...names].map((name) => {
+    const rows = [...names].map((name) => {
       const xs = deals.filter((d) => d.responsible === name);
       const w = sold.get(name) ?? [];
       return { name, ...funnel(xs), sold: w.length, lead: median(w.map((d) => d.leadMin!).filter((x) => x !== null)), cycle: median(w.map((d) => d.cycleMin!).filter((x) => x !== null)) };
-    }).sort((a, b) => b.sold - a.sold || b.leads - a.leads);
-  }, [deals, sales]);
+    });
+    return sortResponsible(rows, respSort);
+  }, [deals, sales, respSort]);
 
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -107,7 +139,12 @@ export function Overview() {
           <div className="sub">ლიდები შექმნის თარიღით · კონტრაქტი ხელშეკრულების გაფორმების თარიღით</div>
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table className="t">
-              <thead><tr><th>წყარო</th><th className="r">ლიდები</th><th className="r">კონტრაქტი</th><th className="r">კონვერსია</th></tr></thead>
+              <thead><tr>
+                <SortHead k="source" label="წყარო" sort={sourceSort} defaults={SOURCE_DEFAULT_DIR} onSort={setSourceSort} />
+                <SortHead k="leads" label="ლიდები" sort={sourceSort} defaults={SOURCE_DEFAULT_DIR} onSort={setSourceSort} right />
+                <SortHead k="contracted" label="კონტრაქტი" sort={sourceSort} defaults={SOURCE_DEFAULT_DIR} onSort={setSourceSort} right />
+                <SortHead k="conversion" label="კონვერსია" sort={sourceSort} defaults={SOURCE_DEFAULT_DIR} onSort={setSourceSort} right />
+              </tr></thead>
               <tbody>
                 {bySource.map((s) => (
                   <tr key={s.source}>
@@ -124,7 +161,14 @@ export function Overview() {
           <div className="sub">გაყიდვები ხელშეკრულების თარიღით · ლიდები და კონვერსია შექმნის თარიღით · დროები — მედიანა გაყიდვებზე</div>
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table className="t">
-              <thead><tr><th>პასუხისმგებელი</th><th className="r">გაყიდვები</th><th className="r">ლიდები</th><th className="r">კონვ.</th><th className="r">Lead Time</th><th className="r">Cycle Time</th></tr></thead>
+              <thead><tr>
+                <SortHead k="name" label="პასუხისმგებელი" sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} />
+                <SortHead k="sold" label="გაყიდვები" sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} right />
+                <SortHead k="leads" label="ლიდები" sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} right />
+                <SortHead k="conversion" label="კონვ." sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} right />
+                <SortHead k="lead" label="Lead Time" sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} right />
+                <SortHead k="cycle" label="Cycle Time" sort={respSort} defaults={RESP_DEFAULT_DIR} onSort={setRespSort} right />
+              </tr></thead>
               <tbody>
                 {byResp.map((r) => (
                   <tr key={r.name}>
