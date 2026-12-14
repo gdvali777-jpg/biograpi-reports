@@ -4,6 +4,8 @@ import {
   DEFAULT_SYNC_PIPELINES,
   accessCacheStamp,
   bitrixDealListFilter,
+  dedupeBy,
+  mergePendingIds,
   defaultGrants,
   syncPersistNeedsReset,
   classifyDealType,
@@ -253,6 +255,35 @@ describe("მილსადენი 3 და 4 KPI-ში არ შედი�
     expect(nov.cancelCount).toBe(1);
     expect(nov.cancelValue).toBe(100);
     expect(nov.salesCount).toBe(1);
+  });
+});
+
+describe("bitrix-sync — pending და პროდუქტის დუბლი", () => {
+  it("ერთნაირი row_id ერთ ჩანაწერად იკეცება და ბოლო იმარჯვებს", () => {
+    const rows = dedupeBy(
+      [
+        { row_id: 501, deal_id: 1, price: 10 },
+        { row_id: 502, deal_id: 1, price: 20 },
+        { row_id: 501, deal_id: 94921, price: 99 },
+      ],
+      (row) => row.row_id,
+    );
+    expect(rows).toEqual([
+      { row_id: 501, deal_id: 94921, price: 99 },
+      { row_id: 502, deal_id: 1, price: 20 },
+    ]);
+  });
+
+  it("გადაფარული pending სიები უნიკალურად ერთდება და რიგი რჩება", () => {
+    const undated = [45265, 94921, 63303];
+    const modified = [100, 94921, 63303, 200];
+    expect(mergePendingIds(undated, modified)).toEqual([45265, 94921, 63303, 100, 200]);
+  });
+
+  it("94921 ორჯერ რომ მოხვდეს, ერთი ჩანაწერი რჩება", () => {
+    expect(mergePendingIds([94921], [94921])).toEqual([94921]);
+    expect(mergePendingIds([], [94921, 94921])).toEqual([94921]);
+    expect(dedupeBy([100, 94921, 94921], (id) => id)).toEqual([100, 94921]);
   });
 });
 
