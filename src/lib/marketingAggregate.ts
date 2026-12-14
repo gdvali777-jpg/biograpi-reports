@@ -6,6 +6,13 @@ import { CHANNEL_ORDER, channelLabel, groupLabel, type ChannelKey } from "./mark
 import { isMarketingCallback, type MarketingDeal } from "./marketingDeals";
 import { shortDay } from "./marketingPeriod";
 
+/** ვიწრო ეკრანზე ღერძის წარწერა ბარს არ ჭამს. */
+export function clipAxisLabel(label: string, max = 8): string {
+  const text = label.trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(1, max - 1))}…`;
+}
+
 export function ratio(part: number, whole: number): number | null {
   if (!whole) return null;
   return part / whole;
