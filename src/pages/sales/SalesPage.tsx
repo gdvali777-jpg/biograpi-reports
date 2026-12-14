@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { channelFilterOptions, enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
-import { localDay } from "../../lib/format";
 import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
 import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
@@ -18,6 +17,7 @@ import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingRep
 import { BookingSlaReport } from "./BookingSlaReport";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
+import { createdSalesDeals } from "../../lib/salesPipeline";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
 type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
@@ -75,8 +75,9 @@ function SalesWorkspace({ tab }: { tab: string }) {
   const base = useMemo(() => scoped.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
     && matchesSource(sourceKey(d.source_name), sources) && (!channel || d.channelLabel === channel)), [scoped, project, resp, sources, channel]);
   const inRange = (day: string | null) => !!day && (!from || day >= from) && (!to || day <= to);
-  // ლიდები / ფანელი — შექმნის თარიღით
-  const deals = useMemo(() => base.filter((d) => inRange(localDay(d.createdMs)) && (!grp || d.grp === grp)), [base, from, to, grp]);
+  // ლიდები / ფანელი / კვირის სვეტი / გარიგებების ცხრილი / ტაიმინგი — შექმნის თარიღით, მხოლოდ მილსადენი 0.
+  // იგივე ჭრილია, რაც marketing_deal_attribution-ის `d.category_id = 0`. გაუქმება base-ზე რჩება.
+  const deals = useMemo(() => createdSalesDeals(base, from, to, grp), [base, from, to, grp]);
   // გაყიდვა = ოთხი აქტიური ხელშეკრულების ეტაპი. გაუქმება და ბინის ცვლილება ჯამში არ შედის.
   const sales = useMemo(() => base.filter((d) => isSaleDeal(d) && inRange(d.contract_date)), [base, from, to]);
   const cancels = useMemo(() => base.filter((d) => isCancelDeal(d) && inRange(d.contract_cancel_date)), [base, from, to]);
