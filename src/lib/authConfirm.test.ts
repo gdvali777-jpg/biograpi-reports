@@ -4,8 +4,13 @@ import { authLinkFromGenerateData, resolveAuthLinkSite, scannerSafeAuthLink } fr
 import {
   authConfirmErrorText,
   isLegacyImplicitFragment,
+  isOtpCode,
   legacyImplicitTokens,
   legacyNeedsPassword,
+  normalizeOtpCode,
+  OTP_INPUT_ERROR,
+  OTP_MAX_LENGTH,
+  OTP_MIN_LENGTH,
   parseAuthConfirm,
   readLegacyAuthLink,
   supabaseAuthOptions,
@@ -104,6 +109,39 @@ describe("სკანერ-უსაფრთხო დადასტურ�
     const src = readFileSync(new URL("./supabase.ts", import.meta.url), "utf8");
     expect(src).toContain("auth: supabaseAuthOptions");
     expect(src).not.toContain("detectSessionInUrl: true");
+  });
+
+  it("კოდი 6-დან 10 ციფრამდე მიიღება, 5 და 11 უარყოფილია, ჩასმა ნორმალიზდება", () => {
+    expect(OTP_MIN_LENGTH).toBe(6);
+    expect(OTP_MAX_LENGTH).toBe(10);
+    expect(isOtpCode("123456")).toBe(true);
+    expect(isOtpCode("60678689")).toBe(true);
+    expect(isOtpCode("1234567890")).toBe(true);
+    expect(isOtpCode("12345")).toBe(false);
+    expect(isOtpCode("12345678901")).toBe(false);
+    expect(isOtpCode("")).toBe(false);
+    expect(normalizeOtpCode("6067 8689")).toBe("60678689");
+    expect(isOtpCode(normalizeOtpCode("6067 8689"))).toBe(true);
+    expect(normalizeOtpCode("6067-8689")).toBe("60678689");
+    expect(normalizeOtpCode("60 67-86 89")).toBe("60678689");
+    expect(normalizeOtpCode("12345678901")).toBe("12345678901");
+    expect(isOtpCode(normalizeOtpCode("12345678901"))).toBe(false);
+    expect(OTP_INPUT_ERROR).toBe("შეიყვანე კოდი (მხოლოდ ციფრები).");
+  });
+
+  it("კოდის ტექსტი სიგრძეს აღარ ამაგრებს", () => {
+    const files = [
+      new URL("../pages/AuthConfirm.tsx", import.meta.url),
+      new URL("../pages/admin/Users.tsx", import.meta.url),
+      new URL("../../supabase/email-templates/invite.html", import.meta.url),
+      new URL("../../supabase/email-templates/recovery.html", import.meta.url),
+      new URL("../../README.md", import.meta.url),
+    ];
+    for (const file of files) {
+      const src = readFileSync(file, "utf8");
+      expect(src, String(file)).not.toContain("6-ნიშნა");
+      expect(src, String(file)).not.toContain("6 ციფრი");
+    }
   });
 
   it("ვადაგასული და არასწორი ტოკენი ქართულად იკითხება", () => {
