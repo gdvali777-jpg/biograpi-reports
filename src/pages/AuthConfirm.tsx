@@ -1,12 +1,18 @@
 import { FormEvent, useState } from "react";
 import { useAuth } from "../auth";
 import { Alert } from "../components/ui";
-import { authConfirmErrorText, parseAuthConfirm, type AuthConfirmType } from "../lib/authFlow";
+import {
+  authConfirmErrorText,
+  isOtpCode,
+  normalizeOtpCode,
+  OTP_INPUT_ERROR,
+  OTP_MAX_LENGTH,
+  parseAuthConfirm,
+  type AuthConfirmType,
+} from "../lib/authFlow";
 import { supabase } from "../lib/supabase";
 import { go, useRoute } from "../router";
 import { AuthShell } from "./AuthPages";
-
-const CODE_LENGTH = 6;
 
 function titleFor(type: AuthConfirmType | null): string {
   if (type === "recovery") return "პაროლის აღდგენა";
@@ -20,11 +26,11 @@ function leadFor(type: AuthConfirmType | null, hasLink: boolean): string {
   if (type === "recovery") {
     return hasLink
       ? `პაროლის აღსადგენად დაადასტურე ბმული. ${shared}`
-      : `შეიყვანე ელ-ფოსტა და 6-ნიშნა კოდი, რომელიც ადმინისტრატორმა გამოგიგზავნა. ${shared}`;
+      : `შეიყვანე ელ-ფოსტა და კოდი, რომელიც ადმინისტრატორმა გამოგიგზავნა. ${shared}`;
   }
   return hasLink
     ? `მოგიწვიეს ანგარიშგების პორტალზე. ${shared}`
-    : `შეიყვანე ელ-ფოსტა და 6-ნიშნა კოდი, რომელიც ადმინისტრატორმა გამოგიგზავნა. ${shared}`;
+    : `შეიყვანე ელ-ფოსტა და კოდი, რომელიც ადმინისტრატორმა გამოგიგზავნა. ${shared}`;
 }
 
 export function AuthConfirmPage() {
@@ -71,8 +77,8 @@ export function AuthConfirmPage() {
   async function confirmCode(event: FormEvent) {
     event.preventDefault();
     if (!parsed.type) return;
-    if (!/^\d{6}$/.test(code)) {
-      setErr("შეიყვანე 6 ციფრი.");
+    if (!isOtpCode(code)) {
+      setErr(OTP_INPUT_ERROR);
       return;
     }
     const address = email.trim();
@@ -103,20 +109,26 @@ export function AuthConfirmPage() {
           </button>
         )}
         <p className="muted small" style={{ margin: 0 }}>
-          {hasLink ? "თუ ბმული არ იმუშავა, შეიყვანე ელ-ფოსტა და 6-ნიშნა კოდი." : "კოდი ადმინისტრატორისგან მოდის და შეზღუდული დროით მოქმედებს."}
+          {hasLink ? "თუ ბმული არ იმუშავა, შეიყვანე ელ-ფოსტა და კოდი." : "კოდი ადმინისტრატორისგან მოდის და შეზღუდული დროით მოქმედებს."}
         </p>
         <label className="field">ელ-ფოსტა
           <input className="input" type="email" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label className="field">6-ნიშნა კოდი
+        <label className="field">კოდი
           <input
             className="input otp-input"
             inputMode="numeric"
             autoComplete="one-time-code"
-            aria-label="6-ნიშნა კოდი"
-            maxLength={CODE_LENGTH}
+            aria-label="კოდი"
+            maxLength={OTP_MAX_LENGTH}
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH))}
+            onChange={(e) => setCode(normalizeOtpCode(e.target.value))}
+            onPaste={(e) => {
+              const text = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text") || "";
+              if (!text) return;
+              e.preventDefault();
+              setCode(normalizeOtpCode(text));
+            }}
           />
         </label>
         <button className="btn" type="submit" disabled={busy || !parsed.type}>{busy ? "…" : "კოდით დადასტურება"}</button>

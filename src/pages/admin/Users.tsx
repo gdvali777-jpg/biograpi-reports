@@ -217,7 +217,7 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
             <p className="small muted" style={{ margin: 0 }}>
               {withPassword
                 ? "ანგარიში მაშინვე იქმნება დადასტურებული ელ-ფოსტით. პაროლი გადაეცი უსაფრთხო არხით — შესვლა ფოსტის სერვერს არ ელოდება."
-                : "ბმული და 6-ნიშნა კოდი ელ-ფოსტით არ იგზავნება. გაუგზავნე WhatsApp-ით. მოქმედებს შეზღუდული დროით — მესენჯერის გადახედვა ტოკენს აღარ ხარჯავს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს."}
+                : "ბმული და კოდი ელ-ფოსტით არ იგზავნება. გაუგზავნე WhatsApp-ით. მოქმედებს შეზღუდული დროით — მესენჯერის გადახედვა ტოკენს აღარ ხარჯავს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს."}
             </p>
           </div>
         )}
@@ -332,7 +332,7 @@ function IssuedBox({ email, link, code, password, kind, onClose }: Issued & { on
   const title = kind === "password" ? "ანგარიში შეიქმნა" : kind === "recovery" ? "აღდგენის ბმული და კოდი" : "მოწვევის ბმული და კოდი";
   const note = kind === "password"
     ? `${email} — ანგარიში დადასტურებულია. დროებითი პაროლი გადაეცი უსაფრთხო არხით.`
-    : `${email} — გაუგზავნე ბმული და 6-ნიშნა კოდი WhatsApp-ით. ორივე შეზღუდული დროით მოქმედებს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს.`;
+    : `${email} — გაუგზავნე ბმული და კოდი WhatsApp-ით. ორივე შეზღუდული დროით მოქმედებს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს.`;
   return (
     <Modal title={title} onClose={onClose} actions={<button className="btn primary" onClick={onClose}>დახურვა</button>}>
       <div className="stack">
@@ -346,7 +346,7 @@ function IssuedBox({ email, link, code, password, kind, onClose }: Issued & { on
         )}
         {code && (
           <div className="copy-box">
-            <input className="input otp-input" readOnly value={code} aria-label="6-ნიშნა კოდი" onFocus={(e) => e.currentTarget.select()} />
+            <input className="input otp-input" readOnly value={code} aria-label="კოდი" onFocus={(e) => e.currentTarget.select()} />
             <button className="btn sm" type="button" onClick={() => copy(code, "code")}>{copied === "code" ? "დაკოპირდა" : "კოდის კოპირება"}</button>
           </div>
         )}

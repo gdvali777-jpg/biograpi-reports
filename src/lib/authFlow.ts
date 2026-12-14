@@ -69,6 +69,24 @@ const EXPIRED = "ბმული ან კოდი ვადაგასულ
 const INVALID = "ბმული ან კოდი არასწორია. გადაამოწმე და სცადე თავიდან, ან მიმართე ადმინისტრატორს.";
 const GENERIC = "დადასტურება ვერ მოხერხდა. სცადე თავიდან ან მიმართე ადმინისტრატორს.";
 
+/** Supabase OTP სიგრძე 6–10 ციფრია. ამ პროექტის email_otp 8 ციფრია. */
+export const OTP_MIN_LENGTH = 6;
+export const OTP_MAX_LENGTH = 10;
+export const OTP_INPUT_ERROR = "შეიყვანე კოდი (მხოლოდ ციფრები).";
+
+/**
+ * ჩასმული კოდიდან იშლება ჰარი და ტირე, დანარჩენი არაციფრი იგდებს.
+ * სიგრძეს აქ არ ჭრის: 11 ციფრი ვალიდაციამ უნდა უარყოს, არა 10-მდე შეამოკლოს.
+ */
+export function normalizeOtpCode(raw: string): string {
+  const withoutSeparators = raw.replace(/[\s\u2010-\u2015\u2212-]/g, "");
+  return withoutSeparators.replace(/\D/g, "");
+}
+
+export function isOtpCode(code: string): boolean {
+  return code.length >= OTP_MIN_LENGTH && code.length <= OTP_MAX_LENGTH && /^\d+$/.test(code);
+}
+
 export function authConfirmErrorText(error: { message?: string; code?: string | null } | null | undefined): string {
   const code = (error?.code ?? "").toLowerCase();
   const message = (error?.message ?? "").toLowerCase();

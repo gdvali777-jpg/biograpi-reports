@@ -25,6 +25,7 @@ vi.mock("../auth", () => ({
   useAuth: () => ({ session: h.session, acceptAuthLink: h.acceptAuthLink }),
 }));
 
+import { OTP_INPUT_ERROR, OTP_MAX_LENGTH } from "../lib/authFlow";
 import { AuthConfirmPage } from "./AuthConfirm";
 
 let root: Root | null = null;
@@ -49,6 +50,26 @@ function button(label: string) {
   return [...document.querySelectorAll("button")].find((el) => el.textContent === label) as HTMLButtonElement;
 }
 
+function codeInput() {
+  return document.querySelector("[aria-label='კოდი']") as HTMLInputElement;
+}
+
+async function pasteCode(text: string) {
+  const input = codeInput();
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      getData: (type?: string) => (type == null || type === "text" || type === "text/plain" ? text : ""),
+    },
+  });
+  await act(async () => { input.dispatchEvent(event); });
+}
+
+async function submitCode(value: string) {
+  await setNativeValue(codeInput(), value);
+  await act(async () => { button("კოდით დადასტურება").click(); });
+}
+
 beforeEach(() => {
   h.verifyOtp.mockReset();
   h.acceptAuthLink.mockReset();
@@ -71,10 +92,9 @@ describe("დადასტურების გვერდი", () => {
     expect(document.body.textContent).toContain("დადასტურება");
     expect((document.querySelector("input[type=email]") as HTMLInputElement).value).toBe("user@biograpi.ge");
 
-    await setNativeValue(document.querySelector("[aria-label='6-ნიშნა კოდი']") as HTMLInputElement, "123");
-    await act(async () => { button("კოდით დადასტურება").click(); });
+    await submitCode("123");
     expect(h.verifyOtp).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("შეიყვანე 6 ციფრი.");
+    expect(document.body.textContent).toContain(OTP_INPUT_ERROR);
 
     h.verifyOtp.mockResolvedValue({ data: { session: { user: { email: "user@biograpi.ge" } } }, error: null });
     await act(async () => { button("დადასტურება").click(); });
@@ -89,13 +109,63 @@ describe("დადასტურების გვერდი", () => {
     expect(button("დადასტურება")).toBeUndefined();
     expect(h.verifyOtp).not.toHaveBeenCalled();
 
-    await setNativeValue(document.querySelector("[aria-label='6-ნიშნა კოდი']") as HTMLInputElement, "482913");
+    await setNativeValue(codeInput(), "482913");
     h.verifyOtp.mockResolvedValue({ data: { session: null }, error: { message: "Email link is invalid or has expired", code: "otp_expired" } });
     await act(async () => { button("კოდით დადასტურება").click(); });
     expect(h.verifyOtp).toHaveBeenCalledTimes(1);
     expect(h.verifyOtp).toHaveBeenCalledWith({ email: "user@biograpi.ge", token: "482913", type: "recovery" });
     expect(h.acceptAuthLink).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("ვადაგასულია");
+  });
+
+  it("5 ციფრს უარყოფს და verifyOtp-ს არ ეძახის", async () => {
+    window.location.hash = "#/auth/confirm?type=invite&email=user%40biograpi.ge";
+    await renderConfirm();
+    expect(codeInput().maxLength).toBe(OTP_MAX_LENGTH);
+    await submitCode("12345");
+    expect(h.verifyOtp).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(OTP_INPUT_ERROR);
+  });
+
+  it("6-ციფრიან კოდს იღებს", async () => {
+    window.location.hash = "#/auth/confirm?type=invite&email=user%40biograpi.ge";
+    await renderConfirm();
+    h.verifyOtp.mockResolvedValue({ data: { session: { user: { email: "user@biograpi.ge" } } }, error: null });
+    await submitCode("123456");
+    expect(h.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(h.verifyOtp).toHaveBeenCalledWith({ email: "user@biograpi.ge", token: "123456", type: "invite" });
+  });
+
+  it("8-ციფრიან კოდს იღებს", async () => {
+    window.location.hash = "#/auth/confirm?type=invite&email=user%40biograpi.ge";
+    await renderConfirm();
+    h.verifyOtp.mockResolvedValue({ data: { session: { user: { email: "user@biograpi.ge" } } }, error: null });
+    await submitCode("60678689");
+    expect(h.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(h.verifyOtp).toHaveBeenCalledWith({ email: "user@biograpi.ge", token: "60678689", type: "invite" });
+  });
+
+  it("11 ციფრს უარყოფს და 10-მდე არ ამოკლებს", async () => {
+    window.location.hash = "#/auth/confirm?type=invite&email=user%40biograpi.ge";
+    await renderConfirm();
+    await pasteCode("12345678901");
+    expect(codeInput().value).toBe("12345678901");
+    await act(async () => { button("კოდით დადასტურება").click(); });
+    expect(h.verifyOtp).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(OTP_INPUT_ERROR);
+  });
+
+  it("ჩასმული '6067 8689' ნორმალიზდება 8 ციფრად და იგზავნება", async () => {
+    window.location.hash = "#/auth/confirm?type=recovery&email=user%40biograpi.ge";
+    await renderConfirm();
+    await pasteCode("6067-8689");
+    expect(codeInput().value).toBe("60678689");
+    await pasteCode("6067 8689");
+    expect(codeInput().value).toBe("60678689");
+    h.verifyOtp.mockResolvedValue({ data: { session: null }, error: { message: "Token is invalid" } });
+    await act(async () => { button("კოდით დადასტურება").click(); });
+    expect(h.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(h.verifyOtp).toHaveBeenCalledWith({ email: "user@biograpi.ge", token: "60678689", type: "recovery" });
   });
 
   it("სხვისი სესიისას ჯერ აფრთხილებს და მაინც აჩვენებს დადასტურებას", async () => {
