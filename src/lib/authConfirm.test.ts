@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { authLinkFromGenerateData, scannerSafeAuthLink } from "./domain";
+import { authLinkFromGenerateData, resolveAuthLinkSite, scannerSafeAuthLink } from "./domain";
 import {
   authConfirmErrorText,
   isLegacyImplicitFragment,
@@ -113,9 +113,25 @@ describe("სკანერ-უსაფრთხო დადასტურ�
     expect(authConfirmErrorText({ message: "Token is invalid" })).toContain("არასწორია");
   });
 
+  it("ბმულის ჰოსტი SITE_URL-ით იწყება და უცხო redirect_to იგნორირდება", () => {
+    const env = "https://reports.biograpi.ge";
+    expect(resolveAuthLinkSite(undefined, env)).toBe(env);
+    expect(resolveAuthLinkSite("https://evil.example/phish", env)).toBe(env);
+    expect(resolveAuthLinkSite("https://reports.biograpi.ge.evil.com/steal", env)).toBe(env);
+    expect(resolveAuthLinkSite("javascript:alert(1)", env)).toBe(env);
+    expect(resolveAuthLinkSite("http://reports.biograpi.ge/", env)).toBe(env);
+    expect(resolveAuthLinkSite("https://reports.biograpi.ge/app", env)).toBe("https://reports.biograpi.ge/app");
+    expect(resolveAuthLinkSite("https://staging.example/reports/", "https://staging.example")).toBe("https://staging.example/reports/");
+    expect(resolveAuthLinkSite("https://reports.biograpi.ge/x", "")).toBe("https://reports.biograpi.ge/x");
+    expect(resolveAuthLinkSite("https://evil.example", "")).toBe("");
+    expect(resolveAuthLinkSite("https://evil.example", "https://staging.example/")).toBe("https://staging.example/");
+  });
+
   it("admin-users აბრუნებს კოდს და verify ბმულს კლიენტს აღარ აძლევს", () => {
     const fn = readFileSync(new URL("../../supabase/functions/admin-users/index.ts", import.meta.url), "utf8");
     expect(fn).toContain("authLinkFromGenerateData");
+    expect(fn).toContain("resolveAuthLinkSite(body.redirect_to, Deno.env.get(\"SITE_URL\"))");
+    expect(fn).not.toContain("(body.redirect_to as string) || Deno.env.get(\"SITE_URL\")");
     expect(fn.match(/code: issued\.code/g)).toHaveLength(4);
     expect(fn).not.toContain("actionLinkOf");
     expect(fn).not.toContain("action_link");

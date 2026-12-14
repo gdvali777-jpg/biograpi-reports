@@ -696,6 +696,39 @@ export function authLinkKind(user: {
 
 export type IssuedAuthLinkType = "invite" | "recovery";
 
+/** პროდაქშენის ჰოსტი. SITE_URL-ის origin-თან ერთად ესაა redirect_to-ს ნებადართული სია. */
+export const CANONICAL_AUTH_ORIGIN = "https://reports.biograpi.ge";
+
+function httpOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function isAllowedAuthOrigin(value: string, siteUrlEnv: string | null | undefined): boolean {
+  const origin = httpOrigin(value);
+  if (!origin) return false;
+  if (origin === CANONICAL_AUTH_ORIGIN) return true;
+  const envOrigin = httpOrigin(typeof siteUrlEnv === "string" ? siteUrlEnv.trim() : "");
+  return !!envOrigin && origin === envOrigin;
+}
+
+/**
+ * ბმულის ბაზა ჯერ SITE_URL-ია.
+ * კლიენტის redirect_to მიიღება მხოლოდ მაშინ, როცა მისი origin ემთხვევა SITE_URL-ის origin-ს
+ * ან https://reports.biograpi.ge-ს. სხვა ჰოსტი იგნორირდება.
+ */
+export function resolveAuthLinkSite(redirectTo: unknown, siteUrlEnv: string | null | undefined): string {
+  const env = typeof siteUrlEnv === "string" ? siteUrlEnv.trim() : "";
+  const requested = typeof redirectTo === "string" ? redirectTo.trim() : "";
+  if (!requested || !isAllowedAuthOrigin(requested, env)) return env;
+  return requested;
+}
+
 /** საიტის ბაზა SITE_URL / redirect_to-დან. ჰოსტი აქ არ იწერება. */
 export function scannerSafeAuthLink(site: string, input: { hashedToken: string; type: IssuedAuthLinkType; email: string }): string {
   const trimmed = site.trim().replace(/[?#].*$/, "");

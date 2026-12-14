@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { isLegacyImplicitFragment, legacyImplicitTokens, legacyNeedsPassword } from "./lib/authFlow";
 import { isDemo, supabase } from "./lib/supabase";
@@ -40,11 +40,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(isDemo ? demoProfile() : null);
   const [needsPassword, setNeedsPassword] = useState(() => legacyNeedsPassword(location.hash, location.search));
+  const sessionRef = useRef<Session | null>(null);
+  const profileGen = useRef(0);
+
+  function rememberSession(next: Session | null) {
+    sessionRef.current = next;
+    setSession(next);
+  }
 
   async function loadProfile(s: Session | null) {
-    if (!supabase || !s) { setProfile(null); return; }
+    const gen = ++profileGen.current;
+    if (!supabase || !s) {
+      if (gen === profileGen.current) setProfile(null);
+      return;
+    }
     const { data } = await supabase.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
+    if (gen !== profileGen.current) return;
     setProfile((data as Profile) ?? null);
+  }
+
+  async function reloadProfile() {
+    let next = sessionRef.current;
+    if (supabase) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session) next = data.session;
+    }
+    rememberSession(next);
+    await loadProfile(next);
   }
 
   useEffect(() => {
@@ -69,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!alive) return;
       if (legacy) history.replaceState(null, "", `${location.pathname}${location.search}#/`);
       const next = result.data?.session ?? null;
-      setSession(next);
+      rememberSession(next);
       await loadProfile(next);
       if (alive) setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
@@ -79,8 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void idbClear();
         api.invalidate();
       }
+      sessionRef.current = s;
       setSession(s);
-      setTimeout(() => loadProfile(s), 0);
+      setTimeout(() => { void loadProfile(s); }, 0);
     });
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, []);
@@ -93,9 +116,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: AuthState = {
     loading, session, profile, needsPassword,
     acceptAuthLink: async () => {
-      await clearLocalAuthCache();
+      try {
+        await idbClear();
+      } catch {
+        // სესია უკვე ჩანაცვლებულია. ქეშის შეცდომის ტანს არ ვლოგავთ — შეიძლება სესიის კვალი იყოს.
+      }
+      try {
+        api.invalidate();
+      } catch {
+        // იგივე: დადასტურება გრძელდება.
+      }
       setProfile(null);
       setNeedsPassword(true);
+      await reloadProfile();
     },
     passwordDone: () => { setNeedsPassword(false); history.replaceState(null, "", location.pathname + "#/"); },
     signOut: async () => {
@@ -104,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(isDemo ? demoProfile() : null);
       location.hash = "#/";
     },
-    reloadProfile: async () => loadProfile(session),
+    reloadProfile,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

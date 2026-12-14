@@ -5,6 +5,7 @@ import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common
 import {
   authLinkFromGenerateData,
   authLinkKind,
+  resolveAuthLinkSite,
   canManageUsers,
   cleanModules,
   cleanProjects,
@@ -94,7 +95,7 @@ Deno.serve(async (req) => {
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
   const action = body.action as string;
-  const siteUrl = (body.redirect_to as string) || Deno.env.get("SITE_URL") || "";
+  const siteUrl = resolveAuthLinkSite(body.redirect_to, Deno.env.get("SITE_URL"));
 
   try {
     switch (action) {
