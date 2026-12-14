@@ -10,7 +10,7 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, isEnumerationField, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, isEnumerationField, mergePendingIds, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -167,8 +167,16 @@ async function getState(db: any, key: string, def: any) {
 async function setState(db: any, key: string, value: any) {
   await db.from("sync_state").upsert({ key, value, updated_at: new Date().toISOString() });
 }
+/** ცნობილი PK. ერთ batch-ში დუბლი იგივე ON CONFLICT შეცდომას იძლევა, რაც deal_products-ზე. */
+const UPSERT_PK: Record<string, string> = {
+  deal_stage_history: "id",
+  deal_tasks: "id",
+};
+
 async function upsert(db: any, table: string, rows: any[], onConflict?: string) {
-  for (const part of chunk(rows, 500)) {
+  const pk = UPSERT_PK[table];
+  const unique = pk ? dedupeBy(rows, (row) => row[pk]) : rows;
+  for (const part of chunk(unique, 500)) {
     const { error } = await db.from(table).upsert(part, onConflict ? { onConflict } : undefined);
     if (error) throw new Error(`${table}: ${error.message}`);
   }
@@ -410,7 +418,8 @@ async function runSync(db: any, trigger: string, force: boolean) {
         if (persist.history_mode === "snapshot") await snapshotHistory(db, rows);
         await upsert(db, "deals", rows);
         st.events_cursor = Number(list[list.length - 1].ID);
-        st.pending.push(...rows.map((row) => row.id));
+        // 30/31 და ჯავშანი თარიღით არ იჭრება — იგივე id DATE_MODIFY ციკლშიც მოხვდება.
+        st.pending = mergePendingIds(st.pending, rows.map((row) => row.id));
         st.stats.deals += rows.length;
         for (const row of rows) if (row.date_modify && (!st.max_modify || row.date_modify > st.max_modify)) st.max_modify = row.date_modify;
       }
@@ -427,7 +436,7 @@ async function runSync(db: any, trigger: string, force: boolean) {
         if (persist.history_mode === "snapshot") await snapshotHistory(db, rows);
         await upsert(db, "deals", rows);
         st.deal_cursor = Number(list[list.length - 1].ID);
-        st.pending.push(...rows.map((r) => r.id));
+        st.pending = mergePendingIds(st.pending, rows.map((r) => r.id));
         st.stats.deals += rows.length;
         for (const r of rows) if (r.date_modify && (!st.max_modify || r.date_modify > st.max_modify)) st.max_modify = r.date_modify;
       }
@@ -436,6 +445,8 @@ async function runSync(db: any, trigger: string, force: boolean) {
     }
 
     while (st.phase === "details" && !outOfTime()) {
+      // ჩარჩენილ ციკლში დუბლი pending აქ იკეცება — sync_state-ის reset არ სჭირდება.
+      st.pending = dedupeBy(st.pending, (id: number) => id);
       const ids: number[] = st.pending.slice(0, 500);
       if (!ids.length) { st.phase = "history"; await save(); break; }
       await loadDetails(db, ctx, ids, st.stats);
@@ -679,10 +690,26 @@ async function snapshotHistory(db: any, rows: any[]) {
   await upsert(db, "deal_stage_history", hist);
 }
 
+/** ჩაწერის შემდეგ იშლება მხოლოდ ის row_id, რომელიც ამ გარიგებებზე Bitrix-ს აღარ აქვს. */
+async function deleteStaleDealProducts(db: any, dealIds: number[], products: { row_id: number; deal_id: number }[]) {
+  const kept = new Map<number, number[]>();
+  for (const id of dealIds) kept.set(id, []);
+  for (const row of products) kept.get(row.deal_id)?.push(row.row_id);
+  for (const part of chunk(dealIds, 50)) {
+    const rowIds: number[] = [];
+    for (const id of part) rowIds.push(...(kept.get(id) ?? []));
+    let query = db.from("deal_products").delete().in("deal_id", part);
+    if (rowIds.length) query = query.not("row_id", "in", `(${rowIds.join(",")})`);
+    const { error } = await query;
+    if (error) throw new Error(`deal_products: ${error.message}`);
+  }
+}
+
 async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
   // პროდუქტები (ბინის მონაცემები / ფასები)
+  const dealIds = dedupeBy(ids, (id) => id);
   const products: any[] = [];
-  for (const part of chunk(ids, 50)) {
+  for (const part of chunk(dealIds, 50)) {
     const cmds: Record<string, string> = {};
     for (const id of part) cmds[`p${id}`] = cmd("crm.deal.productrows.get", { id });
     const res = await bxBatch(cmds);
@@ -696,12 +723,14 @@ async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
       }
     }
   }
-  await db.from("deal_products").delete().in("deal_id", ids);
-  await upsert(db, "deal_products", products);
-  stats.products = (stats.products ?? 0) + products.length;
+  // ჯერ ჩაწერა. წაშლა მხოლოდ წარმატებული upsert-ის შემდეგ — ჩავარდნა პროდუქტებს ნულზე არ ტოვებს.
+  const rows = dedupeBy(products, (row) => row.row_id);
+  await upsert(db, "deal_products", rows);
+  await deleteStaleDealProducts(db, dealIds, rows);
+  stats.products = (stats.products ?? 0) + rows.length;
 
   // კონტაქტების სახელები + აკლებული თანამშრომლები
-  const { data: dl } = await db.from("deals").select("id,contact_id,assigned_by_id").in("id", ids);
+  const { data: dl } = await db.from("deals").select("id,contact_id,assigned_by_id").in("id", dealIds);
   const contactIds = [...new Set((dl ?? []).map((d: any) => d.contact_id).filter(Boolean))] as number[];
   const names = new Map<number, string>();
   const cParts = chunk(contactIds, 50);

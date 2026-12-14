@@ -359,6 +359,34 @@ export function syncPersistNeedsReset(
   return persist.since !== since || categoriesKey(persist.categories) !== categoriesKey(categories);
 }
 
+/**
+ * იგივე გასაღებიდან ბოლო ჩანაწერი რჩება, პირველად ნანახი რიგი კი არ იცვლება.
+ * ერთ batch-ში განმეორებული PK Postgres-ს აგდებს:
+ * ON CONFLICT DO UPDATE command cannot affect row a second time.
+ */
+export function dedupeBy<T>(rows: readonly T[], keyFn: (row: T) => unknown): T[] {
+  const kept = new Map<unknown, T>();
+  for (const row of rows) kept.set(keyFn(row), row);
+  return [...kept.values()];
+}
+
+/** pending-ში გარიგების id ერთხელ. არსებული რიგი რჩება, ახალი id ბოლოს ემატება. */
+export function mergePendingIds(pending: readonly number[], incoming: readonly number[]): number[] {
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const id of pending) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  for (const id of incoming) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 export function isActiveContractStage(name: string | null | undefined): boolean {
   const n = (name ?? "").trim();
   return (ACTIVE_CONTRACT_STAGES as readonly string[]).includes(n);
