@@ -3,7 +3,9 @@
 // invite / resend ელ-ფოსტას აგზავნის (SMTP). invite_link და create_with_password SMTP-ს არ ეხება.
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import {
+  authLinkFromGenerateData,
   authLinkKind,
+  resolveAuthLinkSite,
   canManageUsers,
   cleanModules,
   cleanProjects,
@@ -48,13 +50,7 @@ function publicUser(user: any, extra: Record<string, unknown> = {}) {
   };
 }
 
-function actionLinkOf(data: any): string {
-  const link = data?.properties?.action_link ?? data?.action_link;
-  if (typeof link !== "string" || !link) throw new Error("ბმული ვერ შეიქმნა");
-  return link;
-}
-
-/** generateLink ელ-ფოსტას არ აგზავნის — action_link ადმინი თავად აზიარებს. */
+/** generateLink ელ-ფოსტას არ აგზავნის. ბმული hashed_token-ით იგება, რომ /auth/v1/verify გადახედვამ ტოკენი არ დაწვას. */
 async function generateAuthLink(admin: any, input: { type: "invite" | "recovery"; email: string; redirectTo: string; fullName?: string }) {
   const options: Record<string, unknown> = {};
   if (input.redirectTo) options.redirectTo = input.redirectTo;
@@ -64,8 +60,9 @@ async function generateAuthLink(admin: any, input: { type: "invite" | "recovery"
     email: input.email,
     options,
   });
-  if (error) throw new Error(mapAuthError(error.message ?? String(error)));
-  return { user: data.user, invite_link: actionLinkOf(data) };
+  if (error || !data) throw new Error(mapAuthError(error?.message ?? "ბმული ვერ შეიქმნა"));
+  const issued = authLinkFromGenerateData(data, { type: input.type, email: input.email, site: input.redirectTo });
+  return { user: data.user, invite_link: issued.invite_link, code: issued.code };
 }
 
 async function upsertProfile(admin: any, userId: string, email: string, fullName: string, role: AppRole, access: ReturnType<typeof grants>) {
@@ -98,7 +95,7 @@ Deno.serve(async (req) => {
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
   const action = body.action as string;
-  const siteUrl = (body.redirect_to as string) || Deno.env.get("SITE_URL") || "";
+  const siteUrl = resolveAuthLinkSite(body.redirect_to, Deno.env.get("SITE_URL"));
 
   try {
     switch (action) {
@@ -158,7 +155,7 @@ Deno.serve(async (req) => {
             redirectTo: siteUrl,
             fullName: String(u.user.user_metadata?.full_name ?? ""),
           });
-          return json({ user: publicUser(issued.user, { email: u.user.email }), invite_link: issued.invite_link, kind });
+          return json({ user: publicUser(issued.user, { email: u.user.email }), invite_link: issued.invite_link, code: issued.code, kind });
         }
         const draft = readNewUser(body, me);
         if (!draft.ok) return json({ error: draft.error }, draft.status);
@@ -167,6 +164,7 @@ Deno.serve(async (req) => {
         return json({
           user: publicUser(issued.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }),
           invite_link: issued.invite_link,
+          code: issued.code,
           kind: "invite",
         });
       }
@@ -199,7 +197,7 @@ Deno.serve(async (req) => {
             redirectTo: siteUrl,
             fullName: String(u.user.user_metadata?.full_name ?? ""),
           });
-          return json({ ok: true, kind, invite_link: issued.invite_link, user: publicUser(issued.user, { email: u.user.email }) });
+          return json({ ok: true, kind, invite_link: issued.invite_link, code: issued.code, user: publicUser(issued.user, { email: u.user.email }) });
         }
         if (kind === "recovery") {
           const { error } = await admin.auth.resetPasswordForEmail(u.user.email, { redirectTo: siteUrl || undefined });

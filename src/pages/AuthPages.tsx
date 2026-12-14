@@ -6,7 +6,7 @@ import { Alert } from "../components/ui";
 
 const logo = "./brand/logo-hero.png";
 
-function Shell({ children }: { children: ReactNode }) {
+export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="auth">
       <div className="brandside">
@@ -47,7 +47,7 @@ export function LoginPage() {
   }
 
   return (
-    <Shell>
+    <AuthShell>
       <form onSubmit={submit}>
         <img className="auth-form-logo" src={logo} alt="" />
         <h2>{mode === "login" ? "შესვლა" : "პაროლის აღდგენა"}</h2>
@@ -65,9 +65,15 @@ export function LoginPage() {
         <button type="button" className="btn ghost sm" onClick={() => { setMode(mode === "login" ? "forgot" : "login"); setErr(null); setSent(false); }}>
           {mode === "login" ? "დაგავიწყდა პაროლი?" : "← შესვლაზე დაბრუნება"}
         </button>
-        <p className="muted small">წვდომა მხოლოდ მოწვევით. მოწვევა ადმინისტრატორი გიგზავნის ელ-ფოსტაზე.</p>
+        {mode === "forgot" && (
+          <>
+            <p className="muted small">თუ წერილი არ მოვიდა, მიმართეთ ადმინისტრატორს.</p>
+            <a className="btn ghost sm" href="#/auth/confirm?type=recovery">კოდის შეყვანა</a>
+          </>
+        )}
+        <p className="muted small">წვდომა მხოლოდ მოწვევით. მოწვევა ადმინისტრატორი გიგზავნის, ან ადმინისტრატორისგან მიიღებ კოდს.</p>
       </form>
-    </Shell>
+    </AuthShell>
   );
 }
 
@@ -90,10 +96,10 @@ export function SetPasswordPage() {
   }
 
   if (!session) {
-    return <Shell><div className="stack auth-panel"><h2>ბმული ვადაგასულია</h2><Alert kind="err">{authLinkError ?? "მოწვევის ან აღდგენის ბმული აღარ მოქმედებს."}</Alert><p className="muted">სთხოვე ადმინისტრატორს მოწვევის ხელახლა გამოგზავნა, ან გამოიყენე „დაგავიწყდა პაროლი?“.</p><a className="btn" href="#/" onClick={passwordDone}>შესვლის გვერდი</a></div></Shell>;
+    return <AuthShell><div className="stack auth-panel"><h2>ბმული ვადაგასულია</h2><Alert kind="err">{authLinkError ?? "მოწვევის ან აღდგენის ბმული აღარ მოქმედებს."}</Alert><p className="muted">სთხოვე ადმინისტრატორს მოწვევის ხელახლა გამოგზავნა, ან გამოიყენე „დაგავიწყდა პაროლი?“.</p><a className="btn" href="#/" onClick={passwordDone}>შესვლის გვერდი</a></div></AuthShell>;
   }
   return (
-    <Shell>
+    <AuthShell>
       <form onSubmit={submit}>
         <h2>კეთილი იყოს შენი მობრძანება</h2>
         <p className="muted" style={{ margin: 0 }}>{session.user.email} — დააყენე პაროლი, რომლითაც შემდეგ შეხვალ.</p>
@@ -109,19 +115,19 @@ export function SetPasswordPage() {
         </label>
         <button className="btn primary" disabled={busy}>{busy ? "…" : "შენახვა და შესვლა"}</button>
       </form>
-    </Shell>
+    </AuthShell>
   );
 }
 
 export function NoAccessPage() {
   const { signOut, session } = useAuth();
   return (
-    <Shell>
+    <AuthShell>
       <div className="stack auth-panel">
         <h2>წვდომა შეზღუდულია</h2>
         <p className="muted">{session?.user.email} — ანგარიში გათიშულია ან ჯერ არ გაქვს მინიჭებული მიმართულება. მიმართე ადმინისტრატორს.</p>
         <button className="btn" onClick={signOut}>გასვლა</button>
       </div>
-    </Shell>
+    </AuthShell>
   );
 }

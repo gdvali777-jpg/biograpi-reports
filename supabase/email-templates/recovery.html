@@ -4,8 +4,10 @@
     <div style="background:#1a1120;padding:24px 28px;color:#f0ebd4;font-weight:800;letter-spacing:.14em">BIOGRAPI LIVING · REPORTS</div>
     <div style="padding:28px">
       <h2 style="margin:0 0 12px">პაროლის აღდგენა</h2>
-      <p style="margin:0 0 20px;line-height:1.5">ახალი პაროლის დასაყენებლად დააჭირე ღილაკს.</p>
-      <a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#b63a32;color:#f0ebd4;text-decoration:none;font-weight:700;padding:12px 26px;border-radius:999px">ახალი პაროლის დაყენება</a>
+      <p style="margin:0 0 20px;line-height:1.5">ღილაკი გახსნის დადასტურების გვერდს. ახალი პაროლი მხოლოდ მაშინ დგება, როცა თავად დააჭერ „დადასტურებას“. ბმული და კოდი შეზღუდული დროით მოქმედებს.</p>
+      <a href="{{ .SiteURL }}/#/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&email={{ .Email }}" style="display:inline-block;background:#b63a32;color:#f0ebd4;text-decoration:none;font-weight:700;padding:12px 26px;border-radius:999px">დადასტურება</a>
+      <p style="margin:24px 0 8px;line-height:1.5">თუ ბმული არ იხსნება, გახსენი პორტალი და შეიყვანე ეს 6-ნიშნა კოდი:</p>
+      <p style="margin:0;font-size:28px;font-weight:800;letter-spacing:.28em;color:#b63a32">{{ .Token }}</p>
       <p style="margin:24px 0 0;font-size:12px;color:#625a68">თუ აღდგენა არ მოგითხოვია, წერილი უგულებელყავი — პაროლი არ შეიცვლება.</p>
     </div>
   </div>

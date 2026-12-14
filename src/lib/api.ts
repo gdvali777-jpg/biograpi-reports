@@ -1,7 +1,7 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
-import { accessCacheStamp, canManageUsers } from "./domain";
+import { accessCacheStamp, canManageUsers, scannerSafeAuthLink } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
@@ -281,11 +281,21 @@ export const api = {
   /** მოწვევის ბმული SMTP-ის გარეშე. user_id-ით — ახალი ბმული არსებულ მომხმარებელზე. */
   inviteByLink: (p: UserDraft) =>
     isDemo
-      ? demoOk({ user: { id: "demo", email: p.email, full_name: p.full_name, role: p.role }, invite_link: `${siteUrl()}#type=invite`, kind: "invite" as const })
+      ? demoOk({
+        user: { id: "demo", email: p.email, full_name: p.full_name, role: p.role },
+        invite_link: scannerSafeAuthLink(siteUrl(), { hashedToken: "demo-invite", type: "invite", email: p.email }),
+        code: "123456",
+        kind: "invite" as const,
+      })
       : fn("admin-users", { action: "invite_link", redirect_to: siteUrl(), ...p }),
-  authLink: (user_id: string) =>
+  authLink: (user_id: string, email = "user@biograpi.ge") =>
     isDemo
-      ? demoOk({ user: { id: user_id }, invite_link: `${siteUrl()}#type=recovery`, kind: "recovery" as const })
+      ? demoOk({
+        user: { id: user_id, email },
+        invite_link: scannerSafeAuthLink(siteUrl(), { hashedToken: "demo-recovery", type: "recovery", email }),
+        code: "654321",
+        kind: "recovery" as const,
+      })
       : fn("admin-users", { action: "invite_link", user_id, redirect_to: siteUrl() }),
   /** დადასტურებული ანგარიში დროებითი პაროლით — ელ-ფოსტა არ იგზავნება. */
   createWithPassword: (p: UserDraft & { password: string }) =>

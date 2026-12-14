@@ -694,6 +694,72 @@ export function authLinkKind(user: {
   return "invite";
 }
 
+export type IssuedAuthLinkType = "invite" | "recovery";
+
+/** პროდაქშენის ჰოსტი. SITE_URL-ის origin-თან ერთად ესაა redirect_to-ს ნებადართული სია. */
+export const CANONICAL_AUTH_ORIGIN = "https://reports.biograpi.ge";
+
+function httpOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function isAllowedAuthOrigin(value: string, siteUrlEnv: string | null | undefined): boolean {
+  const origin = httpOrigin(value);
+  if (!origin) return false;
+  if (origin === CANONICAL_AUTH_ORIGIN) return true;
+  const envOrigin = httpOrigin(typeof siteUrlEnv === "string" ? siteUrlEnv.trim() : "");
+  return !!envOrigin && origin === envOrigin;
+}
+
+/**
+ * ბმულის ბაზა ჯერ SITE_URL-ია.
+ * კლიენტის redirect_to მიიღება მხოლოდ მაშინ, როცა მისი origin ემთხვევა SITE_URL-ის origin-ს
+ * ან https://reports.biograpi.ge-ს. სხვა ჰოსტი იგნორირდება.
+ */
+export function resolveAuthLinkSite(redirectTo: unknown, siteUrlEnv: string | null | undefined): string {
+  const env = typeof siteUrlEnv === "string" ? siteUrlEnv.trim() : "";
+  const requested = typeof redirectTo === "string" ? redirectTo.trim() : "";
+  if (!requested || !isAllowedAuthOrigin(requested, env)) return env;
+  return requested;
+}
+
+/** საიტის ბაზა SITE_URL / redirect_to-დან. ჰოსტი აქ არ იწერება. */
+export function scannerSafeAuthLink(site: string, input: { hashedToken: string; type: IssuedAuthLinkType; email: string }): string {
+  const trimmed = site.trim().replace(/[?#].*$/, "");
+  if (!trimmed) throw new Error("SITE_URL არ არის დაყენებული");
+  const base = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+  const q = [
+    `token_hash=${encodeURIComponent(input.hashedToken)}`,
+    `type=${encodeURIComponent(input.type)}`,
+    `email=${encodeURIComponent(input.email)}`,
+  ].join("&");
+  return `${base}#/auth/confirm?${q}`;
+}
+
+/**
+ * generateLink-ის action_link (/auth/v1/verify) ერთჯერადია და მესენჯერის გადახედვა მას ხარჯავს.
+ * ბმული იგება hashed_token-ით, კოდი კი email_otp-ით.
+ */
+export function authLinkFromGenerateData(
+  data: { properties?: { hashed_token?: unknown; email_otp?: unknown; action_link?: unknown } } | null | undefined,
+  input: { type: IssuedAuthLinkType; email: string; site: string },
+): { invite_link: string; code: string } {
+  const hashed = data?.properties?.hashed_token;
+  const code = data?.properties?.email_otp;
+  if (typeof hashed !== "string" || !hashed) throw new Error("ბმული ვერ შეიქმნა");
+  if (typeof code !== "string" || !code) throw new Error("კოდი ვერ შეიქმნა");
+  return {
+    invite_link: scannerSafeAuthLink(input.site, { hashedToken: hashed, type: input.type, email: input.email }),
+    code,
+  };
+}
+
 /**
  * bitrix-sync-ის ერთი HTTP გამოძახება 25 წამში უნდა ჩაეტიოს (მობილური/Safari ტაიმაუტი).
  * გაგრძელებების ჭერი პროპორციულად იზრდება, რომ ჯამური დრო ძველ 40×110წმ ბიუჯეტს არ ჩამორჩეს.

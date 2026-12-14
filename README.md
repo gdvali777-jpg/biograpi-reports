@@ -15,7 +15,7 @@ Supabase-ის დაკავშირებამდე საიტი **ს
 **როლები და წვდომა**
 - ადმინისტრატორს ყველა მიმართულებაზე აქვს წვდომა და მართავს მომხმარებლებს.
 - მომხმარებელი ხედავს მხოლოდ მისთვის მონიშნულ მიმართულებებს (გაყიდვები / მარკეტინგი / ფინანსები).
-- მოწვევა იგზავნება ელ-ფოსტაზე. ბმულიდან მომხმარებელი თავად აყენებს პაროლს.
+- მოწვევა და აღდგენა ადმინისტრატორს ბმულით და 6-ნიშნა კოდით გადაჰყავს (WhatsApp). მომხმარებელი თავად ადასტურებს და აყენებს პაროლს. ელ-ფოსტა სავალდებულო არ არის.
 - ადმინისტრატორს ნებისმიერი მომხმარებლისთვის შეუძლია პაროლის დაყენება, მოწვევის ხელახლა გაგზავნა, გათიშვა და წაშლა.
 - უფლებებს ბაზის დონეზე იცავს RLS. გაყიდვების მონაცემებს ვერ წაიკითხავს ის, ვისაც „გაყიდვები“ არ აქვს მინიჭებული.
 
@@ -46,7 +46,7 @@ Supabase-ის დაკავშირებამდე საიტი **ს
 2. **Authentication → Sign In / Providers**: გამორთე **Allow new users to sign up** (წვდომა მხოლოდ მოწვევით).
 3. **Authentication → URL Configuration**: *Site URL* = `https://reports.biograpi.ge`. *Redirect URLs*-ში დაამატე `https://reports.biograpi.ge/**` და `https://gdvali777-jpg.github.io/biograpi-reports/**`.
 4. **Authentication → Emails → SMTP Settings**: ჩართე საკუთარი SMTP, მაგ. Microsoft 365: `smtp.office365.com`, პორტი `587`, `noreply@biograpi.ge`. Supabase-ის ჩაშენებული SMTP მოწვევას მხოლოდ გუნდის წევრებს უგზავნის.
-5. **Authentication → Emails → Templates**: „Invite user“ და „Reset password“ შაბლონები შეგიძლია ქართულად შეცვალო (მზა ტექსტი იხ. `supabase/email-templates/`).
+5. **Authentication → Emails → Templates**: „Invite user“ და „Reset password“ შაბლონები ჩაასვი `supabase/email-templates/`-დან. ისინი მიდის `#/auth/confirm`-ზე (`{{ .TokenHash }}`, `{{ .Token }}`) და არა `/auth/v1/verify`-ზე. დაფაზე ჩასმა ცალკე ნაბიჯია — საიტის გამოქვეყნება შაბლონს თავისით არ ცვლის. იხილე ქვემოთ „ავტორიზაცია“.
 
 ### 2. Bitrix24 webhook
 crm.biograpi.ge → **Developer resources → Other → Inbound webhook**. უფლებები: **crm**, **user**. მიიღებ ასეთ მისამართს: `https://crm.biograpi.ge/rest/1/xxxxxxxx/`.
@@ -69,7 +69,15 @@ Supabase → **Authentication → Users → Invite user** → შენი ე�
 3. სერტიფიკატის გაცემის შემდეგ (≈15 წთ–1 სთ) ჩართე **Enforce HTTPS**. მის შემდეგ Cloudflare-ის Proxy შეგიძლია ჩართო (SSL/TLS რეჟიმი: *Full*).
 4. რეკომენდებულია: **GitHub → შენი ანგარიშის Settings → Pages → Add a domain** → `biograpi.ge` → დაამატე Cloudflare-ში მოთხოვნილი TXT ჩანაწერი. ასე biograpi.ge-ის ქვედომენებს სხვა GitHub ანგარიში ვერ დაიკავებს.
 
-დომენის შეცვლისას განაახლე Supabase-ის *Site URL / Redirect URLs* და `SITE_URL` ცვლადი.
+დომენის შეცვლისას განაახლე Supabase-ის *Site URL / Redirect URLs* და `SITE_URL` ცვლადი. *Site URL* ჩაწერე `https://reports.biograpi.ge` სახით, რომ შაბლონის `/#/auth/confirm` სწორად მიეწებოს.
+
+## ავტორიზაცია
+
+მოწვევა და პაროლის აღდგენა ელ-ფოსტას არ ეყრდნობა. ადმინისტრატორი ქმნის ბმულს და 6-ნიშნა კოდს (**ადმინისტრირება → მომხმარებლები**) და აზიარებს WhatsApp-ით. ბმული იხსნება `#/auth/confirm`-ზე. ერთჯერადი ტოკენი იხარჯება მხოლოდ მაშინ, როცა მომხმარებელი დააჭერს „დადასტურებას“, ან შეიყვანს კოდს. მესენჯერის ბმულის გადახედვა (GET/HEAD, JavaScript-ის გარეშე) ტოკენს აღარ აუქმებს. ბმული და კოდი მოქმედებს შეზღუდული დროით — ვადა Supabase-ის OTP პარამეტრიდან მოდის და ინტერფეისში ციფრად არ იწერება.
+
+`detectSessionInUrl` გამორთულია, რომ გვერდის ჩატვირთვამ არაფერი მოიხმაროს. ძველი იმპლიციტური ბმულები (`#access_token` / `#error`) კვლავ თავად მუშავდება და იქცევა ისე, როგორც ადრე.
+
+ელ-ფოსტის შაბლონები (`supabase/email-templates/invite.html`, `recovery.html`) იყენებს `{{ .SiteURL }}/#/auth/confirm?token_hash={{ .TokenHash }}` და კოდს `{{ .Token }}`. მათი ჩართვა Supabase-ის დაფაზე ცალკე ნაბიჯია. სანამ შაბლონი არ ჩაირთვება, შესვლის გვერდის „დაგავიწყდა პაროლი?“ წერილი საუკეთესო მცდელობაა. თუ წერილი არ მოვიდა, მომხმარებელი ადმინისტრატორს სთხოვს კოდს და შედის `#/auth/confirm?type=recovery`-ზე.
 
 ---
 

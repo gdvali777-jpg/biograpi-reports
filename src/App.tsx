@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { AuthProvider, canSee, setDemoUser, useAuth } from "./auth";
 import { go, useRoute } from "./router";
+import { isAuthConfirmPath } from "./lib/authFlow";
 import { isDemo, configured } from "./lib/supabase";
 import { demoUsers } from "./lib/demo";
 import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
@@ -11,6 +12,7 @@ import { ChangePasswordButton } from "./components/ChangePassword";
 import { Loading, Tabs } from "./components/ui";
 import { MOBILE_NAV_QUERY, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
+import { AuthConfirmPage } from "./pages/AuthConfirm";
 import { MarketingPage } from "./pages/marketing/MarketingPage";
 import { SalesPage } from "./pages/sales/SalesPage";
 import { UsersAdmin } from "./pages/admin/Users";
@@ -22,6 +24,11 @@ export default function App() {
 
 function Gate() {
   const { loading, session, profile, needsPassword } = useAuth();
+  const [path] = useRoute();
+  if (isAuthConfirmPath(path)) {
+    if (loading) return <Loading />;
+    return <AuthConfirmPage />;
+  }
   if (loading) return <Loading />;
   if (!isDemo) {
     if (needsPassword) return <SetPasswordPage />;

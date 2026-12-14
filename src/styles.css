@@ -359,7 +359,7 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .demo-banner select { margin-left: 0; max-width: min(100%, 280px); height: 26px; border-radius: 8px; border: 0; background: var(--bl-warm); color: var(--bl-black); font: inherit; font-size: 12px; }
 .modal h2 { margin-bottom: 14px; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.copy-box { display: flex; gap: 8px; align-items: center; }
+.copy-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .copy-box .input { flex: 1; min-width: 0; font-size: 12.5px; }
 .stack { display: grid; gap: 12px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -398,6 +398,7 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .auth-lead { max-width: min(380px, 100%); }
 .auth label.field { min-width: 0; max-width: 100%; }
 .auth .input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.otp-input { letter-spacing: .28em; text-align: center; font-weight: 800; font-size: 20px; }
 @media (max-width: 860px) {
   .auth { grid-template-columns: minmax(0, 1fr); }
   .auth .brandside, .auth .formside, .auth form, .auth-panel { min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -410,6 +411,8 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
     width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
   }
   .auth .btn { white-space: normal; height: auto; min-height: 38px; padding-top: 8px; padding-bottom: 8px; }
+  .copy-box { flex-direction: column; align-items: stretch; }
+  .copy-box .btn { width: 100%; }
 }
 
 .alert { padding: 10px 14px; border-radius: var(--r-sm); font-size: 13px; }
