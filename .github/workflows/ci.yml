@@ -16,3 +16,6 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build
+        env:
+          # PR builds keep ?demo for screenshots. Production Pages sets this false.
+          VITE_ENABLE_DEMO: "true"

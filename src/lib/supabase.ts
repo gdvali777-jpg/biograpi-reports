@@ -7,7 +7,11 @@ declare global {
 
 const cfg = window.APP_CONFIG ?? {};
 export const configured = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
-export const isDemo = !configured || new URLSearchParams(location.search).has("demo");
+// პროდაქშენის ბილდში (VITE_ENABLE_DEMO არ არის "true") დემო გამორთულია და bundle-იდან იჭრება.
+// dev, preview (`--mode preview`) და CI-ის VITE_ENABLE_DEMO=true დემოს ტოვებს.
+export const isDemo = __DEMO_BUILD_ENABLED__
+  ? !configured || new URLSearchParams(location.search).has("demo")
+  : false;
 
 /** მოწვევის/აღდგენის ბმულიდან დაბრუნებისას: რა ტიპის ბმულია (invite / recovery). */
 const legacyLink = readLegacyAuthLink(location.hash, location.search);
