@@ -53,10 +53,10 @@ crm.biograpi.ge → **Developer resources → Other → Inbound webhook**. უ�
 Webhook მხოლოდ კითხულობს მონაცემებს, CRM-ში არაფერს ცვლის.
 
 ### 3. GitHub → Settings → Secrets and variables → Actions
-**Secrets**: `SUPABASE_ACCESS_TOKEN` ([ტოკენი](https://supabase.com/dashboard/account/tokens)), `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `BITRIX_WEBHOOK_URL`, `SYNC_SECRET` (ნებისმიერი გრძელი შემთხვევითი სტრიქონი).
+**Secret**: `SUPABASE_ACCESS_TOKEN` — პროექტზე შეზღუდული ტოკენი (Edge Functions read/write და Project read; ბაზაზე წვდომა არ აქვს). პროექტის ref (`ejanfjdxiqvvzqlvlppy`) workflow-შია. ტოკენის ვადა 90 დღეა. `BITRIX_WEBHOOK_URL` და `SYNC_SECRET` Supabase-ის secrets-ში დგას და CI მათ არ წერს.
 **Variables**: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (Project Settings → API), `SITE_URL` = `https://reports.biograpi.ge`.
 
-შემდეგ **Actions → „გამოქვეყნება (Supabase, შემდეგ საიტი)“ → Run workflow**. ჯერ აიტვირთება მიგრაციები, საიდუმლოებები და Edge ფუნქციები, წარმატების შემდეგ კი საიტი (`config.js`-ით). მხოლოდ ფრონტის ცვლილება საიტს Supabase-ის ნაბიჯის გარეშე აქვეყნებს.
+შემდეგ **Actions → „გამოქვეყნება (Supabase, შემდეგ საიტი)“ → Run workflow**, ან push `main`-ზე როცა `supabase/**` იცვლება. იტვირთება მხოლოდ Edge ფუნქციები `admin-users` და `bitrix-sync` (`../_shared` იმპორტით). ბაზის მიგრაციები ხელით რჩება. ტოკენი ცარიელი რომ იყოს, ეს ნაბიჯი ჩავარდება და ჩუმად არ გამოტოვდება. წარმატების შემდეგ ქვეყნდება საიტი (`config.js`-ით). მხოლოდ ფრონტის ცვლილება საიტს Supabase-ის ნაბიჯის გარეშე აქვეყნებს.
 
 ### 4. პირველი შესვლა
 Supabase → **Authentication → Users → Invite user** → შენი ელ-ფოსტა. **პირველი მომხმარებელი ავტომატურად ადმინისტრატორი ხდება.**
