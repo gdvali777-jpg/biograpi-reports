@@ -44,6 +44,7 @@ describe("მობილური მენიუ", () => {
     expect(app).not.toContain('top === "marketing" || top === "finance"');
     expect(sales).not.toContain("დიჯიტალ გაყიდვები");
     expect(marketingPage).toContain("დიჯიტალ გაყიდვები");
+    expect(marketingPage).toContain("მარკეტინგის ანალიტიკა");
     expect(marketingPage).toContain("/marketing/");
   });
 
