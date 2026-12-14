@@ -13,7 +13,9 @@ import {
   buildRefusal,
   buildWeekly,
   cohortLeadToSold,
+  clipAxisLabel,
   countStatus,
+  dealStatus,
   placeCallbackRow,
   sumChannelLines,
   type ChannelLine,
@@ -328,6 +330,30 @@ function barLabel(value: unknown) {
   return Number.isFinite(n) && n !== 0 ? fmtNum(n) : "";
 }
 
+function useNarrowViewport() {
+  const query = "(max-width: 768px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const apply = () => setNarrow(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+  return narrow;
+}
+
+function EllipsisTick({ x, y, payload }: { x?: number; y?: number; payload?: { value?: unknown } }) {
+  const full = String(payload?.value ?? "");
+  const shown = clipAxisLabel(full);
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fill="#625a68" fontSize={11}>
+      <title>{full}</title>
+      {shown}
+    </text>
+  );
+}
+
 function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTab; pack: Pack; stages?: StageNameMap; grain: Grain; compare: boolean }) {
   const { created, contract, prevCreated, prevContract } = pack;
   const totals = useMemo(() => countStatus(created), [created]);
@@ -344,6 +370,9 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   const weekPoints = useMemo(() => buildWeekly(created), [created]);
   const citizenship = useMemo(() => buildCitizenship(created), [created]);
   const country = useMemo(() => buildCountry(created), [created]);
+  const soldCohort = useMemo(() => created.filter((deal) => dealStatus(deal) === "sold"), [created]);
+  const citizenSold = useMemo(() => buildCitizenship(soldCohort), [soldCohort]);
+  const countrySold = useMemo(() => buildCountry(soldCohort), [soldCohort]);
   const leadToSold = cohortLeadToSold(created);
   const [channelSort, setChannelSort] = useState<SortState>({ key: "leads", dir: -1 });
   const [productSort, setProductSort] = useState<SortState>({ key: "leads", dir: -1 });
@@ -405,20 +434,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
           <section className="card">
             <h3>არხები</h3>
             <p className="sub">ჯამი {fmtNum(channelSum.leads)} ლიდი · უკუკავშირი ჯამში არ ემატება.</p>
-            <div className="mkt-chart">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={channelBars} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
-                  <XAxis type="number" hide />
-                  <YAxis type="category" dataKey="label" width={108} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<ChartTip />} />
-                  <Legend />
-                  <Bar dataKey="leads" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={14}>
-                    {channelBars.map((line) => <Cell key={line.key} fill={CHANNEL_COLOR[line.key] ?? "#9a9083"} />)}
-                    <LabelList dataKey="leads" position="right" formatter={barLabel} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <ChannelBars rows={channelBars} />
             <ul className="mkt-values">
               {channelBars.map((line) => <li key={line.key}><b>{line.label}</b> ლიდი {fmtNum(line.leads)}</li>)}
             </ul>
@@ -684,8 +700,10 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
     <div className="mkt-stack">
       <div className="mkt-kpis">
         <Kpi label="მოქალაქეობის შევსება" value={fmtPct(citizenship.fillRate)} tone="#058a9c" foot={`${fmtNum(citizenship.filled)} / ${fmtNum(citizenship.total)} · შექმნის კოჰორტა`} />
+        <Kpi label="მოქალაქეობის შევსება, გაყიდული" value={fmtPct(citizenSold.fillRate)} tone="#058a9c" foot={`ივსება ხელშეკრულებისას · ${fmtNum(citizenSold.filled)} / ${fmtNum(citizenSold.total)}`} />
         <Kpi label="დაუმეპავი მოქალაქეობა" value={fmtNum(citizenship.unmatched)} tone="#c47c1a" foot="«სხვა» — ცნობარში გადასატანი" />
         <Kpi label="ქვეყნის შევსება" value={fmtPct(country.fillRate)} tone="#416ec3" foot="Bitrix-ის enum ID" />
+        <Kpi label="ქვეყნის შევსება, გაყიდული" value={fmtPct(countrySold.fillRate)} tone="#416ec3" foot={`ივსება ხელშეკრულებისას · ${fmtNum(countrySold.filled)} / ${fmtNum(countrySold.total)}`} />
         <Kpi label="დაუმეპავი ქვეყანა" value={fmtNum(country.unmatched)} tone="#b63a32" foot="უცნობი enum ID" />
       </div>
       <div className="mkt-split">
@@ -730,16 +748,37 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   );
 }
 
+function ChannelBars({ rows }: { rows: ChannelLine[] }) {
+  const narrow = useNarrowViewport();
+  return (
+    <div className="mkt-chart mkt-hbar">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} layout="vertical" margin={narrow ? { top: 4, right: 44, left: 0, bottom: 4 } : { top: 4, right: 28, left: 8, bottom: 0 }}>
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="label" width={narrow ? 96 : 108} tick={narrow ? EllipsisTick : { fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
+          <Tooltip content={<ChartTip />} />
+          <Legend />
+          <Bar dataKey="leads" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={14}>
+            {rows.map((line) => <Cell key={line.key} fill={CHANNEL_COLOR[line.key] ?? "#9a9083"} />)}
+            <LabelList dataKey="leads" position="right" formatter={barLabel} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 function NormChart({ rows }: { rows: { label: string; count: number; sold: number }[] }) {
+  const narrow = useNarrowViewport();
   if (!rows.length) return <p className="muted">შევსებული მნიშვნელობა არ არის.</p>;
   const data = rows.slice(0, 8).map((row) => ({ ...row, name: row.label }));
   return (
     <>
-      <div className="mkt-chart">
+      <div className="mkt-chart mkt-hbar">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
+          <BarChart data={data} layout="vertical" margin={narrow ? { top: 4, right: 44, left: 0, bottom: 4 } : { top: 4, right: 28, left: 8, bottom: 0 }}>
             <XAxis type="number" hide />
-            <YAxis type="category" dataKey="name" width={110} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" width={narrow ? 96 : 110} tick={narrow ? EllipsisTick : { fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
             <Tooltip content={<ChartTip />} />
             <Legend />
             <Bar dataKey="count" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={12}>

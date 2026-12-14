@@ -695,3 +695,11 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 @media (max-width: 1100px) {
   .mkt-kpis, .mkt-split, .mkt-speeds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 768px) {
+  .mkt-kpis, .mkt-kpis-2, .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }
+  .mkt-hbar { height: 360px; }
+  .mkt .recharts-default-legend,
+  .mkt .recharts-legend-item,
+  .mkt .recharts-legend-item-text { white-space: nowrap; }
+  .mkt .recharts-default-legend { font-size: 11px; line-height: 16px; }
+}

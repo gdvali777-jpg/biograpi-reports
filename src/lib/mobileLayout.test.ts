@@ -50,6 +50,23 @@ describe("მობილური 390 სტილები", () => {
     expect(mobile).toContain(".card:has(table)");
   });
 
+  it("768px-ზე მარკეტინგის ბადე ერთ სვეტია და ლეგენდა ერთ ხაზზეა", () => {
+    const start = css.lastIndexOf("@media (max-width: 768px)");
+    expect(start).toBeGreaterThan(css.lastIndexOf("@media (max-width: 1100px)"));
+    let index = css.indexOf("{", start) + 1;
+    let depth = 1;
+    const bodyStart = index;
+    while (index < css.length && depth > 0) {
+      if (css[index] === "{") depth += 1;
+      else if (css[index] === "}") depth -= 1;
+      index += 1;
+    }
+    const block = css.slice(bodyStart, index - 1);
+    expect(block).toContain(".mkt-kpis, .mkt-kpis-2, .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }");
+    expect(block).toContain("white-space: nowrap");
+    expect(css.slice(0, css.indexOf("@media"))).toContain("@font-face");
+  });
+
   it("აპი მობილურ ჰედერს და დახურვას ნავიგაციაზე იყენებს", () => {
     expect(app).toContain("mobile-logo");
     expect(app).toContain("menu-btn");

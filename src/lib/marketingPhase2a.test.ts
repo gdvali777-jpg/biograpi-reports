@@ -7,6 +7,7 @@ import {
   buildFunnel,
   buildLifecycle,
   buildRefusal,
+  clipAxisLabel,
   cohortLeadToSold,
   countStatus,
   daysBetween,
@@ -28,7 +29,7 @@ import {
   isExcludedSource,
   sourceChannel,
 } from "./marketingChannels";
-import { normalizeCitizenship, normalizeCountry } from "./marketingCitizenship";
+import { COUNTRY_ENUM, normalizeCitizenship, normalizeCountry } from "./marketingCitizenship";
 import { demoMarketingDeals } from "./marketingDemo";
 import { attributionFlagsReady, canOpenMarketingAnalytics, dealHasAdId, emptyMarketingDeal, isMarketingCallback } from "./marketingDeals";
 import { stageFlags, WAITLIST_STAGE_IDS } from "./marketingFlags";
@@ -175,6 +176,73 @@ describe("მოქალაქეობა", () => {
     ]);
     expect(country.fillRate).toBeCloseTo(2 / 3);
     expect(country.unmatched).toBe(1);
+  });
+
+  it("30 ქვეყნის ID იშლება და დაუმეპავი 0-ია, ლიდი და გაყიდვა არ იცვლება", () => {
+    const labels: Record<string, string> = {
+      "538": "საქართველო",
+      "539": "აზერბაიჯანი",
+      "540": "რუსეთი",
+      "541": "სომხეთი",
+      "542": "ყაზახეთი",
+      "543": "ირანი",
+      "544": "ისრაელი",
+      "545": "დიდი ბრიტანეთი",
+      "546": "ჩინეთი",
+      "547": "უკრაინა",
+      "548": "იაპონია",
+      "549": "შუა აღმოსავლეთის ქვეყნები",
+      "550": "ინდოეთი",
+      "551": "გერმანია",
+      "552": "ნიდერლანდები",
+      "553": "საფრანგეთი",
+      "554": "ჩეხეთი",
+      "555": "პოლონეთი",
+      "556": "ესტონეთი",
+      "557": "ბელარუსია",
+      "558": "ლატვია",
+      "559": "იტალია",
+      "560": "საბერძნეთი",
+      "561": "აშშ",
+      "562": "კანადა",
+      "563": "ავსტრალია",
+      "564": "აფრიკის ქვეყნები",
+      "565": "სხვა",
+      "609": "თურქეთი",
+      "617": "ეგვიპტე",
+    };
+    expect(Object.keys(labels)).toHaveLength(30);
+    expect(Object.keys(COUNTRY_ENUM)).toHaveLength(30);
+    for (const [id, label] of Object.entries(labels)) {
+      expect(normalizeCountry(id)).toEqual({ display: label, kind: "country" });
+    }
+    const deals = Object.keys(labels).map((id, index) => emptyMarketingDeal(index + 1, {
+      demo_country: id,
+      is_sold: index % 2 === 0,
+      is_cancelled: false,
+      is_lost: false,
+      is_waitlist: false,
+    }));
+    const summary = buildCountry(deals);
+    expect(summary.unmatched).toBe(0);
+    expect(summary.rows.find((row) => row.label === "დაუმეპავი")).toBeUndefined();
+    expect(summary.total).toBe(deals.length);
+    expect(summary.rows.reduce((sum, row) => sum + row.count, 0)).toBe(deals.length);
+    expect(summary.rows.reduce((sum, row) => sum + row.sold, 0)).toBe(deals.filter((deal) => deal.is_sold).length);
+    expect(soldCount(deals)).toBe(15);
+    const soldFill = buildCountry(deals.filter((deal) => dealStatus(deal) === "sold"));
+    expect(soldFill.total).toBe(soldCount(deals));
+    expect(soldFill.unmatched).toBe(0);
+  });
+
+  it("ხუთი თავისუფალი მოქალაქეობა სხვაში აღარ ვარდება", () => {
+    expect(normalizeCitizenship("კანადა")).toEqual({ display: "კანადა", kind: "country" });
+    expect(normalizeCitizenship("TURKMENISTAN")).toEqual({ display: "თურქმენეთი", kind: "country" });
+    expect(normalizeCitizenship("SWITZERLAND")).toEqual({ display: "შვეიცარია", kind: "country" });
+    expect(normalizeCitizenship("sweden")).toEqual({ display: "შვედეთი", kind: "country" });
+    expect(normalizeCitizenship("THE KYRGYZ REPUBLIC")).toEqual({ display: "ყირგიზეთი", kind: "country" });
+    expect(clipAxisLabel("საქართველო")).toBe("საქართვ…");
+    expect(clipAxisLabel("Meta")).toBe("Meta");
   });
 });
 
