@@ -119,6 +119,18 @@ export function SetPasswordPage() {
   );
 }
 
+export function ProfileErrorPage() {
+  const { reloadProfile } = useAuth();
+  return (
+    <AuthShell>
+      <div className="stack auth-panel" role="alert">
+        <h2>პროფილი ვერ ჩაიტვირთა</h2>
+        <button className="btn" type="button" onClick={() => { void reloadProfile(); }}>სცადეთ თავიდან</button>
+      </div>
+    </AuthShell>
+  );
+}
+
 export function NoAccessPage() {
   const { signOut, session } = useAuth();
   return (

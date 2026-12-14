@@ -11,6 +11,10 @@ import { Profile } from "./lib/types";
 
 type AuthState = {
   loading: boolean;
+  /** ბოლო თაობის პროფილის მოთხოვნა ჯერ არ დამთავრებულა. */
+  profileLoading: boolean;
+  /** მოთხოვნა ჩაიშალა — ეს ცარიელი პროფილი არ არის. */
+  profileError: boolean;
   session: Session | null;
   profile: Profile | null;
   needsPassword: boolean;            // მოწვევის/აღდგენის ბმულიდან შემოსვლა — პაროლი უნდა დააყენოს
@@ -37,6 +41,8 @@ export function setDemoUser(id: string) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(!isDemo);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(isDemo ? demoProfile() : null);
   const [needsPassword, setNeedsPassword] = useState(() => legacyNeedsPassword(location.hash, location.search));
@@ -51,12 +57,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function loadProfile(s: Session | null) {
     const gen = ++profileGen.current;
     if (!supabase || !s) {
-      if (gen === profileGen.current) setProfile(null);
+      if (gen !== profileGen.current) return;
+      setProfile(null);
+      setProfileError(false);
+      setProfileLoading(false);
       return;
     }
-    const { data } = await supabase.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
-    if (gen !== profileGen.current) return;
-    setProfile((data as Profile) ?? null);
+    setProfileLoading(true);
+    try {
+      const { data, error } = await supabase.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
+      if (gen !== profileGen.current) return;
+      // შეცდომა წვდომის უარყოფა არ არის: ძველ პროფილს ვტოვებთ.
+      if (error) {
+        setProfileError(true);
+        return;
+      }
+      setProfileError(false);
+      setProfile((data as Profile) ?? null);
+    } catch {
+      if (gen !== profileGen.current) return;
+      setProfileError(true);
+    } finally {
+      if (gen === profileGen.current) setProfileLoading(false);
+    }
   }
 
   async function reloadProfile() {
@@ -103,6 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       sessionRef.current = s;
       setSession(s);
+      // setTimeout-მდე, თორემ ერთ კადრზე სესია არის და პროფილი ჯერ არა — NoAccess ცრუად ჩანს.
+      if (s) setProfileLoading(true);
       setTimeout(() => { void loadProfile(s); }, 0);
     });
     return () => { alive = false; sub.subscription.unsubscribe(); };
@@ -114,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const value: AuthState = {
-    loading, session, profile, needsPassword,
+    loading, profileLoading, profileError, session, profile, needsPassword,
     acceptAuthLink: async () => {
       try {
         await idbClear();
