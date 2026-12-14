@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { authLinkType, isDemo, supabase } from "./lib/supabase";
+import { isLegacyImplicitFragment, legacyImplicitTokens, legacyNeedsPassword } from "./lib/authFlow";
+import { isDemo, supabase } from "./lib/supabase";
 import { demoUsers } from "./lib/demo";
 import { setDemoActor } from "./lib/demoSession";
 import { canSeeModule } from "./lib/domain";
@@ -13,6 +14,7 @@ type AuthState = {
   session: Session | null;
   profile: Profile | null;
   needsPassword: boolean;            // მოწვევის/აღდგენის ბმულიდან შემოსვლა — პაროლი უნდა დააყენოს
+  acceptAuthLink: () => Promise<void>;
   passwordDone: () => void;
   signOut: () => Promise<void>;
   reloadProfile: () => Promise<void>;
@@ -37,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(!isDemo);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(isDemo ? demoProfile() : null);
-  const [needsPassword, setNeedsPassword] = useState(authLinkType === "invite" || authLinkType === "recovery");
+  const [needsPassword, setNeedsPassword] = useState(() => legacyNeedsPassword(location.hash, location.search));
 
   async function loadProfile(s: Session | null) {
     if (!supabase || !s) { setProfile(null); return; }
@@ -59,11 +61,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      await loadProfile(data.session);
-      setLoading(false);
-    });
+    let alive = true;
+    const tokens = legacyImplicitTokens(location.hash);
+    const legacy = isLegacyImplicitFragment(location.hash);
+    const pending = tokens ? supabase.auth.setSession(tokens) : supabase.auth.getSession();
+    pending.then(async (result) => {
+      if (!alive) return;
+      if (legacy) history.replaceState(null, "", `${location.pathname}${location.search}#/`);
+      const next = result.data?.session ?? null;
+      setSession(next);
+      await loadProfile(next);
+      if (alive) setLoading(false);
+    }).catch(() => { if (alive) setLoading(false); });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "PASSWORD_RECOVERY") setNeedsPassword(true);
       if (event === "SIGNED_OUT" || ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && !s)) {
@@ -73,15 +82,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setTimeout(() => loadProfile(s), 0);
     });
-    return () => sub.subscription.unsubscribe();
+    return () => { alive = false; sub.subscription.unsubscribe(); };
   }, []);
+
+  async function clearLocalAuthCache() {
+    await idbClear();
+    api.invalidate();
+  }
 
   const value: AuthState = {
     loading, session, profile, needsPassword,
+    acceptAuthLink: async () => {
+      await clearLocalAuthCache();
+      setProfile(null);
+      setNeedsPassword(true);
+    },
     passwordDone: () => { setNeedsPassword(false); history.replaceState(null, "", location.pathname + "#/"); },
     signOut: async () => {
-      await idbClear();
-      api.invalidate();
+      await clearLocalAuthCache();
       if (supabase) await supabase.auth.signOut();
       setProfile(isDemo ? demoProfile() : null);
       location.hash = "#/";

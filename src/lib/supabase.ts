@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { readLegacyAuthLink, supabaseAuthOptions } from "./authFlow";
 
 declare global {
   interface Window { APP_CONFIG?: { SUPABASE_URL?: string; SUPABASE_ANON_KEY?: string; SITE_URL?: string } }
@@ -9,15 +10,13 @@ export const configured = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 export const isDemo = !configured || new URLSearchParams(location.search).has("demo");
 
 /** მოწვევის/აღდგენის ბმულიდან დაბრუნებისას: რა ტიპის ბმულია (invite / recovery). */
-const hashParams = new URLSearchParams(location.hash.replace(/^#\/?/, "").split("?").pop() ?? "");
-export const authLinkType: string | null =
-  hashParams.get("type") ?? new URLSearchParams(location.search).get("type") ?? null;
-export const authLinkError: string | null = hashParams.get("error_description");
+const legacyLink = readLegacyAuthLink(location.hash, location.search);
+export const authLinkType: string | null = legacyLink.type;
+export const authLinkError: string | null = legacyLink.error;
 
+export { supabaseAuthOptions };
 export const supabase: SupabaseClient | null = configured && !isDemo
-  ? createClient(cfg.SUPABASE_URL!, cfg.SUPABASE_ANON_KEY!, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" },
-    })
+  ? createClient(cfg.SUPABASE_URL!, cfg.SUPABASE_ANON_KEY!, { auth: supabaseAuthOptions })
   : null;
 
 /** სად დაბრუნდეს მომხმარებელი მეილის ბმულიდან. */

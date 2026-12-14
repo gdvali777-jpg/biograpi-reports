@@ -4,8 +4,10 @@
     <div style="background:#b63a32;padding:24px 28px;color:#f0ebd4;font-weight:800;letter-spacing:.14em">BIOGRAPI LIVING · REPORTS</div>
     <div style="padding:28px">
       <h2 style="margin:0 0 12px">მოგიწვიეს ანგარიშგების პორტალზე</h2>
-      <p style="margin:0 0 20px;line-height:1.5">ღილაკზე დაჭერის შემდეგ დააყენებ პაროლს და შეხვალ პორტალზე.</p>
-      <a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#b63a32;color:#f0ebd4;text-decoration:none;font-weight:700;padding:12px 26px;border-radius:999px">მოწვევის მიღება</a>
+      <p style="margin:0 0 20px;line-height:1.5">ღილაკი გახსნის დადასტურების გვერდს. ბმული მხოლოდ მაშინ მოქმედებს, როცა თავად დააჭერ „დადასტურებას“ და შემდეგ დააყენებ პაროლს. ბმული და კოდი შეზღუდული დროით მოქმედებს.</p>
+      <a href="{{ .SiteURL }}/#/auth/confirm?token_hash={{ .TokenHash }}&type=invite&email={{ .Email }}" style="display:inline-block;background:#b63a32;color:#f0ebd4;text-decoration:none;font-weight:700;padding:12px 26px;border-radius:999px">დადასტურება</a>
+      <p style="margin:24px 0 8px;line-height:1.5">თუ ბმული არ იხსნება, გახსენი პორტალი და შეიყვანე ეს 6-ნიშნა კოდი:</p>
+      <p style="margin:0;font-size:28px;font-weight:800;letter-spacing:.28em;color:#b63a32">{{ .Token }}</p>
       <p style="margin:24px 0 0;font-size:12px;color:#625a68">თუ ეს მოწვევა არ გელოდებოდა, უბრალოდ უგულებელყავი წერილი.</p>
     </div>
   </div>

@@ -694,6 +694,39 @@ export function authLinkKind(user: {
   return "invite";
 }
 
+export type IssuedAuthLinkType = "invite" | "recovery";
+
+/** საიტის ბაზა SITE_URL / redirect_to-დან. ჰოსტი აქ არ იწერება. */
+export function scannerSafeAuthLink(site: string, input: { hashedToken: string; type: IssuedAuthLinkType; email: string }): string {
+  const trimmed = site.trim().replace(/[?#].*$/, "");
+  if (!trimmed) throw new Error("SITE_URL არ არის დაყენებული");
+  const base = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+  const q = [
+    `token_hash=${encodeURIComponent(input.hashedToken)}`,
+    `type=${encodeURIComponent(input.type)}`,
+    `email=${encodeURIComponent(input.email)}`,
+  ].join("&");
+  return `${base}#/auth/confirm?${q}`;
+}
+
+/**
+ * generateLink-ის action_link (/auth/v1/verify) ერთჯერადია და მესენჯერის გადახედვა მას ხარჯავს.
+ * ბმული იგება hashed_token-ით, კოდი კი email_otp-ით.
+ */
+export function authLinkFromGenerateData(
+  data: { properties?: { hashed_token?: unknown; email_otp?: unknown; action_link?: unknown } } | null | undefined,
+  input: { type: IssuedAuthLinkType; email: string; site: string },
+): { invite_link: string; code: string } {
+  const hashed = data?.properties?.hashed_token;
+  const code = data?.properties?.email_otp;
+  if (typeof hashed !== "string" || !hashed) throw new Error("ბმული ვერ შეიქმნა");
+  if (typeof code !== "string" || !code) throw new Error("კოდი ვერ შეიქმნა");
+  return {
+    invite_link: scannerSafeAuthLink(input.site, { hashedToken: hashed, type: input.type, email: input.email }),
+    code,
+  };
+}
+
 /**
  * bitrix-sync-ის ერთი HTTP გამოძახება 25 წამში უნდა ჩაეტიოს (მობილური/Safari ტაიმაუტი).
  * გაგრძელებების ჭერი პროპორციულად იზრდება, რომ ჯამური დრო ძველ 40×110წმ ბიუჯეტს არ ჩამორჩეს.

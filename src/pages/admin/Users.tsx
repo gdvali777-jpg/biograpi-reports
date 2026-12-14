@@ -42,9 +42,14 @@ export function UsersAdmin() {
   const openLink = async (u: AdminUser) => {
     setLinking(u.id); setMsg(null);
     try {
-      const created = await api.authLink(u.id);
+      const created = await api.authLink(u.id, u.email);
       if (!created?.invite_link) throw new Error("ბმული ვერ შეიქმნა");
-      setIssued({ email: u.email, link: created.invite_link, kind: created.kind === "recovery" ? "recovery" : "invite" });
+      setIssued({
+        email: u.email,
+        link: created.invite_link,
+        code: typeof created.code === "string" ? created.code : undefined,
+        kind: created.kind === "recovery" ? "recovery" : "invite",
+      });
     } catch (e: any) { setMsg({ kind: "err", text: e.message }); }
     finally { setLinking(null); }
   };
@@ -101,7 +106,7 @@ export function UsersAdmin() {
           const created = await api.inviteByLink(v);
           if (!created?.invite_link) throw new Error("ბმული ვერ შეიქმნა");
           setInvite(false);
-          setIssued({ email: v.email, link: created.invite_link, kind: "invite" });
+          setIssued({ email: v.email, link: created.invite_link, code: typeof created.code === "string" ? created.code : undefined, kind: "invite" });
         }
         res.reload();
       }} />}
@@ -121,7 +126,7 @@ export function UsersAdmin() {
 }
 
 type CreateMode = "invite_link" | "create_with_password";
-type Issued = { email: string; link?: string; password?: string; kind: "invite" | "recovery" | "password" };
+type Issued = { email: string; link?: string; code?: string; password?: string; kind: "invite" | "recovery" | "password" };
 
 type FormValue = {
   email: string; full_name: string; role: AppRole; modules: string[]; reports: string[];
@@ -212,7 +217,7 @@ function UserForm({ title, user, self, onClose, onSave, onDelete }: {
             <p className="small muted" style={{ margin: 0 }}>
               {withPassword
                 ? "ანგარიში მაშინვე იქმნება დადასტურებული ელ-ფოსტით. პაროლი გადაეცი უსაფრთხო არხით — შესვლა ფოსტის სერვერს არ ელოდება."
-                : "ბმული ელ-ფოსტით არ იგზავნება. დააკოპირე და გაუგზავნე WhatsApp-ით ან Slack-ით — გახსნის შემდეგ მომხმარებელი თავად დააყენებს პაროლს."}
+                : "ბმული და 6-ნიშნა კოდი ელ-ფოსტით არ იგზავნება. გაუგზავნე WhatsApp-ით. მოქმედებს შეზღუდული დროით — მესენჯერის გადახედვა ტოკენს აღარ ხარჯავს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს."}
             </p>
           </div>
         )}
@@ -311,10 +316,10 @@ function PasswordForm({ user, onClose, onDone }: { user: AdminUser; onClose: () 
   );
 }
 
-function IssuedBox({ email, link, password, kind, onClose }: Issued & { onClose: () => void }) {
-  const [copied, setCopied] = useState<"link" | "password" | null>(null);
+function IssuedBox({ email, link, code, password, kind, onClose }: Issued & { onClose: () => void }) {
+  const [copied, setCopied] = useState<"link" | "code" | "password" | null>(null);
   const [copyErr, setCopyErr] = useState<string | null>(null);
-  const copy = async (text: string, which: "link" | "password") => {
+  const copy = async (text: string, which: "link" | "code" | "password") => {
     setCopyErr(null);
     try {
       await navigator.clipboard.writeText(text);
@@ -324,12 +329,10 @@ function IssuedBox({ email, link, password, kind, onClose }: Issued & { onClose:
       setCopyErr("ვერ დაკოპირდა — მონიშნე ტექსტი ხელით");
     }
   };
-  const title = kind === "password" ? "ანგარიში შეიქმნა" : kind === "recovery" ? "აღდგენის ბმული" : "მოწვევის ბმული";
+  const title = kind === "password" ? "ანგარიში შეიქმნა" : kind === "recovery" ? "აღდგენის ბმული და კოდი" : "მოწვევის ბმული და კოდი";
   const note = kind === "password"
     ? `${email} — ანგარიში დადასტურებულია. დროებითი პაროლი გადაეცი უსაფრთხო არხით.`
-    : kind === "recovery"
-      ? `${email} — გაუგზავნე ბმული WhatsApp-ით ან Slack-ით. გახსნის შემდეგ მომხმარებელი ახალ პაროლს დააყენებს.`
-      : `${email} — გაუგზავნე ბმული WhatsApp-ით ან Slack-ით. გახსნის შემდეგ მომხმარებელი პაროლს დააყენებს.`;
+    : `${email} — გაუგზავნე ბმული და 6-ნიშნა კოდი WhatsApp-ით. ორივე შეზღუდული დროით მოქმედებს. მომხმარებელი დააჭერს „დადასტურებას“ ან შეიყვანს კოდს და შემდეგ დააყენებს პაროლს.`;
   return (
     <Modal title={title} onClose={onClose} actions={<button className="btn primary" onClick={onClose}>დახურვა</button>}>
       <div className="stack">
@@ -339,6 +342,12 @@ function IssuedBox({ email, link, password, kind, onClose }: Issued & { onClose:
           <div className="copy-box">
             <input className="input" readOnly value={link} aria-label="მოწვევის ბმული" onFocus={(e) => e.currentTarget.select()} />
             <button className="btn sm" type="button" onClick={() => copy(link, "link")}>{copied === "link" ? "დაკოპირდა" : "ბმულის კოპირება"}</button>
+          </div>
+        )}
+        {code && (
+          <div className="copy-box">
+            <input className="input otp-input" readOnly value={code} aria-label="6-ნიშნა კოდი" onFocus={(e) => e.currentTarget.select()} />
+            <button className="btn sm" type="button" onClick={() => copy(code, "code")}>{copied === "code" ? "დაკოპირდა" : "კოდის კოპირება"}</button>
           </div>
         )}
         {password && (
