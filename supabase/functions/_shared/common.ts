@@ -40,5 +40,13 @@ export async function callerProfile(req: Request, admin: SupabaseClient) {
   if (error || !data?.user) return null;
   const { data: profile } = await admin.from("profiles").select("*").eq("id", data.user.id).maybeSingle();
   if (!profile || !profile.active) return null;
-  return profile as { id: string; email: string; role: string; modules: string[]; active: boolean };
+  // auth_email არის Auth-ის მომხმარებლის ელ-ფოსტა. profiles.email შეიძლება განსხვავდებოდეს.
+  return { ...profile, auth_email: data.user.email ?? null } as {
+    id: string;
+    email: string;
+    role: string;
+    modules: string[];
+    active: boolean;
+    auth_email: string | null;
+  };
 }

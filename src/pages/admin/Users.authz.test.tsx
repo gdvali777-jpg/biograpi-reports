@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { ADMIN_USER_MSG, type AdminUsersActor } from "../../lib/domain";
+import type { AdminUser } from "../../lib/types";
+import { UserActionButtons, UserForm } from "./Users";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function person(partial: Partial<AdminUser> & Pick<AdminUser, "id" | "email" | "role">): AdminUser {
+  return {
+    full_name: "ტესტი",
+    modules: ["sales"],
+    reports: ["overview"],
+    project_scope: [],
+    can_export: true,
+    can_view_pii: true,
+    active: true,
+    ...partial,
+  };
+}
+
+const other: AdminUsersActor = { id: "id-super", email: "nino.super@biograpi.ge", profileEmail: "nino.super@biograpi.ge", role: "super_admin", active: true };
+const owner: AdminUsersActor = { id: "id-protected", email: "g.dvali@biograpi.ge", profileEmail: "g.dvali@biograpi.ge", role: "super_admin", active: true };
+
+const pendingProtected = person({ id: "id-protected", email: "G.dvali@biograpi.ge", role: "super_admin" });
+const pendingOther = person({ id: "id-other", email: "nino.super@biograpi.ge", role: "super_admin" });
+const pendingViewer = person({ id: "id-viewer", email: "viewer@biograpi.ge", role: "viewer" });
+
+function buttonTag(html: string, label: string): string {
+  const found = html.match(new RegExp(`<button\\b[^>]*>${label}</button>`));
+  expect(found, label).toBeTruthy();
+  return found![0];
+}
+
+function renderButtons(actor: AdminUsersActor, user: AdminUser) {
+  return renderToStaticMarkup(createElement(UserActionButtons, {
+    user,
+    actor,
+    linking: false,
+    onEdit: () => {},
+    onPassword: () => {},
+    onLink: () => {},
+    onResend: () => {},
+    onToggleActive: () => {},
+  }));
+}
+
+let root: Root | null = null;
+
+async function mountForm(actor: AdminUsersActor, user: AdminUser) {
+  act(() => { root?.unmount(); });
+  document.body.innerHTML = "";
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(createElement(UserForm, {
+      title: "წვდომის რედაქტირება",
+      user,
+      actor,
+      onClose: () => {},
+      onSave: async () => {},
+      onDelete: async () => {},
+    }));
+  });
+}
+
+afterEach(() => {
+  act(() => { root?.unmount(); });
+  root = null;
+  document.body.innerHTML = "";
+});
+
+describe("ადმინის მომხმარებლების ღილაკები", () => {
+  it("სხვა სუპერ ადმინს დაცულ ანგარიშზე ბმული და ხელახლა გაგზავნა აქვს გამორთული", () => {
+    const html = renderButtons(other, pendingProtected);
+    expect(html).toContain(`title="${ADMIN_USER_MSG.superLink}"`);
+    expect(buttonTag(html, "ბმული")).toContain("disabled");
+    expect(buttonTag(html, "ხელახლა გაგზავნა")).toContain("disabled");
+    expect(buttonTag(html, "პაროლი")).not.toContain("disabled");
+    expect(html).not.toContain("გათიშვა");
+  });
+
+  it("სხვა სუპერ ადმინს მეორე სუპერ ადმინზეც ბმული აქვს გამორთული, დამკვირვებელზე კი ჩართული", () => {
+    const blocked = renderButtons(other, pendingOther);
+    expect(buttonTag(blocked, "ბმული")).toContain("disabled");
+    expect(blocked).toContain(ADMIN_USER_MSG.superLink);
+    expect(blocked).toContain("გათიშვა");
+
+    const open = renderButtons(other, pendingViewer);
+    expect(buttonTag(open, "ბმული")).not.toContain("disabled");
+    expect(buttonTag(open, "ხელახლა გაგზავნა")).not.toContain("disabled");
+    expect(open).not.toContain(ADMIN_USER_MSG.superLink);
+    expect(open).toContain("გათიშვა");
+  });
+
+  it("დაცულ სუპერ ადმინს საკუთარი ბმული შეუძლია, სხვისი სუპერ ადმინის კი არა", () => {
+    const self = renderButtons(owner, pendingProtected);
+    expect(buttonTag(self, "ბმული")).not.toContain("disabled");
+    expect(buttonTag(self, "ხელახლა გაგზავნა")).not.toContain("disabled");
+
+    const foreign = renderButtons(owner, pendingOther);
+    expect(buttonTag(foreign, "ბმული")).toContain("disabled");
+    expect(foreign).toContain(ADMIN_USER_MSG.superLink);
+  });
+
+  it("როლის სია და წაშლა იკეტება იქ, სადაც სერვერი უარყოფს", async () => {
+    await mountForm(other, pendingOther);
+    const select = document.querySelector("select") as HTMLSelectElement;
+    const remove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
+    expect(select.disabled).toBe(true);
+    expect(document.body.textContent).toContain(ADMIN_USER_MSG.otherSuper);
+    expect(remove.disabled).toBe(true);
+    expect(remove.getAttribute("title")).toBe(ADMIN_USER_MSG.otherSuper);
+
+    await mountForm(owner, pendingOther);
+    const allowedSelect = document.querySelector("select") as HTMLSelectElement;
+    const allowedRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
+    expect(allowedSelect.disabled).toBe(false);
+    expect(allowedRemove.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain(ADMIN_USER_MSG.otherSuper);
+
+    await mountForm(other, pendingProtected);
+    const protectedSelect = document.querySelector("select") as HTMLSelectElement;
+    const protectedRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
+    expect(protectedSelect.disabled).toBe(true);
+    expect(document.body.textContent).toContain(ADMIN_USER_MSG.protectedAccount);
+    expect(protectedRemove.disabled).toBe(true);
+    expect(protectedRemove.getAttribute("title")).toBe(ADMIN_USER_MSG.protectedAccount);
+
+    await mountForm(other, pendingViewer);
+    const viewerSelect = document.querySelector("select") as HTMLSelectElement;
+    const viewerRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
+    expect(viewerSelect.disabled).toBe(false);
+    expect(viewerRemove.disabled).toBe(false);
+  });
+});

@@ -1,24 +1,24 @@
 // მომხმარებლების მართვა — მხოლოდ სუპერ ადმინისთვის.
 // action: list | invite | invite_link | create_with_password | resend | update | set_password | delete
 // invite / resend ელ-ფოსტას აგზავნის (SMTP). invite_link და create_with_password SMTP-ს არ ეხება.
+// ვინ რისი უფლება აქვს — authorizeAdminUserAction. სამიზნის ელ-ფოსტა მხოლოდ Auth/profiles-იდან იკითხება.
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import {
   authLinkFromGenerateData,
   authLinkKind,
   resolveAuthLinkSite,
-  canManageUsers,
   cleanModules,
   cleanProjects,
   cleanReports,
   defaultGrants,
-  isProtectedSuperAdmin,
   isValidEmail,
   normalizeRole,
   passwordError,
-  protectedSuperAdminUpdateNarrows,
+  resolveProtectedSuperAdminEmail,
   roleForNewUser,
   type AppRole,
 } from "../_shared/domain.ts";
+import { ADMIN_USER_MSG, authorizeAdminUserAction, isProtectedAccount, type AdminUsersActor, type AdminUsersDecision } from "./authz.ts";
 
 function grants(role: AppRole, body: any) {
   const base = defaultGrants(role);
@@ -50,6 +50,133 @@ function publicUser(user: any, extra: Record<string, unknown> = {}) {
   };
 }
 
+function reject(decision: AdminUsersDecision): Response | null {
+  if (decision.allow) return null;
+  return json({ error: decision.error }, decision.status);
+}
+
+type Account = {
+  id: string;
+  authEmail: string | null;
+  profileEmail: string | null;
+  role: string | null;
+  profile: any;
+  authUser: any;
+};
+
+function isUserNotFound(error: { status?: number; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (Number(error.status) === 404) return true;
+  return String(error.message ?? "").toLowerCase().includes("not found");
+}
+
+function toActor(me: { id: string; email?: string | null; role?: string | null; active?: boolean | null; auth_email?: string | null }): AdminUsersActor {
+  return {
+    id: me.id,
+    email: me.auth_email ?? null,
+    profileEmail: me.email ?? null,
+    role: me.role ?? null,
+    active: me.active ?? true,
+  };
+}
+
+function toTarget(account: Account) {
+  return {
+    id: account.id,
+    email: account.authEmail,
+    profileEmail: account.profileEmail,
+    role: account.role,
+    exists: true as const,
+  };
+}
+
+/** Auth-ის მომხმარებელი და პროფილი. ელ-ფოსტა არც ერთი კლიენტის ველიდან არ ივსება. */
+async function loadAccount(admin: any, userId: string): Promise<Account | null> {
+  const id = String(userId ?? "");
+  const authRes = await admin.auth.admin.getUserById(id);
+  const authUser = authRes.data?.user ?? null;
+  if (authRes.error && !authUser && !isUserNotFound(authRes.error)) throw authRes.error;
+  const { data: profile, error: profileError } = await admin.from("profiles").select("*").eq("id", id).maybeSingle();
+  if (profileError) throw profileError;
+  if (!authUser && !profile) return null;
+  return {
+    id: authUser?.id ?? profile.id,
+    authEmail: authUser?.email ?? null,
+    profileEmail: profile?.email ?? null,
+    role: profile?.role ?? null,
+    profile: profile ?? null,
+    authUser,
+  };
+}
+
+async function requireAuthAccount(admin: any, userId: unknown): Promise<Account> {
+  const account = await loadAccount(admin, String(userId ?? ""));
+  if (!account?.authUser?.email) throw new Error("მომხმარებელი ვერ მოიძებნა");
+  return account;
+}
+
+async function findProfileByEmail(admin: any, email: string) {
+  const want = email.trim().toLowerCase();
+  const { data: exact, error } = await admin.from("profiles").select("id,email,role").eq("email", want).limit(5);
+  if (error) throw error;
+  const hit = (exact ?? []).find((row: { email?: string | null }) => (row.email ?? "").trim().toLowerCase() === want);
+  if (hit) return hit;
+  for (let from = 0; from < 10000; from += 1000) {
+    const page = await admin.from("profiles").select("id,email,role").range(from, from + 999);
+    if (page.error) throw page.error;
+    const rows = page.data ?? [];
+    const mixed = rows.find((row: { email?: string | null }) => (row.email ?? "").trim().toLowerCase() === want);
+    if (mixed) return mixed;
+    if (rows.length < 1000) return null;
+  }
+  return null;
+}
+
+async function findAuthUserByEmail(admin: any, email: string) {
+  const want = email.trim().toLowerCase();
+  for (let page = 1; page < 50; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw error;
+    const users = data?.users ?? [];
+    const hit = users.find((user: { email?: string | null }) => (user.email ?? "").trim().toLowerCase() === want);
+    if (hit) return hit;
+    if (users.length < 200) return null;
+  }
+  return null;
+}
+
+/** კლიენტის ელ-ფოსტა მხოლოდ საძებნი გასაღებია. დაბრუნებული ანგარიშის ელ-ფოსტა Auth/profiles-იდანაა. */
+async function findAccountByEmail(admin: any, email: string): Promise<Account | null> {
+  const want = email.trim().toLowerCase();
+  if (!want) return null;
+  const profile = await findProfileByEmail(admin, want);
+  if (profile) {
+    const authRes = await admin.auth.admin.getUserById(profile.id);
+    const authUser = authRes.data?.user ?? null;
+    if (authRes.error && !authUser && !isUserNotFound(authRes.error)) throw authRes.error;
+    return {
+      id: profile.id,
+      authEmail: authUser?.email ?? null,
+      profileEmail: profile.email ?? null,
+      role: profile.role ?? null,
+      profile: null,
+      authUser,
+    };
+  }
+  const authUser = await findAuthUserByEmail(admin, want);
+  if (!authUser) return null;
+  const { data: byId, error } = await admin.from("profiles").select("*").eq("id", authUser.id).maybeSingle();
+  if (error) throw error;
+  return {
+    id: authUser.id,
+    authEmail: authUser.email ?? null,
+    profileEmail: byId?.email ?? null,
+    role: byId?.role ?? null,
+    profile: byId ?? null,
+    authUser,
+  };
+}
+
 /** generateLink ელ-ფოსტას არ აგზავნის. ბმული hashed_token-ით იგება, რომ /auth/v1/verify გადახედვამ ტოკენი არ დაწვას. */
 async function generateAuthLink(admin: any, input: { type: "invite" | "recovery"; email: string; redirectTo: string; fullName?: string }) {
   const options: Record<string, unknown> = {};
@@ -78,10 +205,17 @@ async function upsertProfile(admin: any, userId: string, email: string, fullName
   if (error) throw error;
 }
 
-function readNewUser(body: any, me: { email?: string | null; role?: string | null }) {
+function readNewUser(body: any, actor: AdminUsersActor, protectedEmail: string) {
   const email = String(body.email ?? "").trim().toLowerCase();
   if (!isValidEmail(email)) return { ok: false as const, error: "არასწორი ელ-ფოსტა", status: 400 };
-  const decided = roleForNewUser({ email, requestedRole: body.role, callerEmail: me.email, callerRole: me.role });
+  const decided = roleForNewUser({
+    email,
+    requestedRole: body.role,
+    callerEmail: actor.email,
+    callerProfileEmail: actor.profileEmail,
+    callerRole: actor.role,
+    protectedEmail,
+  });
   if ("error" in decided) return { ok: false as const, error: decided.error, status: 403 };
   return { ok: true as const, email, role: decided.role, fullName: fullNameOf(body), access: grants(decided.role, body) };
 }
@@ -89,8 +223,12 @@ function readNewUser(body: any, me: { email?: string | null; role?: string | nul
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const admin = adminClient();
+  const protectedEmail = resolveProtectedSuperAdminEmail(Deno.env.get("PROTECTED_SUPER_ADMIN_EMAIL"));
   const me = await callerProfile(req, admin);
-  if (!canManageUsers(me)) return json({ error: "წვდომა აკრძალულია (საჭიროა სუპერ ადმინის უფლება)" }, 403);
+  if (!me) return json({ error: ADMIN_USER_MSG.noAccess }, 403);
+  const actor = toActor(me);
+  const gate = reject(authorizeAdminUserAction({ action: "list", actor, protectedEmail }));
+  if (gate) return gate;
 
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
@@ -133,36 +271,74 @@ Deno.serve(async (req) => {
       }
 
       case "invite": {
-        const draft = readNewUser(body, me);
+        const email = String(body.email ?? "").trim().toLowerCase();
+        if (!isValidEmail(email)) return json({ error: "არასწორი ელ-ფოსტა" }, 400);
+        const existing = await findAccountByEmail(admin, email);
+        const blocked = reject(authorizeAdminUserAction({
+          action: "invite",
+          actor,
+          target: existing ? toTarget(existing) : { email, exists: false },
+          requestedRole: body.role,
+          protectedEmail,
+        }));
+        if (blocked) return blocked;
+        const draft = readNewUser(body, actor, protectedEmail);
         if (!draft.ok) return json({ error: draft.error }, draft.status);
-        const { data, error } = await admin.auth.admin.inviteUserByEmail(draft.email, {
+        const inviteEmail = existing?.authEmail || draft.email;
+        const { data, error } = await admin.auth.admin.inviteUserByEmail(inviteEmail, {
           redirectTo: siteUrl || undefined,
           data: { full_name: draft.fullName },
         });
         if (error) throw new Error(mapAuthError(error.message ?? String(error)));
-        await upsertProfile(admin, data.user.id, draft.email, draft.fullName, draft.role, draft.access);
-        return json({ ok: true, id: data.user.id, user: publicUser(data.user, { email: draft.email, full_name: draft.fullName, role: draft.role }) });
+        await upsertProfile(admin, data.user.id, inviteEmail, draft.fullName, draft.role, draft.access);
+        return json({ ok: true, id: data.user.id, user: publicUser(data.user, { email: inviteEmail, full_name: draft.fullName, role: draft.role }) });
       }
 
       case "invite_link": {
         if (body.user_id) {
-          const { data: u, error: e1 } = await admin.auth.admin.getUserById(String(body.user_id));
-          if (e1 || !u?.user?.email) throw e1 ?? new Error("მომხმარებელი ვერ მოიძებნა");
-          const kind = authLinkKind(u.user);
+          const account = await requireAuthAccount(admin, body.user_id);
+          const blocked = reject(authorizeAdminUserAction({
+            action: "invite_link",
+            actor,
+            target: toTarget(account),
+            protectedEmail,
+          }));
+          if (blocked) return blocked;
+          const kind = authLinkKind(account.authUser);
           const issued = await generateAuthLink(admin, {
             type: kind,
-            email: u.user.email,
+            email: account.authUser.email,
             redirectTo: siteUrl,
-            fullName: String(u.user.user_metadata?.full_name ?? ""),
+            fullName: String(account.authUser.user_metadata?.full_name ?? ""),
           });
-          return json({ user: publicUser(issued.user, { email: u.user.email }), invite_link: issued.invite_link, code: issued.code, kind });
+          return json({ user: publicUser(issued.user, { email: account.authUser.email }), invite_link: issued.invite_link, code: issued.code, kind });
         }
-        const draft = readNewUser(body, me);
+        const email = String(body.email ?? "").trim().toLowerCase();
+        if (!isValidEmail(email)) return json({ error: "არასწორი ელ-ფოსტა" }, 400);
+        const existing = await findAccountByEmail(admin, email);
+        if (existing) {
+          const target = toTarget(existing);
+          const linkBlocked = reject(authorizeAdminUserAction({ action: "invite_link", actor, target, protectedEmail }));
+          if (linkBlocked) return linkBlocked;
+          const updateBlocked = reject(authorizeAdminUserAction({ action: "update", actor, target, patch: body, protectedEmail }));
+          if (updateBlocked) return updateBlocked;
+        } else {
+          const blocked = reject(authorizeAdminUserAction({
+            action: "invite_link",
+            actor,
+            target: { email, exists: false },
+            requestedRole: body.role,
+            protectedEmail,
+          }));
+          if (blocked) return blocked;
+        }
+        const draft = readNewUser(body, actor, protectedEmail);
         if (!draft.ok) return json({ error: draft.error }, draft.status);
-        const issued = await generateAuthLink(admin, { type: "invite", email: draft.email, redirectTo: siteUrl, fullName: draft.fullName });
-        await upsertProfile(admin, issued.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        const linkEmail = existing?.authEmail || draft.email;
+        const issued = await generateAuthLink(admin, { type: "invite", email: linkEmail, redirectTo: siteUrl, fullName: draft.fullName });
+        await upsertProfile(admin, issued.user.id, linkEmail, draft.fullName, draft.role, draft.access);
         return json({
-          user: publicUser(issued.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }),
+          user: publicUser(issued.user, { email: linkEmail, full_name: draft.fullName, role: draft.role, ...draft.access }),
           invite_link: issued.invite_link,
           code: issued.code,
           kind: "invite",
@@ -170,8 +346,16 @@ Deno.serve(async (req) => {
       }
 
       case "create_with_password": {
-        const draft = readNewUser(body, me);
+        const draft = readNewUser(body, actor, protectedEmail);
         if (!draft.ok) return json({ error: draft.error }, draft.status);
+        const blocked = reject(authorizeAdminUserAction({
+          action: "create_with_password",
+          actor,
+          target: { email: draft.email, exists: false },
+          requestedRole: body.role,
+          protectedEmail,
+        }));
+        if (blocked) return blocked;
         const pwErr = passwordError(String(body.password ?? ""));
         if (pwErr) return json({ error: pwErr }, 400);
         const { data, error } = await admin.auth.admin.createUser({
@@ -186,36 +370,47 @@ Deno.serve(async (req) => {
       }
 
       case "resend": {
-        const { data: u, error: e1 } = await admin.auth.admin.getUserById(body.user_id);
-        if (e1 || !u?.user?.email) throw e1 ?? new Error("მომხმარებელი ვერ მოიძებნა");
-        const kind = authLinkKind(u.user);
+        const account = await requireAuthAccount(admin, body.user_id);
+        const blocked = reject(authorizeAdminUserAction({
+          action: "resend",
+          actor,
+          target: toTarget(account),
+          protectedEmail,
+        }));
+        if (blocked) return blocked;
+        const kind = authLinkKind(account.authUser);
         // delivery=link — SMTP-ის გარეშე, იგივე ბმული რაც invite_link არსებულ მომხმარებელზე.
         if (body.delivery === "link") {
           const issued = await generateAuthLink(admin, {
             type: kind,
-            email: u.user.email,
+            email: account.authUser.email,
             redirectTo: siteUrl,
-            fullName: String(u.user.user_metadata?.full_name ?? ""),
+            fullName: String(account.authUser.user_metadata?.full_name ?? ""),
           });
-          return json({ ok: true, kind, invite_link: issued.invite_link, code: issued.code, user: publicUser(issued.user, { email: u.user.email }) });
+          return json({ ok: true, kind, invite_link: issued.invite_link, code: issued.code, user: publicUser(issued.user, { email: account.authUser.email }) });
         }
         if (kind === "recovery") {
-          const { error } = await admin.auth.resetPasswordForEmail(u.user.email, { redirectTo: siteUrl || undefined });
+          const { error } = await admin.auth.resetPasswordForEmail(account.authUser.email, { redirectTo: siteUrl || undefined });
           if (error) throw error;
           return json({ ok: true, kind: "recovery" });
         }
-        const { error } = await admin.auth.admin.inviteUserByEmail(u.user.email, { redirectTo: siteUrl || undefined });
+        const { error } = await admin.auth.admin.inviteUserByEmail(account.authUser.email, { redirectTo: siteUrl || undefined });
         if (error) throw error;
         return json({ ok: true, kind: "invite" });
       }
 
       case "update": {
-        const { data: current, error: readError } = await admin.from("profiles").select("*").eq("id", body.user_id).maybeSingle();
-        if (readError) throw readError;
-        if (!current) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
-        if (isProtectedSuperAdmin(current.email) && protectedSuperAdminUpdateNarrows(body)) {
-          return json({ error: "ამ ანგარიშს სუპერ ადმინის სრული წვდომა ვერ მოეხსნება" }, 400);
-        }
+        const account = await loadAccount(admin, String(body.user_id ?? ""));
+        if (!account?.profile) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
+        const blocked = reject(authorizeAdminUserAction({
+          action: "update",
+          actor,
+          target: toTarget(account),
+          patch: body,
+          protectedEmail,
+        }));
+        if (blocked) return blocked;
+        const current = account.profile;
         const role = body.role === undefined ? normalizeRole(current.role) : normalizeRole(body.role);
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
         if (body.full_name !== undefined) patch.full_name = String(body.full_name);
@@ -226,12 +421,9 @@ Deno.serve(async (req) => {
         if (body.can_export !== undefined) patch.can_export = !!body.can_export;
         if (body.can_view_pii !== undefined) patch.can_view_pii = !!body.can_view_pii;
         if (body.active !== undefined) patch.active = !!body.active;
-        if (body.user_id === me.id && (patch.role && patch.role !== "super_admin" || patch.active === false)) {
-          return json({ error: "საკუთარ თავს სუპერ ადმინის უფლებას ან წვდომას ვერ ჩამოართმევთ" }, 400);
-        }
         const { error } = await admin.from("profiles").update(patch).eq("id", body.user_id);
         if (error) throw error;
-        if (body.active !== undefined && !isProtectedSuperAdmin(current.email)) {
+        if (body.active !== undefined && !isProtectedAccount(account, protectedEmail)) {
           await admin.auth.admin.updateUserById(body.user_id, { ban_duration: body.active ? "none" : "876000h" });
         }
         return json({ ok: true });
@@ -245,32 +437,34 @@ Deno.serve(async (req) => {
         const pw = String(body.password ?? "");
         const pwErr = passwordError(pw);
         if (pwErr) return json({ error: pwErr }, 400);
-        const { data: target, error: readError } = await admin.from("profiles").select("id,email,role").eq("id", userId).maybeSingle();
-        if (readError) throw readError;
-        if (!target) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
-        if (isProtectedSuperAdmin(target.email) && me.id !== target.id) {
-          return json({ error: "ამ ანგარიშის პაროლს მხოლოდ თავად შეცვლის" }, 403);
-        }
-        const targetIsSuper = normalizeRole(target.role) === "super_admin" || isProtectedSuperAdmin(target.email);
-        if (targetIsSuper && me.id !== target.id && !isProtectedSuperAdmin(me.email)) {
-          return json({ error: "სხვა სუპერ ადმინის პაროლს მხოლოდ დაცული სუპერ ადმინი შეცვლის" }, 403);
-        }
+        const account = await loadAccount(admin, userId);
+        if (!account?.profile) return json({ error: "მომხმარებელი ვერ მოიძებნა" }, 404);
+        const blocked = reject(authorizeAdminUserAction({
+          action: "set_password",
+          actor,
+          target: toTarget(account),
+          protectedEmail,
+        }));
+        if (blocked) return blocked;
         const { error } = await admin.auth.admin.updateUserById(userId, { password: pw, email_confirm: true });
         if (error) throw error;
         return json({ ok: true });
       }
 
       case "delete": {
-        if (body.user_id === me.id) return json({ error: "საკუთარ თავს ვერ წაშლით" }, 400);
-        const { data: current } = await admin.from("profiles").select("email").eq("id", body.user_id).maybeSingle();
-        if (isProtectedSuperAdmin(current?.email)) return json({ error: "ამ ანგარიშის წაშლა შეუძლებელია" }, 400);
+        const account = await loadAccount(admin, String(body.user_id ?? ""));
+        const target = account
+          ? toTarget(account)
+          : { id: String(body.user_id ?? ""), email: null, profileEmail: null, role: null, exists: true as const };
+        const blocked = reject(authorizeAdminUserAction({ action: "delete", actor, target, protectedEmail }));
+        if (blocked) return blocked;
         const { error } = await admin.auth.admin.deleteUser(body.user_id);
         if (error) throw error;
         return json({ ok: true });
       }
 
       default:
-        return json({ error: "უცნობი მოქმედება" }, 400);
+        return json({ error: ADMIN_USER_MSG.unknown }, 400);
     }
   } catch (e) {
     return json({ error: (e as Error).message ?? String(e) }, 500);
