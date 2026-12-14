@@ -84,10 +84,9 @@ src/                     React აპლიკაცია
 supabase/migrations/     ბაზის სქემა + RLS
 supabase/functions/      admin-users (მომხმარებლების მართვა), bitrix-sync (Bitrix24 → ბაზა)
 public/brand/            ლოგოები (Brand Guideline-დან)
-public/fonts/            (არასავალდებულო) Effra / PingGeL woff2 ფაილები
 ```
 
-**ბრენდის შრიფტები.** Effra და PingGeL ლიცენზირებული შრიფტებია და რეპოში არ არის. თუ კომპიუტერზე დაყენებულია, ბრაუზერი მათ ავტომატურად გამოიყენებს. ყველასთვის რომ ჩანდეს, `public/fonts/`-ში ჩადე `Effra-Regular/Bold/XBold.woff2` და `PingGeL-Regular/Bold/Heavy.woff2`. მანამდე გამოიყენება Noto Sans Georgian / Rubik.
+**ბრენდის შრიფტები.** Effra და PingGeL მხოლოდ `local()`-ით იძებნება, თუ კომპიუტერზე დაყენებულია. woff2 ფაილი არ იტვირთება. სარეზერვო შრიფტია Noto Sans Georgian / Rubik.
 
 **ახალი მოდულის დამატება:** `src/lib/types.ts`-ში `MODULES`-ში `enabled: true`, `src/pages/<module>/` და მარშრუტი `App.tsx`-ში. მონაცემების ცხრილებს RLS-ით `has_module('<module>')` იცავს.
 

@@ -5,19 +5,19 @@
    ფორმა: „ლოზენჯი“ — მომრგვალებული მართკუთხედი / აბი
    ===================================================================== */
 
-/* ბრენდის შრიფტები — თუ ფაილები public/fonts/-შია ან კომპიუტერზეა დაყენებული */
+/* ბრენდის შრიფტები — მხოლოდ local(). ფაილი არ იტვირთება. სარეზერვო: Noto Sans Georgian / Rubik */
 @font-face { font-family: "BL Sans"; font-weight: 400; font-display: swap;
-  src: local("Effra"), local("Effra Regular"), url("../fonts/Effra-Regular.woff2") format("woff2"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
+  src: local("Effra"), local("Effra Regular"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
 @font-face { font-family: "BL Sans"; font-weight: 700; font-display: swap;
-  src: local("Effra Bold"), local("Effra-Bold"), url("../fonts/Effra-Bold.woff2") format("woff2"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
+  src: local("Effra Bold"), local("Effra-Bold"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
 @font-face { font-family: "BL Sans"; font-weight: 800; font-display: swap;
-  src: local("Effra XBold"), local("Effra-XBold"), url("../fonts/Effra-XBold.woff2") format("woff2"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
+  src: local("Effra XBold"), local("Effra-XBold"); unicode-range: U+0000-024F, U+2000-206F, U+20AC; }
 @font-face { font-family: "BL Sans"; font-weight: 400; font-display: swap;
-  src: local("PingGeL"), local("PingGeL-Regular"), local("Ping Regular"), url("../fonts/PingGeL-Regular.woff2") format("woff2"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
+  src: local("PingGeL"), local("PingGeL-Regular"), local("Ping Regular"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
 @font-face { font-family: "BL Sans"; font-weight: 700; font-display: swap;
-  src: local("PingGeL Bold"), local("PingGeL-Bold"), local("Ping Bold"), url("../fonts/PingGeL-Bold.woff2") format("woff2"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
+  src: local("PingGeL Bold"), local("PingGeL-Bold"), local("Ping Bold"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
 @font-face { font-family: "BL Sans"; font-weight: 800; font-display: swap;
-  src: local("PingGeL Heavy"), local("PingGeL-Heavy"), local("PingGeL ExtraBold"), url("../fonts/PingGeL-Heavy.woff2") format("woff2"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
+  src: local("PingGeL Heavy"), local("PingGeL-Heavy"), local("PingGeL ExtraBold"); unicode-range: U+10A0-10FF, U+1C90-1CBF, U+2D00-2D2F; }
 
 :root {
   --bl-red: #b63a32;

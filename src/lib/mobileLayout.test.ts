@@ -65,6 +65,10 @@ describe("მობილური 390 სტილები", () => {
     expect(block).toContain(".mkt-kpis, .mkt-kpis-2, .mkt-split, .mkt-speeds { grid-template-columns: minmax(0, 1fr); }");
     expect(block).toContain("white-space: nowrap");
     expect(css.slice(0, css.indexOf("@media"))).toContain("@font-face");
+    expect(css).not.toContain(".woff2");
+    expect(css).not.toContain("url(\"../fonts/");
+    expect(css).toContain("local(\"Effra\")");
+    expect(css).toContain("Noto Sans Georgian");
   });
 
   it("აპი მობილურ ჰედერს და დახურვას ნავიგაციაზე იყენებს", () => {
