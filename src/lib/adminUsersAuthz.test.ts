@@ -4,8 +4,8 @@ import {
   ADMIN_USER_MSG,
   SUPER_ADMIN_EMAIL,
   authorizeAdminUserAction,
+  isProtectedCaller,
   isProtectedSuperAdmin,
-  resolveProtectedSuperAdminEmail,
   type AdminUsersActor,
   type AdminUsersDecision,
   type AdminUsersTarget,
@@ -174,23 +174,42 @@ describe("admin-users ავტორიზაციის მატრიცა
 describe("დაცული მისამართი და გამონაკლისები", () => {
   const other = actorOf("super");
 
-  it("PROTECTED_SUPER_ADMIN_EMAIL ცარიელი რომ არის, ნაგულისხმევი მისამართი რჩება", () => {
-    expect(resolveProtectedSuperAdminEmail(undefined)).toBe(SUPER_ADMIN_EMAIL);
-    expect(resolveProtectedSuperAdminEmail(null)).toBe(SUPER_ADMIN_EMAIL);
-    expect(resolveProtectedSuperAdminEmail("  ")).toBe(SUPER_ADMIN_EMAIL);
-    expect(resolveProtectedSuperAdminEmail("  Owner@Biograpi.ge ")).toBe("owner@biograpi.ge");
+  it("დაცული მისამართი მხოლოდ g.dvali@biograpi.ge-ა", () => {
+    expect(SUPER_ADMIN_EMAIL).toBe("g.dvali@biograpi.ge");
     expect(isProtectedSuperAdmin("  G.DVALI@biograpi.ge ")).toBe(true);
     expect(isProtectedSuperAdmin("nino@biograpi.ge")).toBe(false);
+    expect(isProtectedSuperAdmin("owner@biograpi.ge")).toBe(false);
   });
 
-  it("env-ით გადაცემული მისამართი ხდება დაცული, ნაგულისხმევი კი აღარა", () => {
-    const protectedEmail = "owner@biograpi.ge";
-    const owner: AdminUsersActor = { id: "owner", email: " Owner@Biograpi.ge ", role: "super_admin", active: true };
-    const previousOwner: AdminUsersTarget = { id: "old", email: "g.dvali@biograpi.ge", role: "super_admin", exists: true };
-    const nextOwner: AdminUsersTarget = { id: "owner", email: "owner@biograpi.ge", role: "viewer", exists: true };
-    expect(authorizeAdminUserAction({ action: "delete", actor: other, target: nextOwner, protectedEmail })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
-    expect(authorizeAdminUserAction({ action: "delete", actor: owner, target: previousOwner, protectedEmail })).toEqual(allow());
-    expect(authorizeAdminUserAction({ action: "delete", actor: owner, target: nextOwner, protectedEmail })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
+  it("გამომძახებელი დაცულია მხოლოდ Auth-ის ელ-ფოსტით, სამიზნე კი Auth-ით ან პროფილით", () => {
+    const spoofedProfile: AdminUsersActor = {
+      id: "spoof",
+      email: "attacker@biograpi.ge",
+      profileEmail: "g.dvali@biograpi.ge",
+      role: "super_admin",
+      active: true,
+    };
+    const realAuth: AdminUsersActor = {
+      id: "owner",
+      email: "  G.DVALI@biograpi.ge ",
+      profileEmail: "other@biograpi.ge",
+      role: "viewer",
+      active: true,
+    };
+    const otherSa = targetOf("super2");
+    const profileOnly: AdminUsersTarget = {
+      id: "profile-only",
+      email: "other.login@biograpi.ge",
+      profileEmail: "G.dvali@biograpi.ge",
+      role: "viewer",
+      exists: true,
+    };
+    expect(isProtectedCaller(spoofedProfile)).toBe(false);
+    expect(isProtectedCaller(realAuth)).toBe(true);
+    expect(authorizeAdminUserAction({ action: "delete", actor: spoofedProfile, target: otherSa })).toEqual(deny(403, ADMIN_USER_MSG.otherSuper));
+    expect(authorizeAdminUserAction({ action: "delete", actor: realAuth, target: otherSa })).toEqual(allow());
+    expect(authorizeAdminUserAction({ action: "delete", actor: other, target: profileOnly })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
+    expect(authorizeAdminUserAction({ action: "delete", actor: realAuth, target: profileOnly })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
   });
 
   it("დაცულობა Auth-ის ან პროფილის ელ-ფოსტიდან დგინდება, კლიენტის ველი არ არსებობს", () => {
@@ -241,16 +260,18 @@ describe("დაცული მისამართი და გამონ�
   });
 
   it("ჰენდლერი გადაწყვეტილებას ამ ფუნქციით იღებს და სამიზნის ელ-ფოსტას სერვერიდან კითხულობს", () => {
+    const handler = readFileSync(new URL("../../supabase/functions/admin-users/handler.ts", import.meta.url), "utf8");
     const index = readFileSync(new URL("../../supabase/functions/admin-users/index.ts", import.meta.url), "utf8");
     const users = readFileSync(new URL("../pages/admin/Users.tsx", import.meta.url), "utf8");
-    expect(index).toContain("authorizeAdminUserAction");
-    expect(index).toContain('Deno.env.get("PROTECTED_SUPER_ADMIN_EMAIL")');
-    expect(index).toContain("findAccountByEmail");
-    expect(index).toContain("account.authUser.email");
-    expect(index).toContain("auth_email");
-    expect(index).not.toContain("ამ ანგარიშის წაშლა შეუძლებელია");
-    expect(index.match(/code: issued\.code/g)).toHaveLength(4);
+    expect(handler).toContain("authorizeAdminUserAction");
+    expect(handler).toContain("findAccountByEmail");
+    expect(handler).toContain("account.authUser.email");
+    expect(handler).not.toContain("PROTECTED_SUPER_ADMIN_EMAIL");
+    expect(index).not.toContain("PROTECTED_SUPER_ADMIN_EMAIL");
+    expect(handler).toContain("auth_email");
+    expect(handler).not.toContain("ამ ანგარიშის წაშლა შეუძლებელია");
     expect(users).toContain("adminUserRowControls");
-    expect((index.match(/authorizeAdminUserAction\(/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    expect(users).toContain("session?.user?.email");
+    expect((handler.match(/authorizeAdminUserAction\(/g) ?? []).length).toBeGreaterThanOrEqual(8);
   });
 });

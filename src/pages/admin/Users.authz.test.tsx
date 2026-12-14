@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { ADMIN_USER_MSG, type AdminUsersActor } from "../../lib/domain";
 import type { AdminUser } from "../../lib/types";
-import { UserActionButtons, UserForm } from "./Users";
+import { adminActor, UserActionButtons, UserForm } from "./Users";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,12 +75,28 @@ afterEach(() => {
 });
 
 describe("ადმინის მომხმარებლების ღილაკები", () => {
+  it("გამომძახებლის იდენტობა სესიის Auth ელ-ფოსტაა", () => {
+    const actor = adminActor(
+      { id: "owner", email: "not-the-owner@biograpi.ge", role: "viewer", active: true },
+      "G.DVALI@biograpi.ge",
+    );
+    expect(actor?.email).toBe("G.DVALI@biograpi.ge");
+    expect(actor?.profileEmail).toBe("not-the-owner@biograpi.ge");
+    const spoof = adminActor(
+      { id: "spoof", email: "g.dvali@biograpi.ge", role: "super_admin", active: true },
+      "attacker@biograpi.ge",
+    );
+    expect(spoof?.email).toBe("attacker@biograpi.ge");
+    expect(spoof?.profileEmail).toBe("g.dvali@biograpi.ge");
+  });
+
   it("სხვა სუპერ ადმინს დაცულ ანგარიშზე ბმული და ხელახლა გაგზავნა აქვს გამორთული", () => {
     const html = renderButtons(other, pendingProtected);
     expect(html).toContain(`title="${ADMIN_USER_MSG.superLink}"`);
     expect(buttonTag(html, "ბმული")).toContain("disabled");
     expect(buttonTag(html, "ხელახლა გაგზავნა")).toContain("disabled");
-    expect(buttonTag(html, "პაროლი")).not.toContain("disabled");
+    expect(buttonTag(html, "პაროლი")).toContain("disabled");
+    expect(html).toContain(`title="${ADMIN_USER_MSG.protectedPassword}"`);
     expect(html).not.toContain("გათიშვა");
   });
 
@@ -93,6 +109,7 @@ describe("ადმინის მომხმარებლების ღ�
     const open = renderButtons(other, pendingViewer);
     expect(buttonTag(open, "ბმული")).not.toContain("disabled");
     expect(buttonTag(open, "ხელახლა გაგზავნა")).not.toContain("disabled");
+    expect(buttonTag(open, "პაროლი")).not.toContain("disabled");
     expect(open).not.toContain(ADMIN_USER_MSG.superLink);
     expect(open).toContain("გათიშვა");
   });

@@ -25,11 +25,25 @@ function genPassword() {
 
 const PROJECTS = Object.keys(PROJECT_COLORS);
 
+/** Auth-ის ელ-ფოსტა არის გამომძახებლის იდენტობა. profiles.email ცალკე რჩება და დაცულობას არ ანიჭებს. */
+export function adminActor(
+  profile: { id: string; email: string; role: string; active: boolean } | null | undefined,
+  authEmail?: string | null,
+): AdminUsersActor | null {
+  if (!profile) return null;
+  const auth = (authEmail ?? "").trim();
+  return {
+    id: profile.id,
+    email: auth || profile.email,
+    profileEmail: profile.email,
+    role: profile.role,
+    active: profile.active,
+  };
+}
+
 export function UsersAdmin() {
-  const { profile } = useAuth();
-  const actor: AdminUsersActor | null = profile
-    ? { id: profile.id, email: profile.email, profileEmail: profile.email, role: profile.role, active: profile.active }
-    : null;
+  const { profile, session } = useAuth();
+  const actor = adminActor(profile, session?.user?.email);
   const res = useAsync(() => api.users(), []);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [invite, setInvite] = useState(false);
@@ -157,11 +171,14 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
   const ui = actor ? adminUserRowControls(actor, user) : null;
   const linkTitle = ui && !ui.link.allow ? ui.link.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
   const resendTitle = ui && !ui.resend.allow ? ui.resend.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
+  const passwordTitle = ui && !ui.password.allow ? ui.password.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
   const pending = !user.confirmed_at && !user.last_sign_in_at;
   return (
     <>
       <button className="btn sm" onClick={onEdit}>წვდომა</button>{" "}
-      <button className="btn sm" onClick={onPassword}>პაროლი</button>{" "}
+      <span title={passwordTitle}>
+        <button className="btn sm" disabled={!!passwordTitle} onClick={() => { if (!passwordTitle) onPassword(); }}>პაროლი</button>
+      </span>{" "}
       <span title={linkTitle}>
         <button className="btn sm ghost" disabled={linking || !!linkTitle} onClick={() => { if (!linkTitle) onLink(); }}>{linking ? "…" : "ბმული"}</button>
       </span>{" "}

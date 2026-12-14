@@ -3,14 +3,8 @@
 
 export const DEFAULT_SYNC_PIPELINES = [0, 3, 4] as const;
 
-/** დაცული სუპერ ადმინი. ფუნქცია `PROTECTED_SUPER_ADMIN_EMAIL`-ით ანაცვლებს, ცარიელი მნიშვნელობა ამას ტოვებს. */
+/** დაცული სუპერ ადმინის ელ-ფოსტა. შედარება რეგისტრს და კიდეებს არ უყურებს. */
 export const SUPER_ADMIN_EMAIL = "g.dvali@biograpi.ge";
-
-/** ცარიელი ან გამოტოვებული env → ნაგულისხმევი მისამართი. შედარება რეგისტრს და კიდეებს არ უყურებს. */
-export function resolveProtectedSuperAdminEmail(envValue?: string | null): string {
-  const value = typeof envValue === "string" ? envValue.trim().toLowerCase() : "";
-  return value || SUPER_ADMIN_EMAIL;
-}
 
 export type StageGroup = "lead" | "active" | "booked" | "contracted" | "lost" | "waitlist" | "cancel" | "change" | "aftersale" | "other";
 export type DealKind = "sale" | "cancel" | "change" | "other";
@@ -463,8 +457,8 @@ export function filterSalesStage<T extends { stageName: string }>(rows: T[], mod
   return rows.filter((row) => (mode === "completion" ? isCompletionStage(row.stageName) : isActiveContractStage(row.stageName)));
 }
 
-export function isProtectedSuperAdmin(email: string | null | undefined, protectedEmail?: string | null): boolean {
-  return (email ?? "").trim().toLowerCase() === resolveProtectedSuperAdminEmail(protectedEmail);
+export function isProtectedSuperAdmin(email: string | null | undefined): boolean {
+  return (email ?? "").trim().toLowerCase() === SUPER_ADMIN_EMAIL;
 }
 
 /** ძველი admin/user მნიშვნელობები ახალ 4 როლზე გადადის. */
@@ -674,17 +668,12 @@ export function roleForNewUser(input: {
   email: string;
   requestedRole?: unknown;
   callerEmail?: string | null;
-  callerProfileEmail?: string | null;
   callerRole?: string | null;
-  protectedEmail?: string | null;
 }): { role: AppRole } | { error: string } {
-  const protectedEmail = input.protectedEmail;
-  const requested = isProtectedSuperAdmin(input.email, protectedEmail)
+  const requested = isProtectedSuperAdmin(input.email)
     ? "super_admin"
     : normalizeRole(typeof input.requestedRole === "string" ? input.requestedRole : undefined);
-  const callerIsSuper = isProtectedSuperAdmin(input.callerEmail, protectedEmail)
-    || isProtectedSuperAdmin(input.callerProfileEmail, protectedEmail)
-    || normalizeRole(input.callerRole) === "super_admin";
+  const callerIsSuper = isProtectedSuperAdmin(input.callerEmail) || normalizeRole(input.callerRole) === "super_admin";
   if (requested === "super_admin" && !callerIsSuper) {
     return { error: "სუპერ ადმინის შექმნა მხოლოდ სუპერ ადმინს შეუძლია" };
   }

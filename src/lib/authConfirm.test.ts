@@ -166,11 +166,14 @@ describe("სკანერ-უსაფრთხო დადასტურ�
   });
 
   it("admin-users აბრუნებს კოდს და verify ბმულს კლიენტს აღარ აძლევს", () => {
-    const fn = readFileSync(new URL("../../supabase/functions/admin-users/index.ts", import.meta.url), "utf8");
+    const fn = readFileSync(new URL("../../supabase/functions/admin-users/handler.ts", import.meta.url), "utf8");
+    const index = readFileSync(new URL("../../supabase/functions/admin-users/index.ts", import.meta.url), "utf8");
     expect(fn).toContain("authLinkFromGenerateData");
-    expect(fn).toContain("resolveAuthLinkSite(body.redirect_to, Deno.env.get(\"SITE_URL\"))");
+    expect(fn).toContain("resolveAuthLinkSite(body.redirect_to, deps.siteUrlEnv)");
+    expect(index).toContain('Deno.env.get("SITE_URL")');
     expect(fn).not.toContain("(body.redirect_to as string) || Deno.env.get(\"SITE_URL\")");
-    expect(fn.match(/code: issued\.code/g)).toHaveLength(4);
+    expect(index).not.toContain("(body.redirect_to as string) || Deno.env.get(\"SITE_URL\")");
+    expect(fn.match(/code: issued\.code/g)).toHaveLength(5);
     expect(fn).not.toContain("actionLinkOf");
     expect(fn).not.toContain("action_link");
     const users = readFileSync(new URL("../pages/admin/Users.tsx", import.meta.url), "utf8");

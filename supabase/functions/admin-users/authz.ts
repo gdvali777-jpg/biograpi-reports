@@ -4,7 +4,6 @@ import {
   isProtectedSuperAdmin,
   normalizeRole,
   protectedSuperAdminUpdateNarrows,
-  resolveProtectedSuperAdminEmail,
   roleForNewUser,
   type PrivilegePatch,
 } from "../_shared/domain.ts";
@@ -59,13 +58,17 @@ export type AdminUsersDecision =
   | { allow: true }
   | { allow: false; status: 400 | 403; error: string };
 
+/** სამიზნე დაცულია, თუ Auth-ის ან პროფილის ელ-ფოსტა ემთხვევა. */
 export function isProtectedAccount(
   input: { email?: string | null; profileEmail?: string | null } | null | undefined,
-  protectedEmail?: string | null,
 ): boolean {
   if (!input) return false;
-  const expected = resolveProtectedSuperAdminEmail(protectedEmail);
-  return isProtectedSuperAdmin(input.email, expected) || isProtectedSuperAdmin(input.profileEmail, expected);
+  return isProtectedSuperAdmin(input.email) || isProtectedSuperAdmin(input.profileEmail);
+}
+
+/** გამომძახებელი დაცულია მხოლოდ Auth-ის ელ-ფოსტით. profiles.email ამას არ ანიჭებს. */
+export function isProtectedCaller(actor: { email?: string | null } | null | undefined): boolean {
+  return isProtectedSuperAdmin(actor?.email);
 }
 
 function deny(status: 400 | 403, error: string): AdminUsersDecision {
@@ -76,20 +79,16 @@ function allow(): AdminUsersDecision {
   return { allow: true };
 }
 
-function callerIsProtected(actor: AdminUsersActor, protectedEmail: string): boolean {
-  return isProtectedAccount(actor, protectedEmail);
-}
-
-/** იგივე კარი, რაც admin-users დღეს იყენებს: სუპერ ადმინი, ძველი admin, ან დაცული ელ-ფოსტა. არააქტიური ვერ შედის. */
-function actorCanManage(actor: AdminUsersActor, protectedEmail: string): boolean {
+/** იგივე კარი, რაც admin-users დღეს იყენებს: სუპერ ადმინი, ძველი admin, ან Auth-ის დაცული ელ-ფოსტა. არააქტიური ვერ შედის. */
+function actorCanManage(actor: AdminUsersActor): boolean {
   if (actor.active === false) return false;
-  if (callerIsProtected(actor, protectedEmail)) return true;
+  if (isProtectedCaller(actor)) return true;
   const role = actor.role ?? "";
   return role === "super_admin" || role === "admin";
 }
 
-function isSuperAccount(input: { email?: string | null; profileEmail?: string | null; role?: string | null }, protectedEmail: string): boolean {
-  if (isProtectedAccount(input, protectedEmail)) return true;
+function isSuperAccount(input: { email?: string | null; profileEmail?: string | null; role?: string | null }): boolean {
+  if (isProtectedAccount(input)) return true;
   return normalizeRole(input.role) === "super_admin";
 }
 
@@ -121,42 +120,34 @@ function creatingRole(input: {
   actor: AdminUsersActor;
   target: AdminUsersTarget | null;
   requestedRole?: unknown;
-  protectedEmail: string;
 }): AdminUsersDecision | null {
   const decided = roleForNewUser({
     email: input.target?.email || input.target?.profileEmail || "",
     requestedRole: input.requestedRole ?? input.target?.role,
     callerEmail: input.actor.email,
-    callerProfileEmail: input.actor.profileEmail,
     callerRole: input.actor.role,
-    protectedEmail: input.protectedEmail,
   });
   if ("error" in decided) return deny(403, decided.error);
   return null;
 }
 
-/**
- * ერთი მოქმედების გადაწყვეტილება.
- * `protectedEmail` არის უკვე ამოხსნილი მისამართი (ნაგულისხმევი ან PROTECTED_SUPER_ADMIN_EMAIL).
- */
+/** ერთი მოქმედების გადაწყვეტილება. დაცული მისამართი ყოველთვის g.dvali@biograpi.ge-ა. */
 export function authorizeAdminUserAction(input: {
   action: string;
   actor: AdminUsersActor | null | undefined;
   target?: AdminUsersTarget | null;
   patch?: AdminUsersPatch | null;
   requestedRole?: unknown;
-  protectedEmail?: string | null;
 }): AdminUsersDecision {
-  const protectedEmail = resolveProtectedSuperAdminEmail(input.protectedEmail);
   const actor = input.actor;
-  if (!actor || !actorCanManage(actor, protectedEmail)) return deny(403, ADMIN_USER_MSG.noAccess);
+  if (!actor || !actorCanManage(actor)) return deny(403, ADMIN_USER_MSG.noAccess);
   if (!KNOWN_ACTIONS.has(input.action)) return deny(400, ADMIN_USER_MSG.unknown);
 
   const target = input.target ?? null;
   const same = !!target && sameAccount(actor, target);
-  const targetProtected = !!target && isProtectedAccount(target, protectedEmail);
-  const targetSuper = !!target && isSuperAccount(target, protectedEmail);
-  const callerProtected = callerIsProtected(actor, protectedEmail);
+  const targetProtected = !!target && isProtectedAccount(target);
+  const targetSuper = !!target && isSuperAccount(target);
+  const callerProtected = isProtectedCaller(actor);
 
   if (input.action === "list") return allow();
 
@@ -191,7 +182,7 @@ export function authorizeAdminUserAction(input: {
   }
 
   if (input.action === "invite" || input.action === "invite_link" || input.action === "create_with_password") {
-    const blocked = creatingRole({ actor, target, requestedRole: input.requestedRole, protectedEmail });
+    const blocked = creatingRole({ actor, target, requestedRole: input.requestedRole });
     if (blocked) return blocked;
     return allow();
   }
@@ -203,7 +194,6 @@ export function authorizeAdminUserAction(input: {
 export function adminUserRowControls(
   actor: AdminUsersActor,
   user: { id: string; email?: string | null; role?: string | null },
-  protectedEmail?: string | null,
 ) {
   const target: AdminUsersTarget = {
     id: user.id,
@@ -212,7 +202,7 @@ export function adminUserRowControls(
     role: user.role,
     exists: true,
   };
-  const base = { actor, target, protectedEmail };
+  const base = { actor, target };
   return {
     link: authorizeAdminUserAction({ ...base, action: "invite_link" }),
     resend: authorizeAdminUserAction({ ...base, action: "resend" }),
