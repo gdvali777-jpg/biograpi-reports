@@ -56,7 +56,8 @@ describe("anon excess grants", () => {
     expect(body).toContain("alter default privileges for role postgres in schema public revoke all on tables from anon;");
     expect(body).toContain("alter default privileges for role postgres in schema public revoke all on sequences from anon;");
     expect(body).toContain("alter default privileges for role postgres in schema public revoke all on functions from anon;");
-    expect(body).toContain("alter default privileges for role postgres in schema public revoke execute on functions from public;");
+    expect(body).toContain("alter default privileges for role postgres revoke execute on functions from public;");
+    expect(body).not.toContain("in schema public revoke execute on functions from public");
     expect(body).not.toMatch(/supabase_admin/i);
     expect(body).not.toMatch(/revoke\s+(all\s+on\s+function|execute\s+on\s+function)\s+public\./i);
   });
@@ -80,7 +81,8 @@ describe("anon excess grants", () => {
     expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on tables to anon;");
     expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on sequences to anon;");
     expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on functions to anon;");
-    expect(rollback).toContain("alter default privileges for role postgres in schema public grant execute on functions to public;");
+    expect(rollback).toContain("alter default privileges for role postgres grant execute on functions to public;");
+    expect(rollback).not.toContain("in schema public grant execute on functions to public");
     expect(rollback).not.toMatch(/\bauthenticated\b/);
     expect(rollback).not.toMatch(/\bservice_role\b/);
     expect(rollback).not.toMatch(/supabase_admin/i);

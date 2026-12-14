@@ -72,4 +72,6 @@ from anon;
 alter default privileges for role postgres in schema public revoke all on tables from anon;
 alter default privileges for role postgres in schema public revoke all on sequences from anon;
 alter default privileges for role postgres in schema public revoke all on functions from anon;
-alter default privileges for role postgres in schema public revoke execute on functions from public;
+-- PUBLIC-ის EXECUTE ახალ ფუნქციებზე გლობალური ნაგულისხმევია, არა სქემის.
+-- სქემაზე მიბმული revoke მას არ ხსნის.
+alter default privileges for role postgres revoke execute on functions from public;

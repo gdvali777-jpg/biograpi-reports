@@ -33,4 +33,4 @@ to anon;
 alter default privileges for role postgres in schema public grant all on tables to anon;
 alter default privileges for role postgres in schema public grant all on sequences to anon;
 alter default privileges for role postgres in schema public grant all on functions to anon;
-alter default privileges for role postgres in schema public grant execute on functions to public;
+alter default privileges for role postgres grant execute on functions to public;
