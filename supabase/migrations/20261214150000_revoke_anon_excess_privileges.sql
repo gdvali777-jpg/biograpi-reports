@@ -58,3 +58,17 @@ begin
     execute format('revoke maintain on table public.%I from anon', rel);
   end loop;
 end $$;
+
+-- სექვენსები. anon არ წერს ამ ცხრილებში (სინქი service_role-ით მიდის).
+-- USAGE/SELECT/UPDATE ჩამოერთმევა. სხვა როლები არ იცვლება.
+revoke all on sequence
+  public.sync_runs_id_seq,
+  public.digital_sales_snapshots_id_seq,
+  public.digital_sales_snapshot_deltas_id_seq
+from anon;
+
+-- მომავალი ობიექტები: მხოლოდ postgres-ის ნაგულისხმევი უფლებები.
+-- supabase_admin-ზე FOR ROLE არ იწერება — მისი მფლობელი არ ვართ.
+alter default privileges for role postgres in schema public revoke all on tables from anon;
+alter default privileges for role postgres in schema public revoke all on sequences from anon;
+alter default privileges for role postgres in schema public revoke all on functions from anon;

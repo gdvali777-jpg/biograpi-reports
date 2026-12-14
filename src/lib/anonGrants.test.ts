@@ -48,14 +48,42 @@ describe("anon excess grants", () => {
     expect(body).not.toMatch(/grant\s+select/i);
   });
 
-  it("does not touch authenticated, service_role, policies, or functions", () => {
+  it("revokes anon sequence privileges and postgres default privileges only", () => {
+    expect(body).toContain("revoke all on sequence");
+    expect(body).toContain("public.sync_runs_id_seq");
+    expect(body).toContain("public.digital_sales_snapshots_id_seq");
+    expect(body).toContain("public.digital_sales_snapshot_deltas_id_seq");
+    expect(body).toContain("alter default privileges for role postgres in schema public revoke all on tables from anon;");
+    expect(body).toContain("alter default privileges for role postgres in schema public revoke all on sequences from anon;");
+    expect(body).toContain("alter default privileges for role postgres in schema public revoke all on functions from anon;");
+    expect(body).not.toMatch(/supabase_admin/i);
+    expect(body).not.toMatch(/revoke\s+(all\s+on\s+function|execute)\b/i);
+  });
+
+  it("does not touch authenticated, service_role, or policies", () => {
     expect(body).not.toMatch(/\bauthenticated\b/);
     expect(body).not.toMatch(/\bservice_role\b/);
     expect(body).not.toMatch(/\bgrant\b/i);
     expect(body).not.toMatch(/\bpolicy\b/i);
     expect(body).not.toMatch(/\bdrop\b/i);
-    expect(body).not.toMatch(/\bfunction\b/i);
     expect(sql).not.toMatch(/alter\s+policy/i);
+  });
+
+  it("rollback file re-grants sequences and postgres default privileges to anon", () => {
+    const rollback = statements(readFileSync(new URL("../../supabase/rollback/rp28_rollback.sql", import.meta.url), "utf8"));
+    expect(rollback).toContain("grant usage, select, update on sequence");
+    expect(rollback).toContain("public.sync_runs_id_seq");
+    expect(rollback).toContain("public.digital_sales_snapshots_id_seq");
+    expect(rollback).toContain("public.digital_sales_snapshot_deltas_id_seq");
+    expect(rollback).toContain("to anon;");
+    expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on tables to anon;");
+    expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on sequences to anon;");
+    expect(rollback).toContain("alter default privileges for role postgres in schema public grant all on functions to anon;");
+    expect(rollback).not.toMatch(/\bauthenticated\b/);
+    expect(rollback).not.toMatch(/\bservice_role\b/);
+    expect(rollback).not.toMatch(/supabase_admin/i);
+    const names = readdirSync(new URL("../../supabase/migrations/", import.meta.url));
+    expect(names).not.toContain("rp28_rollback.sql");
   });
 
   it("is the only new migration and stays idempotent", () => {
