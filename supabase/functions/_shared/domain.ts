@@ -3,6 +3,7 @@
 
 export const DEFAULT_SYNC_PIPELINES = [0, 3, 4] as const;
 
+/** დაცული სუპერ ადმინის ელ-ფოსტა. შედარება რეგისტრს და კიდეებს არ უყურებს. */
 export const SUPER_ADMIN_EMAIL = "g.dvali@biograpi.ge";
 
 export type StageGroup = "lead" | "active" | "booked" | "contracted" | "lost" | "waitlist" | "cancel" | "change" | "aftersale" | "other";
