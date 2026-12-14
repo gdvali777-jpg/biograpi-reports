@@ -23,7 +23,7 @@ import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
 const TABS: [Tab, string, ReportKey][] = [
   ["overview", "მიმოხილვა", "overview"],
-  ["funnel", "ფანელი", "funnel"],
+  ["funnel", "ძაბრი", "funnel"],
   ["timing", "ლიდის / ციკლის დრო", "lead_cycle"],
   ["deals", "გარიგებები", "deals"],
   ["report", "გაყიდვების რეპორტი", "sales_report"],
@@ -128,7 +128,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
           {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
         </select>
         {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSources([]); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
-        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
+        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ძაბრი — შექმნის თარიღით</span>
       </div>}
 
       {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
