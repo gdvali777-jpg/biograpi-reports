@@ -124,11 +124,16 @@ describe("ადმინის მომხმარებლების ღ�
     expect(foreign).toContain(ADMIN_USER_MSG.superLink);
     expect(foreign).toContain("გათიშვა");
     expect(self).not.toContain("გათიშვა");
+    const inactive = renderButtons(other, { ...pendingOther, active: false });
+    expect(inactive).not.toContain("ჩართვა");
+    const ownerTurnsOn = renderButtons(owner, { ...pendingOther, active: false });
+    expect(ownerTurnsOn).toContain("ჩართვა");
   });
 
   it("როლის სია და წაშლა იკეტება იქ, სადაც სერვერი უარყოფს", async () => {
     await mountForm(other, pendingOther);
     expect(document.querySelector("select")).toBeNull();
+    expect(document.body.textContent).not.toContain("მიმართულებები");
     expect([...document.querySelectorAll("button")].some((button) => button.textContent === "წაშლა")).toBe(false);
 
     await mountForm(owner, pendingOther);
@@ -136,6 +141,7 @@ describe("ადმინის მომხმარებლების ღ�
     const allowedRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
     expect(allowedSelect.disabled).toBe(false);
     expect(allowedSelect.querySelector('option[value="super_admin"]')).toBeTruthy();
+    expect(document.body.textContent).toContain("მიმართულებები");
     expect(allowedRemove.disabled).toBe(false);
 
     await mountForm(other, pendingProtected);

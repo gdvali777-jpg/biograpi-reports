@@ -15,6 +15,8 @@ export const ADMIN_USER_MSG = {
   superLink: "სხვა სუპერ ადმინისთვის ბმულის გენერირება აკრძალულია",
   otherSuper: "სხვა სუპერ ადმინის წაშლა, გათიშვა ან როლის შეცვლა შეუძლებელია",
   grantSuper: "სუპერ ადმინის შექმნა ან დანიშვნა მხოლოდ მთავარ სუპერ ადმინს შეუძლია",
+  reactivateSuper: "სუპერ ადმინის ჩართვა მხოლოდ მთავარ სუპერ ადმინს შეუძლია",
+  editSuperPermissions: "სუპერ ადმინის უფლებების შეცვლა მხოლოდ მთავარ სუპერ ადმინს შეუძლია",
   emailTaken: "ეს ელ-ფოსტა უკვე რეგისტრირებულია",
   selfDelete: "საკუთარ თავს ვერ წაშლით",
   selfDemote: "საკუთარ თავს სუპერ ადმინის უფლებას ან წვდომას ვერ ჩამოართმევთ",
@@ -118,6 +120,19 @@ function deactivates(patch: AdminUsersPatch | null | undefined): boolean {
   return !!patch && patch.active !== undefined && !patch.active;
 }
 
+function reactivates(patch: AdminUsersPatch | null | undefined): boolean {
+  return !!patch && patch.active !== undefined && !!patch.active;
+}
+
+function editsPermissions(patch: AdminUsersPatch | null | undefined): boolean {
+  if (!patch) return false;
+  return patch.modules !== undefined
+    || patch.reports !== undefined
+    || patch.project_scope !== undefined
+    || patch.can_export !== undefined
+    || patch.can_view_pii !== undefined;
+}
+
 function promotesToSuper(targetSuper: boolean, patch: AdminUsersPatch | null | undefined): boolean {
   if (targetSuper) return false;
   const next = nextRole(patch);
@@ -179,7 +194,10 @@ export function authorizeAdminUserAction(input: {
     const demote = demotesSuper(targetSuper, patch);
     const deactivate = deactivates(patch);
     const promote = promotesToSuper(targetSuper, patch);
+    const reactivate = reactivates(patch);
     if (targetProtected && (demote || deactivate)) return deny(403, ADMIN_USER_MSG.protectedAccount);
+    if (reactivate && targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.reactivateSuper);
+    if (editsPermissions(patch) && targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.editSuperPermissions);
     if (targetProtected && protectedSuperAdminUpdateNarrows(patch)) return deny(400, ADMIN_USER_MSG.protectedNarrow);
     if ((demote || deactivate) && targetSuper && !(callerProtected && !same)) return deny(403, ADMIN_USER_MSG.otherSuper);
     if (same && (demote || deactivate)) return deny(400, ADMIN_USER_MSG.selfDemote);
@@ -223,6 +241,7 @@ export function adminUserRowControls(
     delete: authorizeAdminUserAction({ ...base, action: "delete" }),
     demote: authorizeAdminUserAction({ ...base, action: "update", patch: { role: "viewer" } }),
     deactivate: authorizeAdminUserAction({ ...base, action: "update", patch: { active: false } }),
+    reactivate: authorizeAdminUserAction({ ...base, action: "update", patch: { active: true } }),
     password: authorizeAdminUserAction({ ...base, action: "set_password" }),
   };
 }

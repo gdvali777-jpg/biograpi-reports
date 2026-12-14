@@ -256,4 +256,40 @@ describe("admin-users ჰენდლერი არსებულ ანგ�
     expect(allowed.calls.createUser).toEqual(["g.dvali@biograpi.ge"]);
     expect(allowed.calls.upsert[0]).toMatchObject({ email: "g.dvali@biograpi.ge", role: "super_admin" });
   });
+
+  it("სუპერ ადმინის ჩართვა და უფლებების შეცვლა მხოლოდ მთავარ სუპერ ადმინს შეუძლია", async () => {
+    const owner: AdminUsersCaller = {
+      id: "owner",
+      email: "staff@biograpi.ge",
+      auth_email: "g.dvali@biograpi.ge",
+      role: "super_admin",
+      active: true,
+    };
+    const { admin, calls } = createAdmin(
+      [
+        { id: "sa-2", email: "ana.super@biograpi.ge", role: "super_admin", active: false },
+        { id: "legacy", email: "legacy.admin@biograpi.ge", role: "admin", active: true },
+      ],
+      [
+        { id: "sa-2", email: "ana.super@biograpi.ge" },
+        { id: "legacy", email: "legacy.admin@biograpi.ge" },
+      ],
+    );
+    const turnedOn = await post(admin, other, { action: "update", user_id: "sa-2", active: true });
+    expect(turnedOn.status).toBe(403);
+    expect(turnedOn.body.error).toBe(ADMIN_USER_MSG.reactivateSuper);
+    const modules = await post(admin, other, { action: "update", user_id: "legacy", modules: ["sales"], can_export: false });
+    expect(modules.status).toBe(403);
+    expect(modules.body.error).toBe(ADMIN_USER_MSG.editSuperPermissions);
+    expect(calls.update).toEqual([]);
+
+    const allowedOn = await post(admin, owner, { action: "update", user_id: "sa-2", active: true });
+    expect(allowedOn.status).toBe(200);
+    const allowedModules = await post(admin, owner, { action: "update", user_id: "legacy", reports: ["overview"] });
+    expect(allowedModules.status).toBe(200);
+    expect(calls.update.map((patch) => ({ active: patch.active, reports: patch.reports }))).toEqual([
+      { active: true, reports: undefined },
+      { active: undefined, reports: ["overview"] },
+    ]);
+  });
 });

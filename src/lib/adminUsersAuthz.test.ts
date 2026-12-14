@@ -27,7 +27,8 @@ type Action =
   | "invite"
   | "create_with_password"
   | "rename"
-  | "promote";
+  | "promote"
+  | "permissions";
 
 const PEOPLE: Record<Kind, { id: string; email: string; role: string }> = {
   protected: { id: "id-protected", email: "G.dvali@biograpi.ge", role: "super_admin" },
@@ -61,6 +62,7 @@ const ACTIONS: Action[] = [
   "create_with_password",
   "rename",
   "promote",
+  "permissions",
 ];
 const CREATE_ACTIONS: Action[] = ["invite", "invite_link", "create_with_password"];
 const MANAGERS = new Set<Kind>(["protected", "super", "admin"]);
@@ -83,6 +85,7 @@ function run(action: Action, caller: Kind, target: TargetKind, exists = true): A
   if (action === "activate") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { active: true } });
   if (action === "rename") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { full_name: "სახელი" } });
   if (action === "promote") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { role: "super_admin" } });
+  if (action === "permissions") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { modules: ["sales"], can_export: false } });
   return authorizeAdminUserAction({ action, actor, target: tgt, requestedRole: TARGET_PEOPLE[target].role });
 }
 
@@ -118,12 +121,21 @@ function expected(action: Action, caller: Kind, target: TargetKind, exists = tru
     if (!targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.grantSuper);
     return allow();
   }
+  if (action === "activate") {
+    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.reactivateSuper);
+    return allow();
+  }
+  if (action === "permissions") {
+    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.editSuperPermissions);
+    if (targetProtected) return deny(400, ADMIN_USER_MSG.protectedNarrow);
+    return allow();
+  }
   if (action === "set_password") {
     if (targetProtected && !same) return deny(403, ADMIN_USER_MSG.protectedPassword);
     if (targetSuper && !same && !callerProtected) return deny(403, ADMIN_USER_MSG.otherSuperPassword);
     return allow();
   }
-  if (action === "activate" || action === "rename") return allow();
+  if (action === "rename") return allow();
   throw new Error(action);
 }
 
@@ -138,7 +150,7 @@ describe("admin-users ავტორიზაციის მატრიცა
     expect(SUPER_ADMIN_EMAIL).toBe("g.dvali@biograpi.ge");
   });
 
-  it("არსებული ანგარიში: 7 გამომძახებელი × 5 სამიზნე × 11 მოქმედება", () => {
+  it("არსებული ანგარიში: 7 გამომძახებელი × 5 სამიზნე × 12 მოქმედება", () => {
     let count = 0;
     for (const action of ACTIONS) {
       for (const caller of CALLERS) {
@@ -150,7 +162,7 @@ describe("admin-users ავტორიზაციის მატრიცა
       }
     }
     expect(count).toBe(CALLERS.length * TARGETS.length * ACTIONS.length);
-    expect(count).toBe(385);
+    expect(count).toBe(420);
   });
 
   it("ახალი ანგარიში: invite, invite_link და create_with_password არ ეხება არსებულ სუპერ ადმინს", () => {
@@ -243,7 +255,8 @@ describe("დაცული მისამართი და გამონ�
     expect(authorizeAdminUserAction({ action: "update", actor: other, target, patch: { role: "super_admin", full_name: "გიორგი" } })).toEqual(allow());
     expect(authorizeAdminUserAction({ action: "update", actor: other, target, patch: { role: 1 } })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
     expect(authorizeAdminUserAction({ action: "update", actor: other, target, patch: { active: 0 } })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
-    expect(authorizeAdminUserAction({ action: "update", actor: other, target, patch: { can_export: false } })).toEqual(deny(400, ADMIN_USER_MSG.protectedNarrow));
+    expect(authorizeAdminUserAction({ action: "update", actor: other, target, patch: { can_export: false } })).toEqual(deny(403, ADMIN_USER_MSG.editSuperPermissions));
+    expect(authorizeAdminUserAction({ action: "update", actor: actorOf("protected"), target, patch: { can_export: false } })).toEqual(deny(400, ADMIN_USER_MSG.protectedNarrow));
     expect(authorizeAdminUserAction({ action: "update", actor: actorOf("protected"), target, patch: { role: "viewer" } })).toEqual(deny(403, ADMIN_USER_MSG.protectedAccount));
   });
 

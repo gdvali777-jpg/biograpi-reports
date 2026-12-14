@@ -122,11 +122,11 @@ export function UsersAdmin() {
 
       {invite && <UserForm title="მომხმარებლის მოწვევა" actor={actor} onClose={() => setInvite(false)} onSave={async (v) => {
         if (v.mode === "create_with_password") {
-          await api.createWithPassword({ ...v, password: v.password ?? "" });
+          await api.createWithPassword({ ...v, role: v.role ?? "viewer", modules: v.modules ?? [], reports: v.reports ?? [], project_scope: v.project_scope ?? [], can_export: v.can_export ?? false, can_view_pii: v.can_view_pii ?? false, password: v.password ?? "" });
           setInvite(false);
           setIssued({ email: v.email, password: v.password, kind: "password" });
         } else {
-          const created = await api.inviteByLink(v);
+          const created = await api.inviteByLink({ ...v, role: v.role ?? "viewer", modules: v.modules ?? [], reports: v.reports ?? [], project_scope: v.project_scope ?? [], can_export: v.can_export ?? false, can_view_pii: v.can_view_pii ?? false });
           if (!created?.invite_link) throw new Error("ბმული ვერ შეიქმნა");
           setInvite(false);
           setIssued({ email: v.email, link: created.invite_link, code: typeof created.code === "string" ? created.code : undefined, kind: "invite" });
@@ -136,10 +136,14 @@ export function UsersAdmin() {
       {edit && <UserForm title="წვდომის რედაქტირება" user={edit} actor={actor} onClose={() => setEdit(null)}
         onDelete={async () => { if (confirm(`წავშალო ${edit.email}?`)) { await api.deleteUser(edit.id); setEdit(null); res.reload(); } }}
         onSave={async (v) => {
-          await api.updateUser(edit.id, {
-            full_name: v.full_name, role: v.role, modules: v.modules, reports: v.reports,
-            project_scope: v.project_scope, can_export: v.can_export, can_view_pii: v.can_view_pii,
-          });
+          const patch: Record<string, unknown> = { full_name: v.full_name };
+          if (v.role !== undefined) patch.role = v.role;
+          if (v.modules !== undefined) patch.modules = v.modules;
+          if (v.reports !== undefined) patch.reports = v.reports;
+          if (v.project_scope !== undefined) patch.project_scope = v.project_scope;
+          if (v.can_export !== undefined) patch.can_export = v.can_export;
+          if (v.can_view_pii !== undefined) patch.can_view_pii = v.can_view_pii;
+          await api.updateUser(edit.id, patch);
           setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload();
         }} />}
       {pw && <PasswordForm user={pw} onClose={() => setPw(null)} onDone={() => { setPw(null); setMsg({ kind: "ok", text: `პაროლი დაყენდა: ${pw.email}` }); }} />}
@@ -152,8 +156,8 @@ type CreateMode = "invite_link" | "create_with_password";
 type Issued = { email: string; link?: string; code?: string; password?: string; kind: "invite" | "recovery" | "password" };
 
 type FormValue = {
-  email: string; full_name: string; role: AppRole; modules: string[]; reports: string[];
-  project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+  email: string; full_name: string;   role?: AppRole; modules?: string[]; reports?: string[];
+  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean;
   mode: CreateMode; password?: string;
 };
 
@@ -172,6 +176,7 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
   const resendTitle = ui && !ui.resend.allow ? ui.resend.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
   const passwordTitle = ui && !ui.password.allow ? ui.password.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
   const pending = !user.confirmed_at && !user.last_sign_in_at;
+  const statusToggle = user.active ? ui?.deactivate : ui?.reactivate;
   return (
     <>
       <button className="btn sm" onClick={onEdit}>წვდომა</button>{" "}
@@ -186,7 +191,7 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
           <button className="btn sm ghost" disabled={!!resendTitle} onClick={() => { if (!resendTitle) onResend(); }}>ხელახლა გაგზავნა</button>
         </span>{" "}
       </>}
-      {ui?.deactivate.allow && <button className="btn sm ghost" onClick={onToggleActive}>{user.active ? "გათიშვა" : "ჩართვა"}</button>}
+      {statusToggle?.allow && <button className="btn sm ghost" onClick={onToggleActive}>{user.active ? "გათიშვა" : "ჩართვა"}</button>}
     </>
   );
 }
@@ -201,6 +206,7 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   const targetIsSuper = !!user && (locked || normalizeRole(user.role) === "super_admin");
   const governingOtherSuper = owner && !!user && !!actor && user.id !== actor.id;
   const hideRole = targetIsSuper && !governingOtherSuper;
+  const lockPermissions = targetIsSuper && !owner;
   const roleLocked = !!user && !hideRole && (!controls || !controls.demote.allow);
   const roleNote = roleLocked && controls && !controls.demote.allow ? controls.demote.error : undefined;
   const deleteAllowed = !!controls?.delete.allow;
@@ -252,12 +258,13 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
         if (problem) { setErr(problem); return; }
       }
       await onSave({
-        email, full_name: name, role: superRole ? "super_admin" : role,
-        modules: superRole ? [...MODULE_KEYS] : mods,
-        reports: superRole ? [...REPORT_KEYS] : reports,
-        project_scope: superRole || allProjects ? [] : projects,
-        can_export: superRole ? true : canExportFlag,
-        can_view_pii: superRole ? true : canPii,
+        email, full_name: name,
+        role: hideRole ? undefined : (superRole ? "super_admin" : role),
+        modules: lockPermissions ? undefined : (superRole ? [...MODULE_KEYS] : mods),
+        reports: lockPermissions ? undefined : (superRole ? [...REPORT_KEYS] : reports),
+        project_scope: lockPermissions ? undefined : (superRole || allProjects ? [] : projects),
+        can_export: lockPermissions ? undefined : (superRole ? true : canExportFlag),
+        can_view_pii: lockPermissions ? undefined : (superRole ? true : canPii),
         mode: user ? "invite_link" : mode,
         password: withPassword ? password : undefined,
       });
@@ -307,7 +314,7 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
           {roleNote && <span className="small muted">{roleNote}</span>}
         </label>}
 
-        <div className="perm-block">
+        {!lockPermissions && <div className="perm-block">
           <h4>მიმართულებები</h4>
           <div className="row">
             {MODULE_KEYS.map((key) => (
@@ -351,7 +358,7 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
             <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || canPii} onChange={(e) => setCanPii(e.target.checked)} />პერსონალური მონაცემები (სახელი და პირადი ნომერი)</label>
           </div>
           <p className="small muted" style={{ margin: 0 }}>პერსონალური მონაცემის გარეშე სახელი და პირადი ნომერი იფარება. სუპერ ადმინს ეს შეზღუდვა არ ეხება.</p>
-        </div>
+        </div>}
       </div>
     </Modal>
   );
