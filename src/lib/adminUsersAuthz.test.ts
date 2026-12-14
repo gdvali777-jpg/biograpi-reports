@@ -26,7 +26,8 @@ type Action =
   | "set_password"
   | "invite"
   | "create_with_password"
-  | "rename";
+  | "rename"
+  | "promote";
 
 const PEOPLE: Record<Kind, { id: string; email: string; role: string }> = {
   protected: { id: "id-protected", email: "G.dvali@biograpi.ge", role: "super_admin" },
@@ -59,6 +60,7 @@ const ACTIONS: Action[] = [
   "invite",
   "create_with_password",
   "rename",
+  "promote",
 ];
 const CREATE_ACTIONS: Action[] = ["invite", "invite_link", "create_with_password"];
 const MANAGERS = new Set<Kind>(["protected", "super", "admin"]);
@@ -80,6 +82,7 @@ function run(action: Action, caller: Kind, target: TargetKind, exists = true): A
   if (action === "deactivate") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { active: false } });
   if (action === "activate") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { active: true } });
   if (action === "rename") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { full_name: "სახელი" } });
+  if (action === "promote") return authorizeAdminUserAction({ action: "update", actor, target: tgt, patch: { role: "super_admin" } });
   return authorizeAdminUserAction({ action, actor, target: tgt, requestedRole: TARGET_PEOPLE[target].role });
 }
 
@@ -90,27 +93,29 @@ function expected(action: Action, caller: Kind, target: TargetKind, exists = tru
   const targetSuper = target !== "viewer";
   const callerProtected = caller === "protected";
 
-  if (!exists && (action === "invite" || action === "invite_link" || action === "create_with_password")) return allow();
-  if (action === "create_with_password") return allow();
+  if (!exists && (action === "invite" || action === "invite_link" || action === "create_with_password")) {
+    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.grantSuper);
+    return allow();
+  }
+  if (action === "create_with_password") return deny(400, ADMIN_USER_MSG.emailTaken);
   if (action === "invite_link" || action === "resend" || action === "invite") {
     if (exists && targetSuper && !same) return deny(403, ADMIN_USER_MSG.superLink);
     return allow();
   }
   if (action === "delete") {
     if (targetProtected) return deny(403, ADMIN_USER_MSG.protectedAccount);
+    if (targetSuper && !(callerProtected && !same)) return deny(403, ADMIN_USER_MSG.otherSuper);
     if (same) return deny(400, ADMIN_USER_MSG.selfDelete);
-    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.otherSuper);
     return allow();
   }
-  if (action === "demote") {
+  if (action === "demote" || action === "deactivate") {
     if (targetProtected) return deny(403, ADMIN_USER_MSG.protectedAccount);
-    if (same && targetSuper) return deny(400, ADMIN_USER_MSG.selfDemote);
-    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.otherSuper);
-    return allow();
-  }
-  if (action === "deactivate") {
-    if (targetProtected) return deny(403, ADMIN_USER_MSG.protectedAccount);
+    if (targetSuper && !(callerProtected && !same)) return deny(403, ADMIN_USER_MSG.otherSuper);
     if (same) return deny(400, ADMIN_USER_MSG.selfDemote);
+    return allow();
+  }
+  if (action === "promote") {
+    if (!targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.grantSuper);
     return allow();
   }
   if (action === "set_password") {
@@ -133,7 +138,7 @@ describe("admin-users ავტორიზაციის მატრიცა
     expect(SUPER_ADMIN_EMAIL).toBe("g.dvali@biograpi.ge");
   });
 
-  it("არსებული ანგარიში: 7 გამომძახებელი × 5 სამიზნე × 10 მოქმედება", () => {
+  it("არსებული ანგარიში: 7 გამომძახებელი × 5 სამიზნე × 11 მოქმედება", () => {
     let count = 0;
     for (const action of ACTIONS) {
       for (const caller of CALLERS) {
@@ -145,7 +150,7 @@ describe("admin-users ავტორიზაციის მატრიცა
       }
     }
     expect(count).toBe(CALLERS.length * TARGETS.length * ACTIONS.length);
-    expect(count).toBe(350);
+    expect(count).toBe(385);
   });
 
   it("ახალი ანგარიში: invite, invite_link და create_with_password არ ეხება არსებულ სუპერ ადმინს", () => {

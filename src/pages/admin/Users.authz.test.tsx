@@ -50,7 +50,7 @@ function renderButtons(actor: AdminUsersActor, user: AdminUser) {
 
 let root: Root | null = null;
 
-async function mountForm(actor: AdminUsersActor, user: AdminUser) {
+async function mountForm(actor: AdminUsersActor, user?: AdminUser) {
   act(() => { root?.unmount(); });
   document.body.innerHTML = "";
   const host = document.createElement("div");
@@ -104,7 +104,7 @@ describe("ადმინის მომხმარებლების ღ�
     const blocked = renderButtons(other, pendingOther);
     expect(buttonTag(blocked, "ბმული")).toContain("disabled");
     expect(blocked).toContain(ADMIN_USER_MSG.superLink);
-    expect(blocked).toContain("გათიშვა");
+    expect(blocked).not.toContain("გათიშვა");
 
     const open = renderButtons(other, pendingViewer);
     expect(buttonTag(open, "ბმული")).not.toContain("disabled");
@@ -122,36 +122,37 @@ describe("ადმინის მომხმარებლების ღ�
     const foreign = renderButtons(owner, pendingOther);
     expect(buttonTag(foreign, "ბმული")).toContain("disabled");
     expect(foreign).toContain(ADMIN_USER_MSG.superLink);
+    expect(foreign).toContain("გათიშვა");
+    expect(self).not.toContain("გათიშვა");
   });
 
   it("როლის სია და წაშლა იკეტება იქ, სადაც სერვერი უარყოფს", async () => {
     await mountForm(other, pendingOther);
-    const select = document.querySelector("select") as HTMLSelectElement;
-    const remove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
-    expect(select.disabled).toBe(true);
-    expect(document.body.textContent).toContain(ADMIN_USER_MSG.otherSuper);
-    expect(remove.disabled).toBe(true);
-    expect(remove.getAttribute("title")).toBe(ADMIN_USER_MSG.otherSuper);
+    expect(document.querySelector("select")).toBeNull();
+    expect([...document.querySelectorAll("button")].some((button) => button.textContent === "წაშლა")).toBe(false);
 
     await mountForm(owner, pendingOther);
     const allowedSelect = document.querySelector("select") as HTMLSelectElement;
     const allowedRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
     expect(allowedSelect.disabled).toBe(false);
+    expect(allowedSelect.querySelector('option[value="super_admin"]')).toBeTruthy();
     expect(allowedRemove.disabled).toBe(false);
-    expect(document.body.textContent).not.toContain(ADMIN_USER_MSG.otherSuper);
 
     await mountForm(other, pendingProtected);
-    const protectedSelect = document.querySelector("select") as HTMLSelectElement;
-    const protectedRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
-    expect(protectedSelect.disabled).toBe(true);
-    expect(document.body.textContent).toContain(ADMIN_USER_MSG.protectedAccount);
-    expect(protectedRemove.disabled).toBe(true);
-    expect(protectedRemove.getAttribute("title")).toBe(ADMIN_USER_MSG.protectedAccount);
+    expect(document.querySelector("select")).toBeNull();
+    expect([...document.querySelectorAll("button")].some((button) => button.textContent === "წაშლა")).toBe(false);
 
     await mountForm(other, pendingViewer);
     const viewerSelect = document.querySelector("select") as HTMLSelectElement;
     const viewerRemove = [...document.querySelectorAll("button")].find((button) => button.textContent === "წაშლა") as HTMLButtonElement;
     expect(viewerSelect.disabled).toBe(false);
+    expect(viewerSelect.querySelector('option[value="super_admin"]')).toBeNull();
     expect(viewerRemove.disabled).toBe(false);
+
+    await mountForm(other);
+    expect(document.querySelector("select")).toBeTruthy();
+    expect(document.querySelector('option[value="super_admin"]')).toBeNull();
+    await mountForm(owner);
+    expect(document.querySelector('option[value="super_admin"]')).toBeTruthy();
   });
 });

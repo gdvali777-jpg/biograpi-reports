@@ -375,15 +375,19 @@ export async function handleAdminUsers(req: Request, deps: {
       }
 
       case "create_with_password": {
-        const draft = readNewUser(body, actor);
-        if (!draft.ok) return json({ error: draft.error }, draft.status);
+        const email = String(body.email ?? "").trim().toLowerCase();
+        if (!isValidEmail(email)) return json({ error: "არასწორი ელ-ფოსტა" }, 400);
+        const existing = await findAccountByEmail(admin, email);
+        if (existing) return json({ error: ADMIN_USER_MSG.emailTaken }, 400);
         const blocked = reject(authorizeAdminUserAction({
           action: "create_with_password",
           actor,
-          target: { email: draft.email, exists: false },
+          target: { email, exists: false },
           requestedRole: body.role,
         }));
         if (blocked) return blocked;
+        const draft = readNewUser(body, actor);
+        if (!draft.ok) return json({ error: draft.error }, draft.status);
         const pwErr = passwordError(String(body.password ?? ""));
         if (pwErr) return json({ error: pwErr }, 400);
         const { data, error } = await admin.auth.admin.createUser({

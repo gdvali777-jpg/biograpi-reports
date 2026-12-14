@@ -11,6 +11,7 @@ function createAdmin(profiles: Row[], users: Row[]) {
     invite: [] as { email: string; options?: unknown }[],
     generateLink: [] as { email: string; type: string }[],
     deleteUser: [] as string[],
+    createUser: [] as string[],
   };
   const from = () => {
     let filtered = profiles;
@@ -53,7 +54,10 @@ function createAdmin(profiles: Row[], users: Row[]) {
             error: null,
           };
         },
-        createUser: async () => ({ data: { user: { id: "created", email: "new@biograpi.ge" } }, error: null }),
+        createUser: async (input: { email: string }) => {
+          calls.createUser.push(input.email);
+          return { data: { user: { id: "created", email: input.email } }, error: null };
+        },
         updateUserById: async () => ({ error: null }),
         deleteUser: async (id: string) => { calls.deleteUser.push(id); return { error: null }; },
       },
@@ -175,5 +179,81 @@ describe("admin-users ჰენდლერი არსებულ ანგ�
     const allowed = await post(admin, owner, { action: "delete", user_id: "sa-2" });
     expect(allowed.status).toBe(200);
     expect(calls.deleteUser).toEqual(["sa-2"]);
+  });
+
+  it("create_with_password არსებულ დაცულ ელ-ფოსტაზე არაფერს წერს", async () => {
+    const { admin, calls } = createAdmin(
+      [{ id: "owner", email: "g.dvali@biograpi.ge", role: "viewer", active: true }],
+      [{ id: "owner", email: "other.login@biograpi.ge" }],
+    );
+    const result = await post(admin, other, {
+      action: "create_with_password",
+      email: "G.dvali@biograpi.ge",
+      role: "viewer",
+      password: "temporary-pass",
+      full_name: "ასლი",
+    });
+    expect(result.status).toBe(400);
+    expect(result.body.error).toBe(ADMIN_USER_MSG.emailTaken);
+    expect(calls.createUser).toEqual([]);
+    expect(calls.upsert).toEqual([]);
+    expect(calls.update).toEqual([]);
+  });
+
+  it("ახალ სუპერ ადმინს და დაცულ ელ-ფოსტას მხოლოდ მთავარი სუპერ ადმინი ქმნის", async () => {
+    const owner: AdminUsersCaller = {
+      id: "owner",
+      email: "staff@biograpi.ge",
+      auth_email: "g.dvali@biograpi.ge",
+      role: "super_admin",
+      active: true,
+    };
+    const fresh = () => createAdmin([], []);
+    const deniedRole = fresh();
+    const roleResult = await post(deniedRole.admin, other, {
+      action: "invite",
+      email: "new.admin@biograpi.ge",
+      role: "super_admin",
+      full_name: "ახალი",
+    });
+    expect(roleResult.status).toBe(403);
+    expect(roleResult.body.error).toBe(ADMIN_USER_MSG.grantSuper);
+    expect(deniedRole.calls.invite).toEqual([]);
+    expect(deniedRole.calls.upsert).toEqual([]);
+
+    const deniedLink = fresh();
+    const linkResult = await post(deniedLink.admin, other, {
+      action: "invite_link",
+      email: "new.admin@biograpi.ge",
+      role: "admin",
+    });
+    expect(linkResult.status).toBe(403);
+    expect(linkResult.body.error).toBe(ADMIN_USER_MSG.grantSuper);
+    expect(deniedLink.calls.generateLink).toEqual([]);
+    expect(deniedLink.calls.upsert).toEqual([]);
+
+    const deniedOwnerEmail = fresh();
+    const emailResult = await post(deniedOwnerEmail.admin, other, {
+      action: "create_with_password",
+      email: "g.dvali@biograpi.ge",
+      role: "viewer",
+      password: "temporary-pass",
+    });
+    expect(emailResult.status).toBe(403);
+    expect(emailResult.body.error).toBe(ADMIN_USER_MSG.grantSuper);
+    expect(deniedOwnerEmail.calls.createUser).toEqual([]);
+    expect(deniedOwnerEmail.calls.upsert).toEqual([]);
+
+    const allowed = fresh();
+    const created = await post(allowed.admin, owner, {
+      action: "create_with_password",
+      email: "g.dvali@biograpi.ge",
+      role: "viewer",
+      password: "temporary-pass",
+      full_name: "მფლობელი",
+    });
+    expect(created.status).toBe(200);
+    expect(allowed.calls.createUser).toEqual(["g.dvali@biograpi.ge"]);
+    expect(allowed.calls.upsert[0]).toMatchObject({ email: "g.dvali@biograpi.ge", role: "super_admin" });
   });
 });

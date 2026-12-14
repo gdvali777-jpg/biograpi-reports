@@ -13,7 +13,9 @@ export const ADMIN_USER_MSG = {
   forbidden: "ამ მომხმარებელზე ეს მოქმედება აკრძალულია",
   protectedAccount: "მთავარი სუპერ ადმინის წაშლა ან როლის შეცვლა შეუძლებელია",
   superLink: "სხვა სუპერ ადმინისთვის ბმულის გენერირება აკრძალულია",
-  otherSuper: "სხვა სუპერ ადმინის წაშლა ან როლის შეცვლა შეუძლებელია",
+  otherSuper: "სხვა სუპერ ადმინის წაშლა, გათიშვა ან როლის შეცვლა შეუძლებელია",
+  grantSuper: "სუპერ ადმინის შექმნა ან დანიშვნა მხოლოდ მთავარ სუპერ ადმინს შეუძლია",
+  emailTaken: "ეს ელ-ფოსტა უკვე რეგისტრირებულია",
   selfDelete: "საკუთარ თავს ვერ წაშლით",
   selfDemote: "საკუთარ თავს სუპერ ადმინის უფლებას ან წვდომას ვერ ჩამოართმევთ",
   protectedNarrow: "ამ ანგარიშს სუპერ ადმინის სრული წვდომა ვერ მოეხსნება",
@@ -116,6 +118,13 @@ function deactivates(patch: AdminUsersPatch | null | undefined): boolean {
   return !!patch && patch.active !== undefined && !patch.active;
 }
 
+function promotesToSuper(targetSuper: boolean, patch: AdminUsersPatch | null | undefined): boolean {
+  if (targetSuper) return false;
+  const next = nextRole(patch);
+  return next === "super_admin";
+}
+
+/** ახალი ანგარიში. სუპერ ადმინს (დაცული ელ-ფოსტის ჩათვლით) მხოლოდ მთავარი სუპერ ადმინი ქმნის. */
 function creatingRole(input: {
   actor: AdminUsersActor;
   target: AdminUsersTarget | null;
@@ -128,6 +137,7 @@ function creatingRole(input: {
     callerRole: input.actor.role,
   });
   if ("error" in decided) return deny(403, decided.error);
+  if (decided.role === "super_admin" && !isProtectedCaller(input.actor)) return deny(403, ADMIN_USER_MSG.grantSuper);
   return null;
 }
 
@@ -159,8 +169,8 @@ export function authorizeAdminUserAction(input: {
 
   if (input.action === "delete") {
     if (targetProtected) return deny(403, ADMIN_USER_MSG.protectedAccount);
+    if (targetSuper && !(callerProtected && !same)) return deny(403, ADMIN_USER_MSG.otherSuper);
     if (same) return deny(400, ADMIN_USER_MSG.selfDelete);
-    if (targetSuper && !callerProtected) return deny(403, ADMIN_USER_MSG.otherSuper);
     return allow();
   }
 
@@ -168,12 +178,16 @@ export function authorizeAdminUserAction(input: {
     const patch = input.patch ?? {};
     const demote = demotesSuper(targetSuper, patch);
     const deactivate = deactivates(patch);
+    const promote = promotesToSuper(targetSuper, patch);
     if (targetProtected && (demote || deactivate)) return deny(403, ADMIN_USER_MSG.protectedAccount);
     if (targetProtected && protectedSuperAdminUpdateNarrows(patch)) return deny(400, ADMIN_USER_MSG.protectedNarrow);
+    if ((demote || deactivate) && targetSuper && !(callerProtected && !same)) return deny(403, ADMIN_USER_MSG.otherSuper);
     if (same && (demote || deactivate)) return deny(400, ADMIN_USER_MSG.selfDemote);
-    if (demote && !callerProtected) return deny(403, ADMIN_USER_MSG.otherSuper);
+    if (promote && !callerProtected) return deny(403, ADMIN_USER_MSG.grantSuper);
     return allow();
   }
+
+  if (input.action === "create_with_password" && target?.exists) return deny(400, ADMIN_USER_MSG.emailTaken);
 
   // არსებულ სუპერ ადმინზე ბმული (invite_link, resend, და invite თუ ანგარიში უკვე არის) მხოლოდ საკუთარ თავზე.
   if (target?.exists && (input.action === "invite" || input.action === "invite_link" || input.action === "resend")) {

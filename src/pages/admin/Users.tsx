@@ -7,7 +7,7 @@ import { useAuth } from "../../auth";
 import { PROJECT_COLORS } from "../../lib/brand";
 import {
   MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, REPORT_MODULE, ROLE_LABEL,
-  ADMIN_USER_MSG, AppRole, ReportKey, adminUserRowControls, defaultGrants, isProtectedSuperAdmin, normalizeRole, passwordError,
+  ADMIN_USER_MSG, AppRole, ReportKey, adminUserRowControls, defaultGrants, isProtectedCaller, isProtectedSuperAdmin, normalizeRole, passwordError,
   type AdminUsersActor,
 } from "../../lib/domain";
 
@@ -120,7 +120,7 @@ export function UsersAdmin() {
         </div>
       )}
 
-      {invite && <UserForm title="მომხმარებლის მოწვევა" onClose={() => setInvite(false)} onSave={async (v) => {
+      {invite && <UserForm title="მომხმარებლის მოწვევა" actor={actor} onClose={() => setInvite(false)} onSave={async (v) => {
         if (v.mode === "create_with_password") {
           await api.createWithPassword({ ...v, password: v.password ?? "" });
           setInvite(false);
@@ -167,7 +167,6 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
   onResend: () => void;
   onToggleActive: () => void;
 }) {
-  const locked = isProtectedSuperAdmin(user.email);
   const ui = actor ? adminUserRowControls(actor, user) : null;
   const linkTitle = ui && !ui.link.allow ? ui.link.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
   const resendTitle = ui && !ui.resend.allow ? ui.resend.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
@@ -187,7 +186,7 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
           <button className="btn sm ghost" disabled={!!resendTitle} onClick={() => { if (!resendTitle) onResend(); }}>ხელახლა გაგზავნა</button>
         </span>{" "}
       </>}
-      {actor && user.id !== actor.id && !locked && <button className="btn sm ghost" onClick={onToggleActive}>{user.active ? "გათიშვა" : "ჩართვა"}</button>}
+      {ui?.deactivate.allow && <button className="btn sm ghost" onClick={onToggleActive}>{user.active ? "გათიშვა" : "ჩართვა"}</button>}
     </>
   );
 }
@@ -197,11 +196,14 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   onSave: (v: FormValue) => Promise<void>; onDelete?: () => Promise<void>;
 }) {
   const locked = isProtectedSuperAdmin(user?.email);
+  const owner = isProtectedCaller(actor);
   const controls = actor && user ? adminUserRowControls(actor, user) : null;
-  const roleLocked = !!user && (!controls || !controls.demote.allow);
-  const roleNote = roleLocked ? (controls && !controls.demote.allow ? controls.demote.error : ADMIN_USER_MSG.forbidden) : undefined;
+  const targetIsSuper = !!user && (locked || normalizeRole(user.role) === "super_admin");
+  const governingOtherSuper = owner && !!user && !!actor && user.id !== actor.id;
+  const hideRole = targetIsSuper && !governingOtherSuper;
+  const roleLocked = !!user && !hideRole && (!controls || !controls.demote.allow);
+  const roleNote = roleLocked && controls && !controls.demote.allow ? controls.demote.error : undefined;
   const deleteAllowed = !!controls?.delete.allow;
-  const deleteNote = user && !deleteAllowed ? (controls && !controls.delete.allow ? controls.delete.error : ADMIN_USER_MSG.forbidden) : undefined;
   const initialRole = locked ? "super_admin" : normalizeRole(user?.role ?? "viewer");
   const initial = defaultGrants(initialRole);
   const [email, setEmail] = useState(user?.email ?? "");
@@ -264,9 +266,7 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   const submitLabel = user ? "შენახვა" : withPassword ? "ანგარიშის შექმნა" : "ბმულის შექმნა";
   return (
     <Modal title={title} wide onClose={onClose} actions={<>
-      {user && (deleteNote
-        ? <span title={deleteNote} style={{ marginRight: "auto" }}><button className="btn ghost" disabled title={deleteNote} style={{ color: "var(--bl-red)" }}>წაშლა</button></span>
-        : <button className="btn ghost" style={{ marginRight: "auto", color: "var(--bl-red)" }} onClick={() => onDelete?.().catch((e) => setErr(e.message))}>წაშლა</button>)}
+      {user && deleteAllowed && <button className="btn ghost" style={{ marginRight: "auto", color: "var(--bl-red)" }} onClick={() => onDelete?.().catch((e) => setErr(e.message))}>წაშლა</button>}
       <button className="btn" onClick={onClose}>გაუქმება</button>
       <button className="btn primary" disabled={busy || (!user && !email) || (withPassword && password.length < 8)} onClick={save}>{busy ? "…" : submitLabel}</button>
     </>}>
@@ -297,15 +297,15 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
           </label>
         )}
         <label className="field">სახელი და გვარი<input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="field">როლი
+        {!hideRole && <label className="field">როლი
           <select className="input" value={role} disabled={roleLocked} title={roleNote} onChange={(e) => applyRole(e.target.value as AppRole)}>
-            <option value="super_admin">სუპერ ადმინი — ყველა მიმართულება, რეპორტი და მომხმარებლების მართვა</option>
+            {owner && <option value="super_admin">სუპერ ადმინი — ყველა მიმართულება, რეპორტი და მომხმარებლების მართვა</option>}
             <option value="executive">აღმასრულებელი — ტოგლებით, მომხმარებლების მართვის გარეშე</option>
             <option value="department_head">დეპარტამენტის ხელმძღვანელი — თავისი მიმართულება და რეპორტები</option>
             <option value="viewer">დამკვირვებელი — ნახვა, ექსპორტისა და პერსონალური მონაცემის გარეშე</option>
           </select>
           {roleNote && <span className="small muted">{roleNote}</span>}
-        </label>
+        </label>}
 
         <div className="perm-block">
           <h4>მიმართულებები</h4>
