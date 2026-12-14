@@ -1,4 +1,5 @@
 import { tbilisiDay } from "./domain";
+import { monthDayRange, monthKeyOf } from "./monthPicker";
 
 /** სერვერზე გადასაცემი ფანჯარა. from/to არის თბილისის დროის ჩათვლითი საზღვრები, ან null = მთელი პერიოდი. */
 export type SalesQuery = {
@@ -44,6 +45,7 @@ export function salesQueryIsBounded(query: SalesQuery): boolean {
 
 /** გაყიდვების პერიოდის სელექტი. „month“ მთელი კალენდარული თვეა, არა თვე-დღემდე. */
 export function salesPeriodRange(period: string, now: number | Date = Date.now()): [string, string] {
+  if (monthKeyOf(period) === period) return monthDayRange(period);
   const today = tbilisiDay(now instanceof Date ? now : new Date(now));
   const d = new Date(`${today}T00:00:00Z`);
   const iso = (x: Date) => x.toISOString().slice(0, 10);

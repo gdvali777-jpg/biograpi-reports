@@ -1,8 +1,18 @@
+import {
+  EARLIEST_DATA_MONTH,
+  buildMonthGroups,
+  georgianMonthLabel,
+  listMonthKeys,
+  monthDayRange,
+  shiftMonthKey,
+  tbilisiDayKey,
+  type MonthGroup,
+} from "./monthPicker";
 import { weekOf } from "./overviewWeekly";
 
 /** თბილისის კალენდარული დღე (UTC+4, ზაფხულის დროის გარეშე). */
 export function tbilisiToday(now = new Date()): string {
-  return new Date(now.getTime() + 4 * 3600_000).toISOString().slice(0, 10);
+  return tbilisiDayKey(now);
 }
 
 export function currentMarketingMonth(now = new Date()): string {
@@ -16,23 +26,17 @@ export function isPartialMonth(month: string, now = new Date()): boolean {
   return today < monthBounds(month).to;
 }
 
-const MONTHS = ["იანვარი", "თებერვალი", "მარტი", "აპრილი", "მაისი", "ივნისი", "ივლისი", "აგვისტო", "სექტემბერი", "ოქტომბერი", "ნოემბერი", "დეკემბერი"];
-
 export type DayRange = { from: string; to: string };
 
 export type WeekSpan = { monday: string; sunday: string; label: string };
 
 export function monthBounds(month: string): DayRange {
-  const [year, mon] = month.split("-").map(Number);
-  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
-  const mm = String(mon).padStart(2, "0");
-  return { from: `${year}-${mm}-01`, to: `${year}-${mm}-${String(last).padStart(2, "0")}` };
+  const [from, to] = monthDayRange(month);
+  return { from, to };
 }
 
 export function shiftMonth(month: string, delta: number): string {
-  const [year, mon] = month.split("-").map(Number);
-  const next = new Date(Date.UTC(year, mon - 1 + delta, 1));
-  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+  return shiftMonthKey(month, delta);
 }
 
 export function addDays(day: string, count: number): string {
@@ -46,21 +50,31 @@ export function shortDay(day: string): string {
 }
 
 export function monthLabel(month: string): string {
-  const [year, mon] = month.split("-");
-  return `${MONTHS[Number(mon) - 1] ?? mon} ${year}`;
+  return georgianMonthLabel(month);
 }
 
 export const OPEN_COHORT_NOTE = "ახალი კოჰორტა ჯერ არ დახურულა";
 
-/** მიმდინარე წლის თვეები დღევანდლამდე. მომავალი თვე სიაში არ არის. */
+function monthOptionLabel(value: string, current: string): string {
+  const text = monthLabel(value);
+  return value.slice(0, 7) === current ? `${text} — ${OPEN_COHORT_NOTE}` : text;
+}
+
+/** პირველი მონაცემის თვიდან დღევანდლის ჩათვლით. მომავალი თვე სიაში არ არის. */
 export function marketingMonthOptions(now = new Date()): { value: string; label: string; open: boolean }[] {
   const current = currentMarketingMonth(now);
-  const year = current.slice(0, 4);
-  const last = Number(current.slice(5, 7));
-  return Array.from({ length: last }, (_, index) => {
-    const value = `${year}-${String(index + 1).padStart(2, "0")}`;
+  return listMonthKeys(now, EARLIEST_DATA_MONTH).map((value) => {
     const open = value === current;
-    return { value, open, label: open ? `${monthLabel(value)} — ${OPEN_COHORT_NOTE}` : monthLabel(value) };
+    return { value, open, label: monthOptionLabel(value, current) };
+  });
+}
+
+/** წლების ჯგუფები კლებადობით — ამრჩევის საერთო კომპონენტისთვის. */
+export function marketingMonthGroups(now = new Date()): MonthGroup[] {
+  const current = currentMarketingMonth(now);
+  return buildMonthGroups(now, {
+    earliest: EARLIEST_DATA_MONTH,
+    label: (value) => monthOptionLabel(value, current),
   });
 }
 

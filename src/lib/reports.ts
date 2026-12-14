@@ -1,5 +1,6 @@
 import { excelPrice, isCancelDeal, isChangeDeal, isSaleDeal, type DealTypeInput } from "./domain";
 import { fmtDay } from "./format";
+import { georgianMonthLabel } from "./monthPicker";
 
 export type ReportDeal = DealTypeInput & {
   id: number;
@@ -49,12 +50,8 @@ export function dealArea(deal: ReportDeal): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-const MONTHS = ["იანვარი", "თებერვალი", "მარტი", "აპრილი", "მაისი", "ივნისი", "ივლისი", "აგვისტო", "სექტემბერი", "ოქტომბერი", "ნოემბერი", "დეკემბერი"];
-
 export function monthLabel(ym: string): string {
-  const [year, month] = ym.split("-");
-  const name = MONTHS[Number(month) - 1];
-  return name ? `${name} ${year}` : ym;
+  return georgianMonthLabel(ym);
 }
 
 function monthOf(day: string | null | undefined): string | null {

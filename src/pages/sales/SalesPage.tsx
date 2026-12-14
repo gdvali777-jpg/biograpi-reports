@@ -3,9 +3,11 @@ import { api } from "../../lib/api";
 import { channelFilterOptions, enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
 import { localDay } from "../../lib/format";
+import { EARLIEST_DATA_MONTH, buildMonthGroups, monthKeyOf } from "../../lib/monthPicker";
 import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
 import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
+import { MonthPicker } from "../../components/MonthPicker";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { SalesContext } from "./common";
@@ -19,6 +21,16 @@ import { BookingSlaReport } from "./BookingSlaReport";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
+
+const SALES_PERIOD_EXTRAS = [
+  { value: "month", label: "მიმდინარე თვე" },
+  { value: "prev", label: "წინა თვე" },
+  { value: "30", label: "ბოლო 30 დღე" },
+  { value: "90", label: "ბოლო 90 დღე" },
+  { value: "year", label: "მიმდინარე წელი" },
+  { value: "all", label: "მთელი პერიოდი" },
+  { value: "custom", label: "თარიღები…" },
+];
 
 type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
 const TABS: [Tab, string, ReportKey][] = [
@@ -70,6 +82,8 @@ function SalesWorkspace({ tab }: { tab: string }) {
     return { projects: u((d) => d.project), resp: u((d) => d.responsible), channels: channelFilterOptions(scoped) };
   }, [scoped]);
   const sourceOptions = useMemo(() => listSourceOptions(scoped), [scoped]);
+  const earliestMonth = monthKeyOf(loaded?.settings.sync.since ?? "") ?? EARLIEST_DATA_MONTH;
+  const monthGroups = useMemo(() => buildMonthGroups(new Date(), { earliest: earliestMonth }), [earliestMonth]);
   // თარიღის გარდა ყველა ფილტრი. პროექტის სკოპი როლიდან მოდის.
   // წყარო იფილტრება source_name-ზე: ცარიელი არჩევანი = ყველა, არაცარიელი = OR.
   const base = useMemo(() => scoped.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
@@ -105,15 +119,13 @@ function SalesWorkspace({ tab }: { tab: string }) {
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
       {t !== "booking" && <div className="filters" role="search">
-        <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(salesPeriodRange(e.target.value)); }}>
-          <option value="month">მიმდინარე თვე</option>
-          <option value="prev">წინა თვე</option>
-          <option value="30">ბოლო 30 დღე</option>
-          <option value="90">ბოლო 90 დღე</option>
-          <option value="year">მიმდინარე წელი</option>
-          <option value="all">მთელი პერიოდი</option>
-          <option value="custom">თარიღები…</option>
-        </select>
+        <MonthPicker
+          ariaLabel="პერიოდი"
+          groups={monthGroups}
+          extra={SALES_PERIOD_EXTRAS}
+          value={period}
+          onChange={(value) => { setPeriod(value); if (value !== "custom") setRange(salesPeriodRange(value)); }}
+        />
         {period === "custom" && <>
           <input className="input" type="date" value={from} onChange={(e) => setRange([e.target.value, to])} aria-label="დან" />
           <input className="input" type="date" value={to} onChange={(e) => setRange([from, e.target.value])} aria-label="მდე" />

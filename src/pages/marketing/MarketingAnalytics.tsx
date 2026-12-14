@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
+import { MonthPicker } from "../../components/MonthPicker";
 import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
@@ -27,7 +28,7 @@ import {
   currentMarketingMonth,
   defaultWeekMonday,
   isPartialMonth,
-  marketingMonthOptions,
+  marketingMonthGroups,
   monthBounds,
   monthLabel,
   OPEN_COHORT_NOTE,
@@ -83,7 +84,7 @@ function AnalyticsBody() {
   const [pack, setPack] = useState<{ loading: boolean; data?: Pack; error?: string }>({ loading: true });
   const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
-  const monthOptions = useMemo(() => marketingMonthOptions(), []);
+  const monthGroups = useMemo(() => marketingMonthGroups(), []);
 
   useEffect(() => {
     const id = ++request.current;
@@ -129,9 +130,7 @@ function AnalyticsBody() {
       <div className="mkt-controls">
         <label className="field">
           <span className="hint">თვე</span>
-          <select className="input mkt-month" aria-label="თვე" value={month} onChange={(event) => setMonth(event.target.value)}>
-            {monthOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
+          <MonthPicker className="mkt-month" ariaLabel="თვე" groups={monthGroups} value={month} onChange={setMonth} />
           {month === nowMonth && <span className="mkt-open-note">{OPEN_COHORT_NOTE}</span>}
         </label>
         <div className="seg" role="group" aria-label="პერიოდის ბიჯი">

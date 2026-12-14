@@ -45,6 +45,15 @@ describe("თბილისის თვე და გაყიდვები�
     });
   });
 
+  it("არჩეული კალენდარული თვე ჩათვლითია", () => {
+    expect(salesPeriodRange("2026-11")).toEqual(["2026-11-01", "2026-11-30"]);
+    expect(salesQueryFromDays("2026-11-01", "2026-11-30", true)).toEqual({
+      from: "2026-11-01T00:00:00+04:00",
+      to: "2026-11-30T23:59:59.999+04:00",
+      includeActiveBooked: true,
+    });
+  });
+
   it("სხვა პერიოდები თავის დღეებზე რჩება", () => {
     expect(salesPeriodRange("prev", Date.parse("2026-03-15T10:00:00Z"))).toEqual(["2026-02-01", "2026-02-28"]);
     expect(salesPeriodRange("30", dec13)).toEqual(["2026-11-14", "2026-12-13"]);
