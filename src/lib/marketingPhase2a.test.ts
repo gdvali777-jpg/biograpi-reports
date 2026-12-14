@@ -12,24 +12,27 @@ import {
   daysBetween,
   dealStatus,
   median,
+  placeCallbackRow,
   soldCount,
   statusPartitionSums,
   sumChannelLines,
+  CALLBACK_FOOTNOTE_LABEL,
 } from "./marketingAggregate";
 import { NOV_2026_ACCEPTANCE } from "./marketingBaseline";
 import {
   attributePlatform,
   channelGroup,
   classifyPlatform,
+  displayChannelLabel,
   isDigitalSource,
   isExcludedSource,
   sourceChannel,
 } from "./marketingChannels";
 import { normalizeCitizenship, normalizeCountry } from "./marketingCitizenship";
 import { demoMarketingDeals } from "./marketingDemo";
-import { attributionFlagsReady, canOpenMarketingAnalytics, emptyMarketingDeal, isMarketingCallback } from "./marketingDeals";
+import { attributionFlagsReady, canOpenMarketingAnalytics, dealHasAdId, emptyMarketingDeal, isMarketingCallback } from "./marketingDeals";
 import { stageFlags, WAITLIST_STAGE_IDS } from "./marketingFlags";
-import { currentMarketingMonth, defaultWeekMonday, isPartialMonth, tbilisiToday, weeksOverlappingMonth } from "./marketingPeriod";
+import { currentMarketingMonth, defaultWeekMonday, isPartialMonth, marketingMonthOptions, OPEN_COHORT_NOTE, tbilisiToday, weeksOverlappingMonth } from "./marketingPeriod";
 
 const sql = readFileSync(new URL("../../supabase/migrations/20261214090000_marketing_phase2a_taxonomy_flags.sql", import.meta.url), "utf8");
 
@@ -75,6 +78,10 @@ describe("არხის რუკა", () => {
     expect(classifyPlatform("ვებ-გვერდი")).toBe("website");
     expect(classifyPlatform("Website form")).toBe("website");
     expect(classifyPlatform("ვებსაიტი")).toBe("website");
+    expect(classifyPlatform("Solo")).toBe("solo");
+    expect(classifyPlatform("Solo გადმომისამართება")).toBe("solo");
+    expect(classifyPlatform("solo")).not.toBe("offline");
+    expect(classifyPlatform("გარე რეკლამა")).toBe("offline");
   });
 
   it("meta_uf წინ უსწრებს source 21-ს", () => {
@@ -210,6 +217,24 @@ describe("კოჰორტა და არხის ჯამი", () => {
     expect(sum.contractSold).toBe(soldCount(contract));
     expect(sum.leads).toBe(4);
     expect(sum.leads).not.toBe(created.length + (sub?.leads ?? 0));
+    const parents = lines.filter((line) => !line.sub);
+    const byKey = new Map(parents.map((line) => [line.key, line]));
+    const placed = placeCallbackRow([byKey.get("meta")!, byKey.get("website")!, byKey.get("whatsapp")!], sub);
+    expect(placed.footnote).toBeNull();
+    expect(placed.rows.map((line) => (line.sub ? "sub" : line.key))).toEqual(["meta", "website", "sub", "whatsapp"]);
+  });
+
+  it("ვებსაიტის გარეშე უკუკავშირი სქოლიოა და ბოლო არხს არ ეკვრის", () => {
+    const created = [
+      emptyMarketingDeal(1, { source_id: "CALLBACK", source_name: "უკუკავშირი", attr_platform: "meta" }),
+      emptyMarketingDeal(2, { source_id: "21", attr_platform: "whatsapp" }),
+    ];
+    const lines = buildChannels(created, []);
+    const sub = lines.find((line) => line.sub);
+    const placed = placeCallbackRow(lines.filter((line) => !line.sub), sub);
+    expect(placed.rows.some((line) => line.sub)).toBe(false);
+    expect(placed.footnote?.label).toBe(CALLBACK_FOOTNOTE_LABEL);
+    expect(placed.footnote?.label).toBe("მათ შორის უკუკავშირი (ვებსაიტი)");
   });
 
   it("დემო დეკემბერი არხებს ერთხელ თვლის და waitlist/გაუქმებას წაგებულს არ ურევს", () => {
@@ -311,6 +336,22 @@ describe("კვირა", () => {
     const now = new Date("2026-12-13T08:00:00Z");
     expect(tbilisiToday(now)).toBe("2026-12-13");
     expect(currentMarketingMonth(now)).toBe("2026-12");
+    const months = marketingMonthOptions(now);
+    expect(months.map((option) => option.value)).toEqual([
+      "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+      "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
+    ]);
+    expect(months[months.length - 1]?.label).toContain(OPEN_COHORT_NOTE);
+    expect(months[0]?.label).not.toContain(OPEN_COHORT_NOTE);
+    const march = marketingMonthOptions(new Date("2026-03-15T08:00:00Z"));
+    expect(march.map((option) => option.value)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(march[march.length - 1]?.label).toContain(OPEN_COHORT_NOTE);
+    expect(dealHasAdId(emptyMarketingDeal(1))).toBe(false);
+    expect(dealHasAdId(emptyMarketingDeal(2, { gclid: "  " }))).toBe(false);
+    expect(dealHasAdId(emptyMarketingDeal(3, { meta_lead_id: "l:1" }))).toBe(true);
+    expect(displayChannelLabel("website")).toBe("ვებ-გვერდი");
+    expect(displayChannelLabel("solo")).toBe("Solo გადმომისამართება");
+    expect(displayChannelLabel("NOT_A_CHANNEL")).toBe("უცნობი");
     expect(isPartialMonth("2026-12", now)).toBe(true);
     expect(isPartialMonth("2026-11", now)).toBe(false);
     expect(defaultWeekMonday("2026-12", now)).toBe("2026-12-07");
@@ -354,7 +395,10 @@ describe("phase 2a მიგრაცია", () => {
     expect(sql).toContain("when p_source_id = 'RC_GENERATOR' then 'messenger'");
     expect(sql).toContain("when p_source_id = '21' then 'whatsapp'");
     expect(sql).toContain("when p_source_id = '14' then 'solo'");
-    expect(sql).toContain("offline 141");
+    expect(sql).toContain("solo 3/1/0/3");
+    expect(sql).toContain("offline 138/89/61/61");
+    expect(sql).toContain("2026-11-27");
+    expect(sql).not.toContain("0 booked");
     expect(sql).not.toContain("when p_source_id = '14' then 'offline'");
     expect(sql).toContain("'CALLBACK'");
     expect(sql).toContain("REPEAT_SALE");

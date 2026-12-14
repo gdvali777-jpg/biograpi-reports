@@ -50,6 +50,20 @@ export function monthLabel(month: string): string {
   return `${MONTHS[Number(mon) - 1] ?? mon} ${year}`;
 }
 
+export const OPEN_COHORT_NOTE = "ახალი კოჰორტა ჯერ არ დახურულა";
+
+/** მიმდინარე წლის თვეები დღევანდლამდე. მომავალი თვე სიაში არ არის. */
+export function marketingMonthOptions(now = new Date()): { value: string; label: string; open: boolean }[] {
+  const current = currentMarketingMonth(now);
+  const year = current.slice(0, 4);
+  const last = Number(current.slice(5, 7));
+  return Array.from({ length: last }, (_, index) => {
+    const value = `${year}-${String(index + 1).padStart(2, "0")}`;
+    const open = value === current;
+    return { value, open, label: open ? `${monthLabel(value)} — ${OPEN_COHORT_NOTE}` : monthLabel(value) };
+  });
+}
+
 /** ორშაბათი–კვირა კვირები, რომლებიც თვეს კვეთს. */
 export function weeksOverlappingMonth(month: string): WeekSpan[] {
   const { from, to } = monthBounds(month);

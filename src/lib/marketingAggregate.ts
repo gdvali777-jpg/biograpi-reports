@@ -164,6 +164,20 @@ export function buildChannels(created: readonly MarketingDeal[], contract: reado
   return lines;
 }
 
+export const CALLBACK_FOOTNOTE_LABEL = "მათ შორის უკუკავშირი (ვებსაიტი)";
+
+/** უკუკავშირი ვებსაიტის რიგის ქვეშ დგას. ვებსაიტი რომ არ არის, ცალკე სქოლიოა და ბოლო არხს არ ეკვრის. */
+export function placeCallbackRow(parents: readonly ChannelLine[], sub: ChannelLine | undefined): { rows: ChannelLine[]; footnote: ChannelLine | null } {
+  if (!sub) return { rows: [...parents], footnote: null };
+  const websiteAt = parents.findIndex((line) => line.key === "website");
+  if (websiteAt >= 0) {
+    const rows = [...parents];
+    rows.splice(websiteAt + 1, 0, sub);
+    return { rows, footnote: null };
+  }
+  return { rows: [...parents], footnote: { ...sub, label: CALLBACK_FOOTNOTE_LABEL } };
+}
+
 export function sumChannelLines(lines: readonly ChannelLine[]): Pick<ChannelLine, "leads" | "booked" | "cohortSold" | "contractSold" | "revenue"> {
   return lines.filter((line) => !line.sub).reduce((sum, line) => ({
     leads: sum.leads + line.leads,

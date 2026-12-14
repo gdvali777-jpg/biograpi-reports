@@ -14,18 +14,21 @@ import {
   buildWeekly,
   cohortLeadToSold,
   countStatus,
+  placeCallbackRow,
   sumChannelLines,
   type ChannelLine,
 } from "../../lib/marketingAggregate";
-import { CHANNEL_COLOR, channelLabel } from "../../lib/marketingChannels";
-import { attributionFlagsReady, canOpenMarketingAnalytics, type MarketingDeal } from "../../lib/marketingDeals";
+import { CHANNEL_COLOR, displayChannelLabel } from "../../lib/marketingChannels";
+import { attributionFlagsReady, canOpenMarketingAnalytics, dealHasAdId, type MarketingDeal } from "../../lib/marketingDeals";
 import {
   addDays,
   currentMarketingMonth,
   defaultWeekMonday,
   isPartialMonth,
+  marketingMonthOptions,
   monthBounds,
   monthLabel,
+  OPEN_COHORT_NOTE,
   previousRange,
   tbilisiToday,
   weekRange,
@@ -62,7 +65,6 @@ function AnalyticsBody() {
   const [tab, setTab] = useState<AnalyticsTab>("overview");
   const keyNav = useRef(false);
   const weeks = useMemo(() => weeksOverlappingMonth(month), [month]);
-  const year = nowMonth.slice(0, 4);
 
   useEffect(() => {
     if (weeks.length && !weeks.some((week) => week.monday === weekMonday)) setWeekMonday(defaultWeekMonday(month));
@@ -77,7 +79,9 @@ function AnalyticsBody() {
   const range = grain === "month" ? monthBounds(month) : weekRange(weekMonday);
   const prev = previousRange(grain, month, weekMonday);
   const [pack, setPack] = useState<{ loading: boolean; data?: Pack; error?: string }>({ loading: true });
+  const [attempt, setAttempt] = useState(0);
   const request = useRef(0);
+  const monthOptions = useMemo(() => marketingMonthOptions(), []);
 
   useEffect(() => {
     const id = ++request.current;
@@ -90,11 +94,11 @@ function AnalyticsBody() {
     ]).then(([created, contract, prevCreated, prevContract]) => {
       if (id !== request.current) return;
       setPack({ loading: false, data: { created, contract, prevCreated, prevContract, from: range.from, to: range.to } });
-    }).catch((error: unknown) => {
+    }).catch(() => {
       if (id !== request.current) return;
-      setPack({ loading: false, error: error instanceof Error ? error.message : String(error) });
+      setPack({ loading: false, error: "unavailable" });
     });
-  }, [range.from, range.to, prev.from, prev.to]);
+  }, [range.from, range.to, prev.from, prev.to, attempt]);
 
   const stages = useStageNames();
   const fresh = pack.data && pack.data.from === range.from && pack.data.to === range.to && !pack.loading;
@@ -123,12 +127,10 @@ function AnalyticsBody() {
       <div className="mkt-controls">
         <label className="field">
           <span className="hint">თვე</span>
-          <select className="input" aria-label="თვე" value={month} onChange={(event) => setMonth(event.target.value)}>
-            {Array.from({ length: 12 }, (_, index) => {
-              const value = `${year}-${String(index + 1).padStart(2, "0")}`;
-              return <option key={value} value={value}>{monthLabel(value)}</option>;
-            })}
+          <select className="input mkt-month" aria-label="თვე" value={month} onChange={(event) => setMonth(event.target.value)}>
+            {monthOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
+          {month === nowMonth && <span className="mkt-open-note">{OPEN_COHORT_NOTE}</span>}
         </label>
         <div className="seg" role="group" aria-label="პერიოდის ბიჯი">
           <button type="button" className={grain === "month" ? "on" : ""} onClick={() => setGrain("month")}>თვე</button>
@@ -166,10 +168,10 @@ function AnalyticsBody() {
       </div>
       <div className="mkt-stage" aria-busy={pack.loading} id={`mkt-panel-${tab}`} role="tabpanel" aria-labelledby={`mkt-tab-${tab}`}>
         {soon && <SoonPanel title={soon.title} text={soon.text} />}
-        {!soon && pack.error && <Alert kind="err">{pack.error}</Alert>}
+        {!soon && pack.error && <DataRetry onRetry={() => setAttempt((value) => value + 1)} />}
         {!soon && !pack.error && (pack.loading || !fresh) && <div className="mkt-busy" role="status">იტვირთება…</div>}
         {!soon && fresh && pack.data && !attributionFlagsReady([...pack.data.created, ...pack.data.contract]) && (
-          <Alert kind="info">მიგრაცია ჯერ არ არის გაშვებული</Alert>
+          <DataRetry onRetry={() => setAttempt((value) => value + 1)} />
         )}
         {!soon && fresh && pack.data && attributionFlagsReady([...pack.data.created, ...pack.data.contract]) && pack.data.created.length === 0 && pack.data.contract.length === 0 && (
           <p className="empty">ამ პერიოდში გარიგება არ არის.</p>
@@ -239,51 +241,82 @@ function ScrollTable({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-function cell(value: string | null | undefined) {
-  return value?.trim() ? value : "—";
+function DataRetry({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Alert kind="err">
+      <span className="mkt-alert-row">
+        <span>მონაცემები ჯერ მუშავდება, სცადეთ მოგვიანებით</span>
+        <button type="button" className="mkt-retry" onClick={onRetry}>თავიდან ცდა</button>
+      </span>
+    </Alert>
+  );
+}
+
+function IdCell({ value, label }: { value: string | null; label: string }) {
+  const text = value?.trim() ?? "";
+  if (!text) return <td>—</td>;
+  return (
+    <td>
+      <span className="mkt-id">
+        <span className="mkt-id-text" title={text}>{text}</span>
+        <button
+          type="button"
+          className="mkt-copy"
+          aria-label={`კოპირება, ${label}`}
+          onClick={() => { void navigator.clipboard?.writeText(text); }}
+        >
+          კოპირება
+        </button>
+      </span>
+    </td>
+  );
 }
 
 function DealIdTable({ deals }: { deals: readonly MarketingDeal[] }) {
+  const rows = deals.filter(dealHasAdId);
   const [page, setPage] = useState(0);
   const pageSize = 50;
-  const pages = Math.max(1, Math.ceil(deals.length / pageSize));
-  const slice = deals.slice(page * pageSize, page * pageSize + pageSize);
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, pages - 1);
+  const slice = rows.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  if (!rows.length) return <p className="muted">ამ პერიოდში სარეკლამო იდენტიფიკატორი არ არის.</p>;
   return (
     <>
       <ScrollTable label="გარიგების სარეკლამო იდენტიფიკატორები, ჰორიზონტალურად იწევა">
-        <table className="t mkt-table">
+        <table className="t mkt-table mkt-ids">
           <thead>
             <tr>
-              <th>გარიგება</th><th>არხი</th><th>პლატფორმა</th>
-              <th>meta_lead_id</th><th>gclid</th><th>gbraid</th>
-              <th>meta_campaign_id</th><th>meta_adset_id</th><th>meta_ad_id</th>
-              <th>utm_campaign</th><th>utm_content</th>
+              <th>დილი</th>
+              <th>არხი</th>
+              <th>Meta ლიდის ID</th>
+              <th>Google კლიკის ID (gclid)</th>
+              <th>Google gbraid</th>
+              <th>Meta კამპანიის ID</th>
+              <th>Meta ადსეტის ID</th>
+              <th>Meta რეკლამის ID</th>
             </tr>
           </thead>
           <tbody>
             {slice.map((deal) => (
               <tr key={deal.deal_id}>
                 <td className="num">{deal.deal_id}</td>
-                <td>{channelLabel(deal.attr_platform)}</td>
-                <td>{cell(deal.attr_platform)}</td>
-                <td>{cell(deal.meta_lead_id)}</td>
-                <td>{cell(deal.gclid)}</td>
-                <td>{cell(deal.gbraid)}</td>
-                <td>{cell(deal.meta_campaign_id)}</td>
-                <td>{cell(deal.meta_adset_id)}</td>
-                <td>{cell(deal.meta_ad_id)}</td>
-                <td>{cell(deal.utm_campaign)}</td>
-                <td>{cell(deal.utm_content)}</td>
+                <td>{displayChannelLabel(deal.attr_platform)}</td>
+                <IdCell value={deal.meta_lead_id} label="Meta ლიდის ID" />
+                <IdCell value={deal.gclid} label="Google კლიკის ID (gclid)" />
+                <IdCell value={deal.gbraid} label="Google gbraid" />
+                <IdCell value={deal.meta_campaign_id} label="Meta კამპანიის ID" />
+                <IdCell value={deal.meta_adset_id} label="Meta ადსეტის ID" />
+                <IdCell value={deal.meta_ad_id} label="Meta რეკლამის ID" />
               </tr>
             ))}
           </tbody>
         </table>
       </ScrollTable>
-      {deals.length > pageSize && (
+      {rows.length > pageSize && (
         <div className="mkt-pager">
-          <button type="button" className="btn sm" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>წინა</button>
-          <span className="muted">{page + 1} / {pages}</span>
-          <button type="button" className="btn sm" disabled={page + 1 >= pages} onClick={() => setPage((value) => value + 1)}>შემდეგი</button>
+          <button type="button" className="mkt-retry" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>წინა</button>
+          <span className="muted">{safePage + 1} / {pages}</span>
+          <button type="button" className="mkt-retry" disabled={safePage + 1 >= pages} onClick={() => setPage(safePage + 1)}>შემდეგი</button>
         </div>
       )}
     </>
@@ -338,7 +371,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
         </div>
         <div className="mkt-kpis mkt-kpis-2">
           <Kpi label="შემოსავალი (კოჰორტა)" value={fmtMoney(totals.revenue, "USD")} tone="#2e7d5e" foot={<>ხელშეკრულების თარიღით {fmtMoney(contractRevenue, "USD")} · USD</>} />
-          <Kpi label="ციფრული ლიდი" value={fmtNum(totals.digital)} tone="#058a9c" foot={`გამორიცხული ${fmtNum(totals.excluded)} · არხის ჯამს არ ცვლის`} />
+          <Kpi label="ციფრული ლიდი" value={fmtNum(totals.digital)} tone="#058a9c" foot={`Solo (გამორიცხული) ${fmtNum(totals.excluded)} · არხის ჯამს არ ცვლის`} />
         </div>
         <div className="mkt-split">
           <section className="card">
@@ -379,7 +412,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
                   <YAxis type="category" dataKey="label" width={108} tick={{ fill: "#625a68", fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip content={<ChartTip />} />
                   <Legend />
-                  <Bar dataKey="leads" name="ლიდი" radius={[0, 4, 4, 0]} barSize={14}>
+                  <Bar dataKey="leads" name="ლიდი" fill="#058a9c" radius={[0, 4, 4, 0]} barSize={14}>
                     {channelBars.map((line) => <Cell key={line.key} fill={CHANNEL_COLOR[line.key] ?? "#9a9083"} />)}
                     <LabelList dataKey="leads" position="right" formatter={barLabel} />
                   </Bar>
@@ -398,8 +431,9 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   if (tab === "channels") {
     const parents = sortRows(channels.filter((line) => !line.sub), channelSort, (row, key) => row[key as keyof ChannelLine]);
     const sub = channels.find((line) => line.sub);
-    const ordered = parents.flatMap((line) => (sub && sub.anchor === "website" && line.key === "website" ? [line, sub] : [line]));
-    if (sub && sub.anchor === "cross") ordered.push(sub);
+    const placed = placeCallbackRow(parents, sub);
+    const ordered = placed.rows;
+    const footnote = placed.footnote;
     return (
       <section className="card">
         <h3>არხები</h3>
@@ -441,6 +475,21 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
               </tr>
             </tfoot>
           </table>
+          {footnote && (
+            <table className="t mkt-table mkt-footnote-table">
+              <tbody>
+                <tr className="mkt-footnote">
+                  <td><span className="sr-only">ქვეჯამი, ჯამში არ შედის. </span>{footnote.label}</td>
+                  <td />
+                  <td className="r">{fmtNum(footnote.leads)}</td>
+                  <td className="r">{fmtNum(footnote.booked)}</td>
+                  <td className="r">{fmtNum(footnote.cohortSold)}</td>
+                  <td className="r">{fmtPct(footnote.leadToSold)}</td>
+                  <td className="r">{fmtNum(footnote.contractSold)}</td>
+                </tr>
+              </tbody>
+            </table>
+          )}
         </ScrollTable>
         <h3 className="mkt-deals-title">გარიგების იდენტიფიკატორები</h3>
         <p className="sub">შექმნის კოჰორტა. სარეკლამო იდენტიფიკატორები ჩანს. ჩატვირთვა კვლავ 1 000 სტრიქონიანი გვერდებით მიდის.</p>

@@ -83,6 +83,12 @@ export function channelLabel(key: string | null | undefined): string {
   return key?.trim() || CHANNEL_META.unknown.label;
 }
 
+/** ცხრილის არხი. უცნობი კოდი ნედლად არ ჩანს. */
+export function displayChannelLabel(key: string | null | undefined): string {
+  if (key && key in CHANNEL_META) return CHANNEL_META[key as ChannelKey].label;
+  return CHANNEL_META.unknown.label;
+}
+
 export function channelGroup(key: string | null | undefined): ChannelGroup {
   if (key && key in CHANNEL_META) return CHANNEL_META[key as ChannelKey].group;
   return "unknown";
@@ -103,7 +109,8 @@ export function classifyPlatform(blob: string | null | undefined): string {
   if (/\borganic\b|\bseo\b/.test(s)) return "organic";
   if (/referr|partner|broker|ბროკერ|რეფერალ|რეკომენდ/.test(s)) return "referral";
   if (/phone|\bcall\b|ზარი|communiq|ქოლცენტრ/.test(s)) return "phone";
-  if (/offline|billboard|\booh\b|ოფის|გარე რეკლამა|\bsolo\b/.test(s)) return "offline";
+  if (/\bsolo\b/.test(s)) return "solo";
+  if (/offline|billboard|\booh\b|ოფის|გარე რეკლამა/.test(s)) return "offline";
   if (/website|webform|\bweb\b|საიტ|\bdirect\b|respond|linkedin|jivo|ონლაინ მედია/.test(s)) return "website";
   if (/(^|[^ა-ჰ])ვებ($|[^ა-ჰ])|ვებ-გვერდი|ვებგვერდი|ვებსაიტ/.test(raw)) return "website";
   return "other";

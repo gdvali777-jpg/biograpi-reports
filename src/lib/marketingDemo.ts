@@ -21,6 +21,12 @@ type Seed = {
   country?: string | null;
   bookedAt?: string | null;
   forceBooked?: boolean;
+  metaLead?: string | null;
+  gclid?: string | null;
+  gbraid?: string | null;
+  metaCampaign?: string | null;
+  metaAdset?: string | null;
+  metaAd?: string | null;
 };
 
 function make(seed: Seed): MarketingDeal {
@@ -62,13 +68,19 @@ function make(seed: Seed): MarketingDeal {
     is_excluded: isExcludedSource(seed.source, seed.info ?? null),
     demo_citizenship: seed.citizenship ?? null,
     demo_country: seed.country ?? null,
+    meta_lead_id: seed.metaLead ?? null,
+    gclid: seed.gclid ?? null,
+    gbraid: seed.gbraid ?? null,
+    meta_campaign_id: seed.metaCampaign ?? null,
+    meta_adset_id: seed.metaAdset ?? null,
+    meta_ad_id: seed.metaAd ?? null,
   });
 }
 
 const lost = (stage: string, name: string): Pick<Seed, "stage" | "name" | "semantics"> => ({ stage, name, semantics: "F" });
 
 const SEEDS: Seed[] = [
-  { id: 1, created: "2026-12-01", stage: "NEW", project: "SAKENI", source: "UC_N44GW4", sourceName: "Fb leads", info: "FB", citizenship: "Georgia", country: "538" },
+  { id: 1, created: "2026-12-01", stage: "NEW", project: "SAKENI", source: "UC_N44GW4", sourceName: "Fb leads", info: "FB", citizenship: "Georgia", country: "538", metaLead: "l:12021098765432109876543210987654321098765", metaCampaign: "120210555666777888999000111222333444", metaAdset: "120210555666777888999000111223333445", metaAd: "120210555666777888999000111224333446" },
   { id: 2, created: "2026-12-02", stage: "UC_5MVO1H", name: "ბინის დაჯავშნა", project: "SAKENI", source: "UC_N44GW4", sourceName: "Fb leads", info: "FB", bookedAt: "2026-12-05T08:00:00Z", citizenship: "GE", country: "538" },
   { id: 3, created: "2026-12-03", stage: "WON", name: "დასრულება", semantics: "S", project: "HISNI", source: "UC_N44GW4", sourceName: "Fb leads", contract: "2026-12-18", price: 98000, citizenship: "საქართველი", country: "538" },
   { id: 4, created: "2026-12-04", ...lost("1", "ფასი"), project: "GARDANI", source: "WEBFORM", sourceName: "CRM ფორმა", info: "ვებ-გვერდი", citizenship: "France", country: "561" },
@@ -85,7 +97,7 @@ const SEEDS: Seed[] = [
   { id: 15, created: "2026-12-14", stage: "WON", name: "დასრულება", semantics: "S", project: "GARDANI", source: "UC_HCPVXX", sourceName: "არსებული კლიენტი", contract: "2026-12-16", price: 54000, citizenship: "დიდი ბრიტანეთი/ რუსეთი", country: "999" },
   { id: 16, created: "2026-12-15", stage: "NEW", project: "BARE", source: "CALL", sourceName: "ზარი", info: "ზარი", citizenship: "ჰგ" },
   { id: 17, created: "2026-12-15", stage: "NEW", project: "DAIRA", source: "CALL", sourceName: "ზარი", info: "Solo", citizenship: "დასადსასდ" },
-  { id: 18, created: "2026-12-16", stage: "NEW", project: "MOZAIKA", source: "WEBFORM", sourceName: "Google", method: "google_click", citizenship: "Ukraine" },
+  { id: 18, created: "2026-12-16", stage: "NEW", project: "MOZAIKA", source: "WEBFORM", sourceName: "Google", method: "google_click", citizenship: "Ukraine", gclid: "CjwKCAiA0suLBhBhEiwA7pN1qQ8kexampleGclidValueThatIsVeryLong1234567890abcd", gbraid: "0AAAAA-gbraid-very-long-identifier-9876543210abcdefGHIJKLMNOP" },
   { id: 19, created: "2026-12-18", stage: "28", name: "მომლოდნიეთა სია პენტ ჰაუსი საკენი", semantics: "F", grp: "lead", project: "SAKENI", source: "UC_N44GW4", sourceName: "Fb leads", citizenship: "GEO" },
   { id: 20, created: "2026-12-20", stage: "45", name: "1824 - ის მომლდოინეთა სია", semantics: "F", grp: "lead", project: "HISNI", source: "21", sourceName: "WhatsApp" },
   { id: 21, created: "2026-12-21", stage: "30", name: "ხელშეკრულების გაუქმება", semantics: "F", project: "GARDANI", source: "15", sourceName: "საბროკერო კომპანია", contract: "2026-11-02", citizenship: "Italy" },

@@ -41,7 +41,8 @@ revoke all on function public.marketing_classify_platform(text) from public, ano
 -- ---------------------------------------------------------------------
 -- წყარო → არხი. ერთი CASE. თითო გარიგებას ერთი არხი აქვს.
 --   14 Solo            → solo (არა offline, არა digital). is_excluded ცალკეა და არხის ჯამს არ ჭრის.
---                        ნოე created: offline 141→138, solo 3 (0 booked / 0 sold). ჯამი უცვლელია.
+--                        ნოე: solo 3/1/0/3 (ლიდი/ჯავშანი/კოჰორტა/ხელშეკრულება; ერთი ჯავშანი 2026-11-27).
+--                        offline 138/89/61/61. ლიდი იყო 141. ჯამი უცვლელია.
 --   CALLBACK           → website (UI-ში ქვედა რიგი «მათ შორის უკუკავშირი», ჯამში არ ემატება)
 --   21                 → whatsapp
 --   UC_HCPVXX / STORE  → existing_client

@@ -141,6 +141,13 @@ export function isMarketingCallback(deal: Pick<MarketingDeal, "source_id" | "inf
   return id === "CALLBACK" && isDigitalSource(id, deal.info_channel);
 }
 
+const AD_ID_KEYS = ["meta_lead_id", "gclid", "gbraid", "meta_campaign_id", "meta_adset_id", "meta_ad_id"] as const;
+
+/** ერთი სარეკლამო იდენტიფიკატორი მაინც. ცარიელი გარიგება არხის ცხრილში არ ჩანს. */
+export function dealHasAdId(deal: Pick<MarketingDeal, (typeof AD_ID_KEYS)[number]>): boolean {
+  return AD_ID_KEYS.some((key) => Boolean(deal[key]?.trim()));
+}
+
 /** ცარიელი სია მიგრაციის ნიშანი არ არის. `is_waitlist` რომ აკლია, ძველი RPCაა. */
 export function attributionFlagsReady(rows: readonly Pick<MarketingDeal, "is_waitlist">[]): boolean {
   return rows.every((row) => typeof row.is_waitlist === "boolean");
