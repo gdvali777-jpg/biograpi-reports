@@ -1,5 +1,6 @@
 -- RP-28 rollback. Not a migration: do not move this file under supabase/migrations.
--- Restores anon only. Requires PostgreSQL 17 (MAINTAIN).
+-- Restores anon grants and postgres default EXECUTE for public.
+-- Requires PostgreSQL 17 (MAINTAIN).
 
 grant select, insert, update, delete, truncate, references, trigger, maintain
   on table public.profiles to anon;
@@ -32,3 +33,4 @@ to anon;
 alter default privileges for role postgres in schema public grant all on tables to anon;
 alter default privileges for role postgres in schema public grant all on sequences to anon;
 alter default privileges for role postgres in schema public grant all on functions to anon;
+alter default privileges for role postgres in schema public grant execute on functions to public;
