@@ -11,7 +11,7 @@ import { SoonModule } from "./components/SoonModule";
 import { ChangePasswordButton } from "./components/ChangePassword";
 import { Loading, Tabs } from "./components/ui";
 import { MOBILE_NAV_QUERY, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./lib/shellNav";
-import { LoginPage, NoAccessPage, SetPasswordPage } from "./pages/AuthPages";
+import { LoginPage, NoAccessPage, ProfileErrorPage, SetPasswordPage } from "./pages/AuthPages";
 import { AuthConfirmPage } from "./pages/AuthConfirm";
 import { MarketingPage } from "./pages/marketing/MarketingPage";
 import { SalesPage } from "./pages/sales/SalesPage";
@@ -23,7 +23,7 @@ export default function App() {
 }
 
 function Gate() {
-  const { loading, session, profile, needsPassword } = useAuth();
+  const { loading, session, profile, needsPassword, profileLoading, profileError } = useAuth();
   const [path] = useRoute();
   if (isAuthConfirmPath(path)) {
     if (loading) return <Loading />;
@@ -33,6 +33,9 @@ function Gate() {
   if (!isDemo) {
     if (needsPassword) return <SetPasswordPage />;
     if (!session) return <LoginPage />;
+    // აქტიური პროფილი რჩება ეკრანზე, სანამ განახლება მიდის. NoAccess კი მხოლოდ დასრულებული პასუხის შემდეგ.
+    if (profileLoading && (!profile || !profile.active)) return <Loading />;
+    if (profileError && !profile) return <ProfileErrorPage />;
     if (!profile || !profile.active) return <NoAccessPage />;
   }
   return <Shell />;
