@@ -247,6 +247,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # Production bundle: ?demo is compiled out. Preview/PR builds set this true.
+          VITE_ENABLE_DEMO: "false"
       - name: config.js
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
