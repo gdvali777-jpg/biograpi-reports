@@ -1,19 +1,22 @@
 name: გამოქვეყნება (Supabase, შემდეგ საიტი)
 
-# საჭირო Secrets (Settings → Secrets and variables → Actions → Secrets):
-#   SUPABASE_ACCESS_TOKEN  — supabase.com/dashboard/account/tokens
-#   SUPABASE_PROJECT_REF   — პროექტის ID (Project Settings → General)
-#   SUPABASE_DB_PASSWORD   — ბაზის პაროლი (პროექტის შექმნისას მითითებული)
-#   BITRIX_WEBHOOK_URL     — https://crm.biograpi.ge/rest/<user_id>/<code>/
-#   SYNC_SECRET            — ნებისმიერი გრძელი შემთხვევითი სტრიქონი
-# საჭირო Variables: SITE_URL, SUPABASE_URL, SUPABASE_ANON_KEY
+# საჭირო Secret (Settings → Secrets and variables → Actions → Secrets):
+#   SUPABASE_ACCESS_TOKEN — პროექტზე შეზღუდული ტოკენი: Edge Functions read/write
+#     და Project read. ბაზაზე წვდომა არ აქვს. ვადა 90 დღეა (დაახლოებით 14.03.2027).
+# პროექტის ref ჩაწერილია აქ: ejanfjdxiqvvzqlvlppy. SUPABASE_PROJECT_REF აღარ გამოიყენება.
+# BITRIX_WEBHOOK_URL და SYNC_SECRET უკვე დგას Supabase-ში; ეს job მათ არ წერს.
+# ბაზის მიგრაციები ხელით რჩება. db push, link (ბაზის პაროლით) და
+# SUPABASE_DB_PASSWORD აქ აღარ არის.
+# საჭირო Variables (მხოლოდ საიტის job-ისთვის): SITE_URL, SUPABASE_URL, SUPABASE_ANON_KEY
 #
-# თუ ამ ხუთი Secret-იდან რომელიმე აკლია, Supabase CLI ნაბიჯები გამოტოვება
-# ::warning::-ით და exit 0-ით. Job მწვანე რჩება, GitHub Pages კი მაინც ქვეყნდება.
-# ხუთივე Secret რომ დგას, link / db push / functions deploy უცვლელად ეშვება.
+# SUPABASE_ACCESS_TOKEN ცარიელი რომ იყოს, supabase job ::error::-ით და exit 1-ით
+# ჩავარდება. CLI ნაბიჯები ჩუმად აღარ გამოტოვება და job მწვანე აღარ რჩება.
+# საიტის job უცვლელია: supabase-ის ჩავარდნა pages-ს აჩერებს, ხოლო supabase-ის
+# გამოტოვება (supabase/** არ შეცვლილა) საიტს მაინც აქვეყნებს.
 #
-# CLI 3.6.0 ლოკალურ სტეკს იყენებს, თუ --remote არ გადაეცა, ხოლო ჰოსტზე ცვლილებას
-# CI-ში --yes სჭირდება. db push მხოლოდ ჯერ არ გაშვებულ მიგრაციებს სვამს.
+# იტვირთება მხოლოდ admin-users და bitrix-sync. _shared ცალკე ფუნქცია არ არის —
+# ფუნქციები მას '../_shared/*.ts'-ით იძახებენ და CLI-ის --use-api ბანდლერი
+# ამ ფაილებს თავად რთავს. ჰოსტზე ცვლილებას CI-ში --yes სჭირდება.
 
 on:
   workflow_dispatch:
@@ -64,175 +67,26 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-      BITRIX_WEBHOOK_URL: ${{ secrets.BITRIX_WEBHOOK_URL }}
-      SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
-      SITE_URL: ${{ vars.SITE_URL }}
       COLUMNS: "240"
     steps:
-      - name: Secrets-ის შემოწმება
-        id: secrets-check
+      - name: SUPABASE_ACCESS_TOKEN-ის შემოწმება
         run: |
-          missing=()
-          [ -z "$SUPABASE_ACCESS_TOKEN" ] && missing+=("SUPABASE_ACCESS_TOKEN")
-          [ -z "$PROJECT_REF" ] && missing+=("SUPABASE_PROJECT_REF")
-          [ -z "$SUPABASE_DB_PASSWORD" ] && missing+=("SUPABASE_DB_PASSWORD")
-          [ -z "$BITRIX_WEBHOOK_URL" ] && missing+=("BITRIX_WEBHOOK_URL")
-          [ -z "$SYNC_SECRET" ] && missing+=("SYNC_SECRET")
-          if [ ${#missing[@]} -gt 0 ]; then
-            joined=$(printf '%s, ' "${missing[@]}")
-            joined=${joined%, }
-            echo "::warning::Supabase CLI გამოტოვებულია — აკლია Secrets: ${joined}. ისინი უნდა დაემატოს Settings → Secrets and variables → Actions-ში. საიტის გამოქვეყნება გრძელდება."
-            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN ცარიელია — Edge ფუნქციების გამოქვეყნება ჩავარდა და ჩუმად არ გამოტოვდება. დაამატეთ GitHub Secret: Settings → Secrets and variables → Actions → SUPABASE_ACCESS_TOKEN (პროექტზე შეზღუდული ტოკენი: Edge Functions read/write და Project read). ბაზის მიგრაციები ამ job-იდან არ იტვირთება."
+            exit 1
           fi
       - uses: actions/checkout@v4
-        if: steps.secrets-check.outputs.has_secrets == 'true'
       - uses: supabase/setup-cli@v1
-        if: steps.secrets-check.outputs.has_secrets == 'true'
         with:
           version: 3.6.0
-      - name: პროექტთან დაკავშირება
-        if: steps.secrets-check.outputs.has_secrets == 'true'
-        run: supabase link --project-ref "$PROJECT_REF"
-      - name: მიგრაციების გეგმა
-        if: steps.secrets-check.outputs.has_secrets == 'true'
-        run: supabase db push --dry-run --remote
-      - name: ბაზის მიგრაციები
-        if: steps.secrets-check.outputs.has_secrets == 'true'
-        run: supabase db push --yes --remote
-      - name: ფუნქციების საიდუმლოებები
-        if: steps.secrets-check.outputs.has_secrets == 'true'
-        run: |
-          args=("BITRIX_WEBHOOK_URL=$BITRIX_WEBHOOK_URL" "SYNC_SECRET=$SYNC_SECRET")
-          [ -n "$SITE_URL" ] && args+=("SITE_URL=$SITE_URL")
-          supabase secrets set --yes "${args[@]}"
+      # CLI 3.6.0 იღებს --project-ref-ს და აფრთხილებს, რომ v4-ში --remote=<ref> სჭირდება.
+      # --use-api Docker-ს არ იყენებს და '../_shared/*.ts' იმპორტს თავად რთავს.
       - name: Edge ფუნქციები
-        if: steps.secrets-check.outputs.has_secrets == 'true'
         run: |
-          supabase functions deploy admin-users --no-verify-jwt --yes
-          supabase functions deploy bitrix-sync --no-verify-jwt --yes
-      - name: განთავსების შემოწმება
-        if: steps.secrets-check.outputs.has_secrets == 'true'
-        run: |
-          python3 - << 'PY'
-          import json, os, re, subprocess, sys
-
-          def run(args):
-              print("+ " + " ".join(args), flush=True)
-              proc = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-              if proc.stdout:
-                  print(proc.stdout, end="" if proc.stdout.endswith("\n") else "\n")
-              if proc.stderr:
-                  print(proc.stderr, end="" if proc.stderr.endswith("\n") else "\n", file=sys.stderr)
-              if proc.returncode != 0:
-                  print(f"::error::{' '.join(args)} დასრულდა კოდით {proc.returncode}")
-                  sys.exit(proc.returncode)
-              return proc.stdout
-
-          def fail(message):
-              print(f"::error::{message}")
-              sys.exit(1)
-
-          def migration_rows(text):
-              rows = []
-              for line in text.splitlines():
-                  if "|" not in line:
-                      continue
-                  cells = [c.strip().strip("`").strip() for c in line.split("|")]
-                  if len(cells) < 2:
-                      continue
-                  local, remote = cells[0], cells[1]
-                  if local.lower() == "local" or remote.lower() == "remote":
-                      continue
-                  if re.fullmatch(r"-+", local) or re.fullmatch(r"-+", remote):
-                      continue
-                  if not local and not remote:
-                      continue
-                  rows.append((local, remote))
-              return rows
-
-          def local_versions():
-              versions = []
-              for name in os.listdir("supabase/migrations"):
-                  if not name.endswith(".sql"):
-                      continue
-                  version = name[:-4].split("_", 1)[0]
-                  if not version.isdigit():
-                      fail(f"მიგრაციის ფაილის ვერსია არ იკითხება: {name}")
-                  versions.append(version)
-              return sorted(versions)
-
-          def check_migrations(text, expected):
-              rows = migration_rows(text)
-              if not rows:
-                  fail("supabase migration list-მა ლოკალური/რიმოუთ მიგრაციების ცხრილი არ დააბრუნა")
-              mismatched = [f"local={local or '—'} remote={remote or '—'}" for local, remote in rows if local != remote or not local]
-              if mismatched:
-                  fail("ლოკალური და რიმოუთ მიგრაციები არ ემთხვევა: " + "; ".join(mismatched))
-              listed = sorted(local for local, _remote in rows)
-              if listed != expected:
-                  fail(
-                      "migration list არ ემთხვევა supabase/migrations ფაილებს. "
-                      f"ცხრილი={listed} ფაილები={expected}"
-                  )
-              print(f"მიგრაციები ემთხვევა ({len(listed)})")
-
-          def check_deals_safe(text):
-              start = min([i for i in (text.find("["), text.find("{")) if i >= 0], default=-1)
-              if start < 0:
-                  fail("public.deals_safe შემოწმების პასუხი JSON არ არის")
-              try:
-                  payload = json.loads(text[start:])
-              except json.JSONDecodeError as exc:
-                  fail(f"public.deals_safe შემოწმების JSON ვერ წაიკითხა: {exc}")
-              if isinstance(payload, dict):
-                  payload = payload.get("rows", payload.get("data"))
-              if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
-                  fail("public.deals_safe შემოწმებამ სტრიქონი არ დააბრუნა")
-              value = payload[0].get("deals_safe")
-              if value is None or str(value).strip().lower() in {"", "null"}:
-                  fail("public.deals_safe ბაზაში არ მოიძებნა (to_regclass დააბრუნა null)")
-              print(f"public.deals_safe არსებობს: {value}")
-
-          def check_functions(text):
-              header = None
-              found = {}
-              for line in text.splitlines():
-                  if "|" not in line:
-                      continue
-                  cells = [c.strip() for c in line.split("|")]
-                  if header is None:
-                      if "SLUG" in cells and "STATUS" in cells:
-                          header = (cells.index("SLUG"), cells.index("STATUS"))
-                      continue
-                  slug_i, status_i = header
-                  if len(cells) <= max(slug_i, status_i):
-                      continue
-                  slug, status = cells[slug_i], cells[status_i]
-                  if not slug or re.fullmatch(r"-+", slug):
-                      continue
-                  found[slug] = status
-              if header is None:
-                  fail("supabase functions list-ის ცხრილში SLUG/STATUS სვეტები არ ჩანს")
-              problems = []
-              for name in ("admin-users", "bitrix-sync"):
-                  status = found.get(name)
-                  if status != "ACTIVE":
-                      problems.append(f"{name}={status or 'არ ჩანს'}")
-              if problems:
-                  fail("Edge ფუნქციები არ არის ACTIVE: " + ", ".join(problems))
-              print("Edge ფუნქციები ACTIVEა: admin-users, bitrix-sync")
-
-          check_migrations(run(["supabase", "migration", "list", "--remote"]), local_versions())
-          check_deals_safe(run([
-              "supabase", "db", "query", "--read-only", "--remote", "--agent=no", "-o", "json",
-              "select to_regclass('public.deals_safe') as deals_safe;",
-          ]))
-          check_functions(run(["supabase", "functions", "list"]))
-          PY
+          supabase functions deploy admin-users --project-ref ejanfjdxiqvvzqlvlppy --use-api --no-verify-jwt --yes
+          supabase functions deploy bitrix-sync --project-ref ejanfjdxiqvvzqlvlppy --use-api --no-verify-jwt --yes
+      - name: განთავსებული ვერსიები
+        run: supabase functions list --project-ref ejanfjdxiqvvzqlvlppy
 
   pages:
     needs: [changes, supabase]

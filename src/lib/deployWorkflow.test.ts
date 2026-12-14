@@ -1,7 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /** GitHub job conclusion. `skipped` is not a success, including for an ancestor. */
@@ -469,37 +467,25 @@ function publishDecision(files: string[], supabase: JobResult): { pages: boolean
   });
 }
 
-const REQUIRED_SECRET_NAMES = [
-  "SUPABASE_ACCESS_TOKEN",
-  "SUPABASE_PROJECT_REF",
+const PROJECT_REF = "ejanfjdxiqvvzqlvlppy";
+
+const DEPLOY_COMMANDS = [
+  `supabase functions deploy admin-users --project-ref ${PROJECT_REF} --use-api --no-verify-jwt --yes`,
+  `supabase functions deploy bitrix-sync --project-ref ${PROJECT_REF} --use-api --no-verify-jwt --yes`,
+];
+
+const REMOVED_COMMANDS = [
+  "supabase link",
+  "supabase db push",
+  "supabase secrets set",
+  "supabase migration list",
+  "supabase db query",
   "SUPABASE_DB_PASSWORD",
+  "SUPABASE_PROJECT_REF",
   "BITRIX_WEBHOOK_URL",
   "SYNC_SECRET",
-] as const;
-
-const PRESENT_SECRETS: Record<string, string> = {
-  SUPABASE_ACCESS_TOKEN: "token",
-  PROJECT_REF: "ref",
-  SUPABASE_DB_PASSWORD: "password",
-  BITRIX_WEBHOOK_URL: "https://crm.example/rest/1/code/",
-  SYNC_SECRET: "sync-secret",
-};
-
-const HAS_SECRETS_IF = "steps.secrets-check.outputs.has_secrets == 'true'";
-
-const CLI_COMMANDS = [
-  "actions/checkout@v4",
-  "supabase/setup-cli@v1",
-  "version: 3.6.0",
-  'supabase link --project-ref "$PROJECT_REF"',
-  "supabase db push --dry-run --remote",
-  "supabase db push --yes --remote",
-  'supabase secrets set --yes "${args[@]}"',
-  "supabase functions deploy admin-users --no-verify-jwt --yes",
-  "supabase functions deploy bitrix-sync --no-verify-jwt --yes",
-  '["supabase", "migration", "list", "--remote"]',
-  '"supabase", "db", "query", "--read-only", "--remote", "--agent=no", "-o", "json"',
-  '["supabase", "functions", "list"]',
+  "has_secrets",
+  "secrets-check",
 ];
 
 function stepScript(jobName: string, stepName: string): string {
@@ -527,157 +513,74 @@ function supabaseSteps(): string[] {
   return block.slice(stepsAt).split(/\n(?=      - )/).slice(1);
 }
 
-function stepIfLine(step: string): string | null {
-  const match = step.match(/^        if:\s*(.+)\s*$/m);
-  return match ? match[1].trim() : null;
+function runTokenCheck(token: string): { status: number; stdout: string; stderr: string } {
+  const script = stepScript("supabase", "SUPABASE_ACCESS_TOKEN-ის შემოწმება");
+  const result = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    encoding: "utf8",
+    env: {
+      PATH: "/usr/bin:/bin",
+      HOME: "/tmp",
+      SUPABASE_ACCESS_TOKEN: token,
+    },
+  });
+  return {
+    status: result.status ?? -1,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
 }
 
-/** Step `if` is false when `has_secrets` is false, so the CLI steps are skipped. */
-function cliStepWouldRun(step: string, hasSecrets: boolean): boolean {
-  const line = stepIfLine(step);
-  if (line == null) return true;
-  const inner = line.replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "").trim();
-  const match = inner.match(/^steps\.secrets-check\.outputs\.has_secrets == '(true|false)'$/);
-  if (!match) throw new Error(`unexpected CLI if: ${line}`);
-  return String(hasSecrets) === match[1];
-}
-
-function warnedSecrets(stdout: string): string[] {
-  const line = stdout.split("\n").find((item) => item.includes("::warning::"));
-  if (!line) return [];
-  const match = line.match(/აკლია Secrets: ([^.]+)\./);
-  if (!match) throw new Error(`warning did not list secrets: ${line}`);
-  return match[1].split(", ").map((name) => name.trim());
-}
-
-function runSecretsCheck(values: Record<string, string>): {
-  status: number;
-  stdout: string;
-  stderr: string;
-  hasSecrets: string;
-} {
-  const script = stepScript("supabase", "Secrets-ის შემოწმება");
-  const dir = mkdtempSync(join(tmpdir(), "deploy-secrets-"));
-  const outputPath = join(dir, "github_output");
-  try {
-    const result = spawnSync("/bin/bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
-      encoding: "utf8",
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: "/tmp",
-        GITHUB_OUTPUT: outputPath,
-        SUPABASE_ACCESS_TOKEN: values.SUPABASE_ACCESS_TOKEN ?? "",
-        PROJECT_REF: values.PROJECT_REF ?? "",
-        SUPABASE_DB_PASSWORD: values.SUPABASE_DB_PASSWORD ?? "",
-        BITRIX_WEBHOOK_URL: values.BITRIX_WEBHOOK_URL ?? "",
-        SYNC_SECRET: values.SYNC_SECRET ?? "",
-      },
-    });
-    let output = "";
-    try {
-      output = readFileSync(outputPath, "utf8");
-    } catch {
-      output = "";
-    }
-    return {
-      status: result.status ?? -1,
-      stdout: result.stdout ?? "",
-      stderr: result.stderr ?? "",
-      hasSecrets: output.match(/^has_secrets=(.*)$/m)?.[1] ?? "",
-    };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-describe("Supabase Secrets", () => {
-  const secretsScript = stepScript("supabase", "Secrets-ის შემოწმება");
+describe("Edge ფუნქციების გამოქვეყნება", () => {
+  const guard = stepScript("supabase", "SUPABASE_ACCESS_TOKEN-ის შემოწმება");
   const steps = supabaseSteps();
-  const cliSteps = steps.slice(1);
+  const block = jobBlock("supabase");
 
-  it("შემოწმება პირველი ნაბიჯია და CLI-ს exit 1 აღარ აქვს", () => {
-    expect(steps[0]).toContain("id: secrets-check");
-    expect(stepIfLine(steps[0])).toBeNull();
-    expect(cliSteps).toHaveLength(8);
-    expect(secretsScript).toContain("::warning::");
-    expect(secretsScript).not.toContain("::error::");
-    expect(secretsScript).not.toMatch(/\bexit\s+1\b/);
-    expect(secretsScript).toContain('echo "has_secrets=false" >> "$GITHUB_OUTPUT"');
-    expect(secretsScript).toContain('echo "has_secrets=true" >> "$GITHUB_OUTPUT"');
-    expect(jobBlock("supabase")).not.toContain("continue-on-error");
-    expect(cliSteps[cliSteps.length - 1]).toContain("sys.exit(1)");
+  it("ცარიელი ტოკენი ხმამაღლა ჩავარდება და CLI ჩუმად არ გამოტოვება", () => {
+    expect(steps[0]).toContain("name: SUPABASE_ACCESS_TOKEN-ის შემოწმება");
+    expect(steps[0]).not.toMatch(/^\s+if:/m);
+    expect(guard).toContain("::error::");
+    expect(guard).toContain("SUPABASE_ACCESS_TOKEN");
+    expect(guard).toMatch(/\bexit\s+1\b/);
+    expect(guard).not.toContain("::warning::");
+    expect(guard).not.toContain("has_secrets");
+    expect(block).not.toContain("continue-on-error");
+    const ran = runTokenCheck("");
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain("::error::SUPABASE_ACCESS_TOKEN ცარიელია");
+    expect(ran.stdout).not.toContain("::warning::");
+    expect(ran.stderr).toBe("");
   });
 
-  it("ხუთივე Secret აკლია — გაფრთხილება, CLI გამოტოვება, job არ ჩავარდება და საიტი ქვეყნდება", () => {
-    const ran = runSecretsCheck({});
-    expect({ status: ran.status, stderr: ran.stderr }).toMatchObject({ status: 0, stderr: "" });
-    expect(ran.stdout).toContain("::warning::");
-    expect(ran.stdout).not.toContain("::error::");
-    expect(warnedSecrets(ran.stdout)).toEqual([...REQUIRED_SECRET_NAMES]);
-    expect(ran.hasSecrets).toBe("false");
-    expect(cliSteps.map((step) => cliStepWouldRun(step, false))).toEqual(cliSteps.map(() => false));
-    expect(
-      decide({
-        name: "secrets missing",
-        changes: "success",
-        supabase: "success",
-        frontend: true,
-        pages: true,
-        deploy: true,
-      }),
-    ).toEqual({ pages: true, deploy: true });
-  });
-
-  it("ნაწილი აკლია — გაფრთხილება მხოლოდ ნაკლულ სახელებს ჩამოთვლის და CLI გამოტოვება", () => {
-    const ran = runSecretsCheck({
-      SUPABASE_ACCESS_TOKEN: "token",
-      PROJECT_REF: "ref",
-      SUPABASE_DB_PASSWORD: "password",
-    });
-    expect(ran.status).toBe(0);
-    expect(warnedSecrets(ran.stdout)).toEqual(["BITRIX_WEBHOOK_URL", "SYNC_SECRET"]);
-    expect(ran.hasSecrets).toBe("false");
-    expect(cliSteps.map((step) => cliStepWouldRun(step, false))).toEqual(cliSteps.map(() => false));
-
-    const onlyProject = runSecretsCheck({
-      ...PRESENT_SECRETS,
-      PROJECT_REF: "",
-    });
-    expect(onlyProject.status).toBe(0);
-    expect(warnedSecrets(onlyProject.stdout)).toEqual(["SUPABASE_PROJECT_REF"]);
-    expect(onlyProject.hasSecrets).toBe("false");
-  });
-
-  it("ხუთივე Secret დგას — CLI ნაბიჯები უცვლელად ეშვება", () => {
-    const ran = runSecretsCheck(PRESENT_SECRETS);
-    expect({ status: ran.status, stderr: ran.stderr, stdout: ran.stdout }).toMatchObject({
+  it("ტოკენი რომ დგას, შემოწმება გადის და მხოლოდ ორი ფუნქცია იტვირთება", () => {
+    const ran = runTokenCheck("token");
+    expect({ status: ran.status, stderr: ran.stderr, stdout: ran.stdout }).toEqual({
       status: 0,
       stderr: "",
       stdout: "",
     });
-    expect(ran.hasSecrets).toBe("true");
-    expect(warnedSecrets(ran.stdout)).toEqual([]);
-    expect(cliSteps).toHaveLength(8);
-    expect(cliSteps.map((step) => stepIfLine(step))).toEqual(cliSteps.map(() => HAS_SECRETS_IF));
-    expect(cliSteps.map((step) => cliStepWouldRun(step, true))).toEqual(cliSteps.map(() => true));
-    const commands = cliSteps.join("\n");
-    for (const command of CLI_COMMANDS) expect(commands).toContain(command);
-    expect(jobIf(jobBlock("supabase"))).toBe(
+    expect(steps.map((step) => /^\s+if:/m.test(step))).toEqual(steps.map(() => false));
+    expect(block).toContain("actions/checkout@v4");
+    expect(block).toContain("supabase/setup-cli@v1");
+    expect(block).toContain("version: 3.6.0");
+    expect(block).toContain(`secrets.SUPABASE_ACCESS_TOKEN`);
+    for (const command of DEPLOY_COMMANDS) expect(block).toContain(command);
+    expect(block).toContain(`supabase functions list --project-ref ${PROJECT_REF}`);
+    expect(block).not.toContain("functions deploy _shared");
+    for (const command of REMOVED_COMMANDS) expect(block).not.toContain(command);
+    expect(jobIf(block)).toBe(
       "github.event_name == 'workflow_dispatch' || needs.changes.outputs.supabase == 'true'",
     );
   });
 
-  it("supabase და ფრონტი ერთად შეიცვალა, Secrets აკლია — საიტი მაინც ქვეყნდება", () => {
+  it("supabase შეიცვალა და ტოკენი ცარიელია — job ჩავარდება და საიტი არ ქვეყნდება", () => {
     const files = [
-      "supabase/migrations/20261213000002_deals_safe_defective_contracts.sql",
+      "supabase/functions/bitrix-sync/index.ts",
       "src/pages/sales/DefectiveContracts.tsx",
     ];
     expect(changesOutputs(files)).toEqual({ supabase: true, frontend: true, workflow: false });
-    const ran = runSecretsCheck({});
-    expect(ran.status).toBe(0);
-    expect(ran.hasSecrets).toBe("false");
-    expect(publishDecision(files, "success")).toEqual({ pages: true, deploy: true });
+    expect(runTokenCheck("").status).toBe(1);
     expect(publishDecision(files, "failure")).toEqual({ pages: false, deploy: false });
+    expect(publishDecision(files, "success")).toEqual({ pages: true, deploy: true });
   });
 });
 
