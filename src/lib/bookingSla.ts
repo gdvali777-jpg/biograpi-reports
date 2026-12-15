@@ -3,6 +3,7 @@ import {
   bookingCommentText,
   bookingFacts,
   displayPersonName,
+  isBookedStage,
   medianNumber,
   SLA_STATUS_LABEL,
   tbilisiDay,
@@ -23,6 +24,10 @@ export type BookingRow = BookingFacts & {
   stageId: string;
   reservationDeadline: string | null;
   commentStored: string | null;
+  /** მიმდინარე უწყვეტი ჯავშნის სერიის დასაწყისი. დღეების რაოდენობა ამით არ ითვლება. */
+  streakStart: string | null;
+  /** booking_sla:<deal_id>:<თბილისის დღე>. დღეების რაოდენობა გასაღებში არ შედის. */
+  key: string;
 };
 
 export type BookingNotice = {
@@ -33,7 +38,55 @@ export type BookingNotice = {
   stageName: string;
   days: number;
   manager: string;
+  streakStart: string | null;
+  key: string;
 };
+
+const NOTIFICATION_KEY_RE = /^[a-z][a-z0-9_]*(:[A-Za-z0-9_.-]+)+$/;
+
+function stampMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00+04:00`) : Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function inSalesPipeline(row: HistoryStamp): boolean {
+  return row.category_id == null || row.category_id === 0;
+}
+
+/**
+ * მიმდინარე უწყვეტი ჯავშნის დასაწყისი: Pipeline 0-ის ბოლო არაჯავშნის ეტაპის შემდეგ
+ * ყველაზე ადრეული დაჯავშნილი ეტაპი. ისტორია არ არის → booked_at.
+ * სამ დაჯავშნილ ეტაპს შორის გადასვლა სერიას არ წყვეტს.
+ */
+export function bookingStreakStart(history: HistoryStamp[], bookedAt: string | null): string | null {
+  const rows = history.filter(inSalesPipeline);
+  if (!rows.length) return bookedAt;
+  let latestNonBooked: number | null = null;
+  for (const row of rows) {
+    if (isBookedStage(row.stage_id)) continue;
+    const at = stampMs(row.created_time);
+    if (at === null) continue;
+    if (latestNonBooked === null || at > latestNonBooked) latestNonBooked = at;
+  }
+  let earliest: { at: string; t: number } | null = null;
+  for (const row of rows) {
+    if (!isBookedStage(row.stage_id)) continue;
+    const at = stampMs(row.created_time);
+    if (at === null) continue;
+    if (latestNonBooked !== null && at <= latestNonBooked) continue;
+    if (!earliest || at < earliest.t) earliest = { at: row.created_time, t: at };
+  }
+  return earliest?.at ?? bookedAt;
+}
+
+/** სტაბილური გასაღები. დღეების რაოდენობა არ შედის, ამიტომ იგივე სერია წაუკითხავად აღარ ბრუნდება. */
+export function notificationKey(dealId: number, streakStart: string | null | undefined): string {
+  const day = streakStart ? tbilisiDay(streakStart) : "";
+  const key = day ? `booking_sla:${dealId}:${day}` : `booking_sla:${dealId}:nodate`;
+  if (key.length > 120 || !NOTIFICATION_KEY_RE.test(key)) return `booking_sla:${dealId}:nodate`;
+  return key;
+}
 
 export function buildBookingRows(
   data: Pick<SalesData, "deals" | "history" | "stages" | "settings">,
@@ -51,20 +104,24 @@ export function buildBookingRows(
   const rows: BookingRow[] = [];
   for (const deal of data.deals) {
     if ((deal.category_id ?? 0) !== 0) continue;
+    const dealHistory = history.get(deal.id) ?? [];
     const facts = bookingFacts({
       categoryId: deal.category_id,
       stageId: deal.stage_id,
       bookedAt: deal.booked_at,
       bookingComment: deal.booking_comment,
-      history: history.get(deal.id) ?? [],
+      history: dealHistory,
       dateModify: deal.date_modify,
       stageName: (id) => stages.get(id)?.name ?? id,
       stageSemantics: (id) => stages.get(id)?.semantics ?? null,
       now,
     });
     if (!facts.active && !facts.bookedAt) continue;
+    const streakStart = bookingStreakStart(dealHistory, facts.bookedAt);
     rows.push({
       ...facts,
+      streakStart,
+      key: notificationKey(deal.id, streakStart),
       id: deal.id,
       project: normalizeProject(deal.project_raw, data.settings.project_aliases),
       floor: deal.floor,
@@ -104,6 +161,8 @@ export function bookingBreachNotices(rows: BookingRow[]): BookingNotice[] {
       stageName: row.stageName,
       days: row.daysInBooking as number,
       manager: row.manager,
+      streakStart: row.streakStart,
+      key: row.key,
     }))
     .sort((a, b) => b.days - a.days || a.id - b.id);
 }

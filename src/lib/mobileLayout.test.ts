@@ -71,6 +71,14 @@ describe("მობილური 390 სტილები", () => {
     expect(css).toContain("Noto Sans Georgian");
   });
 
+  it("ზარის ჩანართები 860px-ის ბლოკშია და პანელი ეკრანის კიდეს არ სცდება", () => {
+    const mobile = mobileBlocks();
+    expect(mobile).toContain(".bell-tabs");
+    expect(mobile).toContain(".bell-panel");
+    expect(mobile).toContain("min(420px, calc(100vw - 24px))");
+    expect(mobile).toContain("right: 0");
+  });
+
   it("აპი მობილურ ჰედერს და დახურვას ნავიგაციაზე იყენებს", () => {
     expect(app).toContain("mobile-logo");
     expect(app).toContain("menu-btn");
