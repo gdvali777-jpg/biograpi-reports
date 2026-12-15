@@ -179,7 +179,10 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-let cache: { at: number; key: string; p: Promise<SalesData> } | null = null;
+/** მეხსიერების ქეში რამდენიმე პერიოდზე (LRU, MEMO_KEYS ჩანაწერი): შეტყობინებების ზარი (მიმდინარე თვე)
+ *  და გაყიდვების გვერდი (სხვა პერიოდი) ერთმანეთს აღარ აძევებს. `cache = null` მთლიანად ასუფთავებს. */
+let cache: Map<string, { at: number; p: Promise<SalesData> }> | null = null;
+const MEMO_KEYS = 4;
 let accessSeen = "";
 let purgedLegacy = false;
 
@@ -210,10 +213,17 @@ export const api = {
     if (isDemo) return Promise.resolve(demo());
     return (async () => {
       const key = `${await salesCacheKey()}:${rangeToken(query)}`;
-      if (!force && cache && cache.key === key && Date.now() - cache.at < 120_000) return cache.p;
+      const hit = cache?.get(key);
+      if (!force && hit && Date.now() - hit.at < 120_000) {
+        cache!.delete(key); cache!.set(key, hit); // LRU: ბოლოს გამოყენებული ბოლოში
+        return hit.p;
+      }
       const p = api._loadSales(force, key, query);
-      cache = { at: Date.now(), key, p };
-      p.catch(() => { if (cache?.p === p) cache = null; });
+      if (!cache) cache = new Map();
+      cache.delete(key);
+      cache.set(key, { at: Date.now(), p });
+      while (cache.size > MEMO_KEYS) cache.delete(cache.keys().next().value as string);
+      p.catch(() => { if (cache?.get(key)?.p === p) cache.delete(key); });
       return p;
     })();
   },
