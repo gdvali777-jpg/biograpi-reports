@@ -19,3 +19,30 @@ jobs:
         env:
           # PR builds keep ?demo for screenshots. Production Pages sets this false.
           VITE_ENABLE_DEMO: "true"
+
+  # Edge Functions-ს tsconfig (მხოლოდ src) არ ამოწმებს — აქ Deno თავად ამოწმებს ტიპებს.
+  edge-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Functions — ტიპების შემოწმება
+        # root-ის package.json Vite-ისაა; Deno npm: იმპორტებს საკუთარი ქეშიდან იღებს, როგორც Supabase-ზე.
+        env:
+          DENO_NO_PACKAGE_JSON: "1"
+        run: deno check supabase/functions/admin-users/index.ts supabase/functions/bitrix-sync/index.ts
+
+  # ყველა მიგრაცია ცარიელ ლოკალურ Supabase-ზე (Docker). ცოცხალ ბაზას არ ეხება.
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - name: მიგრაციები ცარიელ ბაზაზე
+        run: supabase db start
+      - name: SQL lint (მხოლოდ შეცდომები)
+        run: supabase db lint --local --level error

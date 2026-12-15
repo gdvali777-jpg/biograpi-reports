@@ -335,7 +335,7 @@ async function phaseMeta(db: any, cats: number[]) {
       m.field_code = hit?.code ?? null;
     }
   }
-  const byKey = new Map((fmap ?? []).map((m: any) => [m.key, m]));
+  const byKey = new Map<string, any>((fmap ?? []).map((m: any) => [m.key, m]));
   for (const [alias, primary] of FIELD_ALIASES) {
     const row = byKey.get(alias);
     const source = byKey.get(primary);
