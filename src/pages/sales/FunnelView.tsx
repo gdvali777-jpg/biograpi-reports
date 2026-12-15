@@ -49,7 +49,7 @@ export function FunnelView() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="card">
-        <h3>საერთო ფანელი</h3>
+        <h3>საერთო ძაბრი</h3>
         <div className="sub">ლიდები, აქტიური და დაჯავშნილი — პერიოდში შექმნილი გარიგებები, რომლებმაც ოდესმე მიაღწიეს ამ ეტაპს (ან შემდეგს). კონტრაქტი — გაყიდვები ხელშეკრულების გაფორმების თარიღით, ეტაპები: გადასამოწმებელი ხელშეკრულება, დახარვეზებული ხელშეკრულება, გადამოწმებული/პირველი ტრანში, დასრულება.</div>
         {steps.map((s, i) => (
           <div className="funnel-row" key={s.label}>
@@ -65,7 +65,7 @@ export function FunnelView() {
 
       <div className="card">
         <div className="row" style={{ marginBottom: 10 }}>
-          <h3>ფანელი ჭრილში</h3>
+          <h3>ძაბრი ჭრილში</h3>
           <span className="spacer" />
           {canExport(profile) && <button className="btn sm" onClick={exportCsv}>CSV ექსპორტი</button>}
         </div>
