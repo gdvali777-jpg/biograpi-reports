@@ -1140,3 +1140,15 @@ export function bitrixSaysNotFound(err: { error?: unknown; error_description?: u
   if (!err) return false;
   return /not\s*found/i.test(`${err.error ?? ""} ${err.error_description ?? ""}`);
 }
+
+/**
+ * Bitrix-ის პორტალის მისამართი ბმულებისთვის. app_settings.bitrix_portal_url-ს ადმინი წერს, ამიტომ href-ში
+ * მხოლოდ დაშვებული მისამართი ჩაიწერება (javascript: და სხვა დომენი — არა). ბაზაშიც იგივე CHECK დგას.
+ */
+export const BITRIX_PORTAL_DEFAULT = "https://crm.biograpi.ge";
+/** ახალი მისამართი აქაც და ბაზის CHECK-შიც (app_settings_bitrix_portal_url_check) უნდა დაემატოს. */
+export const BITRIX_PORTAL_ALLOWED: readonly string[] = [BITRIX_PORTAL_DEFAULT];
+export function safeBitrixPortal(url: unknown): string {
+  const s = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
+  return BITRIX_PORTAL_ALLOWED.includes(s.toLowerCase()) ? s.toLowerCase() : BITRIX_PORTAL_DEFAULT;
+}

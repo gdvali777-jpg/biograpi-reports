@@ -3,7 +3,7 @@ import { fmtWork } from "../../lib/worktime";
 import { fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtNum } from "../../lib/format";
 import { GROUP_LABEL } from "../../lib/types";
 import { useAuth } from "../../auth";
-import { displayPersonName, displayPersonalId, productTypeLabel } from "../../lib/domain";
+import { displayPersonName, displayPersonalId, productTypeLabel, safeBitrixPortal } from "../../lib/domain";
 import { projectColor } from "../../lib/brand";
 import { Drawer } from "../../components/ui";
 
@@ -12,7 +12,7 @@ export function DealDrawer({ id, onClose }: { id: number; onClose: () => void })
   const { profile } = useAuth();
   const d = all.find((x) => x.id === id);
   if (!d) return null;
-  const portal = (data.settings.bitrix_portal_url || "https://crm.biograpi.ge").replace(/\/$/, "");
+  const portal = safeBitrixPortal(data.settings.bitrix_portal_url);
   return (
     <Drawer onClose={onClose}>
       <div className="row" style={{ marginBottom: 6 }}>

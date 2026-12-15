@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { useAuth } from "../../auth";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 import { Kpi } from "../../components/ui";
-import { canViewPii, displayPersonName } from "../../lib/domain";
+import { canViewPii, displayPersonName, safeBitrixPortal } from "../../lib/domain";
 import {
   AGING_RED_MINUTES,
   DefectiveRow,
@@ -31,7 +31,7 @@ export function DefectiveContracts() {
   const [sourceKeys, setSourceKeys] = useState<string[]>([]);
   const [day, setDay] = useState<string | null>(null);
   const now = useMemo(() => Date.now(), [all, data.history, cal]);
-  const portal = (data.settings.bitrix_portal_url || "https://crm.biograpi.ge").replace(/\/$/, "");
+  const portal = safeBitrixPortal(data.settings.bitrix_portal_url);
 
   const universe = useMemo(() => buildDefectiveContracts({
     deals: all,
