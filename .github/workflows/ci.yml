@@ -29,6 +29,9 @@ jobs:
         with:
           deno-version: v2.x
       - name: Edge Functions — ტიპების შემოწმება
+        # root-ის package.json Vite-ისაა; Deno npm: იმპორტებს საკუთარი ქეშიდან იღებს, როგორც Supabase-ზე.
+        env:
+          DENO_NO_PACKAGE_JSON: "1"
         run: deno check supabase/functions/admin-users/index.ts supabase/functions/bitrix-sync/index.ts
 
   # ყველა მიგრაცია ცარიელ ლოკალურ Supabase-ზე (Docker). ცოცხალ ბაზას არ ეხება.
