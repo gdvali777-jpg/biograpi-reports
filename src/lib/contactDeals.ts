@@ -1,5 +1,6 @@
 import { normalizeProject } from "./brand";
 import { fmtDate, localDay } from "./format";
+import { safeBitrixPortal } from "./domain";
 
 /** RP-42 „კონტაქტის გარიგებები“ — RPC contact_deals_report(p_from, p_to)-ის ტიპები და სუფთა ლოგიკა. */
 
@@ -297,7 +298,7 @@ export function stagePillClass(stageId: string, triggerIds: readonly string[] = 
 }
 
 export function bitrixDealUrl(portal: string, dealId: number): string {
-  return `${(portal || "https://crm.biograpi.ge").replace(/\/$/, "")}/crm/deal/details/${dealId}/`;
+  return `${safeBitrixPortal(portal)}/crm/deal/details/${dealId}/`;
 }
 
 /** ბრტყელი CSV: ერთი სტრიქონი = კონტაქტი × გარიგება. სახელი მხოლოდ PII-ით, სხვაგან „კონტაქტი #ID“. */
