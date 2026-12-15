@@ -10,7 +10,7 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -556,8 +556,26 @@ async function runSync(db: any, trigger: string, force: boolean) {
       }
       // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
       persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
-      st.phase = "done";
-      await save("done", `${st.stats.deals} გარიგება, ${st.stats.history} ისტორიის ჩანაწერი`);
+      // კვირაში ერთხელ: Bitrix-ში წაშლილი გარიგებების შემოწმება (იხ. phaseReconcile).
+      st.phase = reconcileDue(persist.reconcile_at) ? "reconcile" : "done";
+      if (st.phase === "reconcile") st.rc = { cursor: 0, checked: 0, candidates: [], deleted: [] };
+      await save();
+    }
+
+    if (st.phase === "reconcile" && !outOfTime()) {
+      // შეცდომა მთავარ სინქრონიზაციას არ აჩერებს: ამ კვირის შემოწმება მომდევნო ღამით განმეორდება.
+      try {
+        if (await phaseReconcile(db, st, persist, outOfTime)) st.phase = "done";
+      } catch (e) {
+        persist.reconcile_note = `შემოწმება შეწყდა: ${safeMsg(e)}`;
+        st.phase = "done";
+      }
+      if (st.phase !== "done") await save();
+    }
+
+    if (st.phase === "done") {
+      const archived = st.stats.archived ? ` · ${st.stats.archived} Bitrix-ში წაშლილი გარიგება დაარქივდა` : "";
+      await save("done", `${st.stats.deals} გარიგება, ${st.stats.history} ისტორიის ჩანაწერი${archived}`);
       await setState(db, "lock", { until: null });
       return { done: true, stats: st.stats, history_mode: persist.history_mode };
     }
@@ -569,6 +587,76 @@ async function runSync(db: any, trigger: string, force: boolean) {
     await setState(db, "lock", { until: null });
     throw e;
   }
+}
+
+/**
+ * Bitrix-ში წაშლილი გარიგებები → public.deals_deleted (archive_deleted_deals RPC). true = დასრულდა.
+ * 1) ბაზის გარიგებები ID-ით, 2500-ობით; Bitrix-ს ეკითხება ერთი batch-ით (50 × crm.deal.list, თითოში 50 ID).
+ * 2) რაც Bitrix-მა არ დააბრუნა — კანდიდატია. თუ კანდიდატი ზედმეტად ბევრია (reconcileTooMany), არაფერი არქივდება.
+ * 3) თითო კანდიდატი crm.deal.get-ით მოწმდება; არქივდება მხოლოდ ის, რაზეც Bitrix „Not found“-ს ამბობს.
+ * მიგრაცია (archive_deleted_deals) თუ ჯერ არ არის, შემოწმება ჩუმად გამოტოვდება და მომდევნო ღამით ისევ ცდის.
+ */
+async function phaseReconcile(db: any, st: any, persist: any, outOfTime: () => boolean): Promise<boolean> {
+  const rc = st.rc ?? (st.rc = { cursor: 0, checked: 0, candidates: [], deleted: [] });
+  if (!rc.ready) {
+    const probe = await db.rpc("archive_deleted_deals", { p_ids: [] });
+    if (probe.error) { persist.reconcile_note = "archive_deleted_deals ჯერ არ არის ბაზაში — შემოწმება გამოტოვდა"; return true; }
+    let cats: number[] = [0];
+    try {
+      const r = await bx("crm.category.list", { entityTypeId: 2 });
+      for (const c of r.result?.categories ?? []) if (Number.isFinite(Number(c.id))) cats.push(Number(c.id));
+    } catch { /* მხოლოდ 0 — კანდიდატებს crm.deal.get მაინც ამოწმებს */ }
+    rc.cats = [...new Set(cats)];
+    rc.ready = true;
+  }
+
+  while (!rc.listed && !outOfTime()) {
+    const { data, error } = await db.from("deals").select("id").gt("id", rc.cursor).order("id").limit(2500);
+    if (error) throw new Error(`deals: ${error.message}`);
+    const ids: number[] = (data ?? []).map((row: any) => Number(row.id));
+    if (!ids.length) { rc.listed = true; break; }
+    const parts = chunk(ids, 50);
+    const cmds: Record<string, string> = {};
+    parts.forEach((part, i) => { cmds[`l${i}`] = cmd("crm.deal.list", { filter: { ID: part, CATEGORY_ID: rc.cats }, select: ["ID"], start: -1 }); });
+    const res = await bxBatch(cmds);
+    const seen = new Set<number>();
+    for (const key of Object.keys(cmds)) for (const d of res[key] ?? []) seen.add(Number(d.ID));
+    for (const id of ids) if (!seen.has(id)) rc.candidates.push(id);
+    rc.cursor = ids[ids.length - 1];
+    rc.checked += ids.length;
+    if (ids.length < 2500) rc.listed = true;
+    await setState(db, "cycle", st);
+  }
+  if (!rc.listed) return false;
+
+  if (reconcileTooMany(rc.candidates.length, rc.checked)) {
+    persist.reconcile_note = `გაჩერდა: ${rc.candidates.length} კანდიდატი ${rc.checked}-დან — ზედმეტად ბევრია, არაფერი დაარქივდა`;
+    persist.reconcile_at = new Date().toISOString();
+    return true;
+  }
+
+  while (rc.candidates.length && !outOfTime()) {
+    const part: number[] = rc.candidates.slice(0, 50);
+    const cmds: Record<string, string> = {};
+    for (const id of part) cmds[`g${id}`] = cmd("crm.deal.get", { id });
+    const data = await bx("batch", { halt: 0, cmd: cmds });
+    const errs = data.result?.result_error ?? {};
+    for (const id of part) if (bitrixSaysNotFound(errs[`g${id}`])) rc.deleted.push(id);
+    rc.candidates = rc.candidates.slice(part.length);
+    await setState(db, "cycle", st);
+  }
+  if (rc.candidates.length) return false;
+
+  let archived = 0;
+  for (const part of chunk(rc.deleted as number[], 500)) {
+    const { data, error } = await db.rpc("archive_deleted_deals", { p_ids: part });
+    if (error) throw new Error(`archive_deleted_deals: ${error.message}`);
+    archived += Number(data ?? 0);
+  }
+  st.stats.archived = archived;
+  persist.reconcile_at = new Date().toISOString();
+  persist.reconcile_note = `${rc.checked} შემოწმდა, ${archived} დაარქივდა`;
+  return true;
 }
 
 /** გარიგებაზე მიბმული 24 სთ / Follow-up ტასკები (BP „24 სთ ტასკი და Follow-up“). საჭიროებს webhook-ზე task უფლებას. */

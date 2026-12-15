@@ -1117,3 +1117,26 @@ export function redactSyncSecrets(text: string, secrets: (string | null | undefi
   }
   return out;
 }
+
+/** წაშლილი გარიგებების კვირეული შემოწმება: ბოლო შემოწმებიდან 7 დღე გავიდა (ან არასდროს ყოფილა). */
+export const RECONCILE_EVERY_DAYS = 7;
+export function reconcileDue(lastAt: string | null | undefined, nowMs: number = Date.now()): boolean {
+  if (!lastAt) return true;
+  const t = Date.parse(lastAt);
+  if (!Number.isFinite(t)) return true;
+  return nowMs - t >= RECONCILE_EVERY_DAYS * 86_400_000;
+}
+
+/**
+ * უსაფრთხოების ზღვარი: თუ ერთ შემოწმებაზე „წაშლილად“ max(100, 2%) გარიგებაზე მეტი გამოდის,
+ * ეს Bitrix-ის ან webhook-ის პრობლემაა და არაფერი არქივდება.
+ */
+export function reconcileTooMany(candidates: number, checked: number): boolean {
+  return candidates > Math.max(100, Math.ceil(checked * 0.02));
+}
+
+/** crm.deal.get-ის შეცდომა ნიშნავს წაშლას მხოლოდ მაშინ, როცა Bitrix პირდაპირ „Not found“-ს ამბობს. */
+export function bitrixSaysNotFound(err: { error?: unknown; error_description?: unknown } | null | undefined): boolean {
+  if (!err) return false;
+  return /not\s*found/i.test(`${err.error ?? ""} ${err.error_description ?? ""}`);
+}
