@@ -16,6 +16,8 @@ export function IdleTimer({ onExpire }: { onExpire: () => void | Promise<void> }
   const [state, setState] = useState<IdleState>({ kind: "active" });
   const lastWrite = useRef(0);
   const done = useRef(false);
+  const expire = useRef(onExpire);
+  expire.current = onExpire;
 
   useEffect(() => {
     const mark = () => {
@@ -31,7 +33,7 @@ export function IdleTimer({ onExpire }: { onExpire: () => void | Promise<void> }
       setState((prev) => (prev.kind === s.kind && (s.kind !== "warn" || (prev.kind === "warn" && prev.secondsLeft === s.secondsLeft)) ? prev : s));
       if (s.kind === "expired" && !done.current) {
         done.current = true;
-        void onExpire();
+        void expire.current();
       }
     };
     EVENTS.forEach((e) => window.addEventListener(e, mark, { passive: true }));
@@ -42,7 +44,7 @@ export function IdleTimer({ onExpire }: { onExpire: () => void | Promise<void> }
       document.removeEventListener("visibilitychange", tick);
       window.clearInterval(id);
     };
-  }, [onExpire]);
+  }, []);
 
   if (state.kind !== "warn") return null;
   const stay = () => { lastWrite.current = Date.now(); writeLastActivity(lastWrite.current); setState({ kind: "active" }); };
