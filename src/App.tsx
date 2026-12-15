@@ -3,6 +3,7 @@ import { AuthProvider, canSee, setDemoUser, useAuth } from "./auth";
 import { go, useRoute } from "./router";
 import { isAuthConfirmPath } from "./lib/authFlow";
 import { isDemo, configured } from "./lib/supabase";
+import { IdleLogout } from "./components/IdleLogout";
 import { demoUsers } from "./lib/demo";
 import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
@@ -24,7 +25,7 @@ const MappingAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ de
 const ScheduleAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.ScheduleAdmin })));
 
 export default function App() {
-  return <AuthProvider><Gate /></AuthProvider>;
+  return <AuthProvider><Gate /><IdleLogout /></AuthProvider>;
 }
 
 function Gate() {
