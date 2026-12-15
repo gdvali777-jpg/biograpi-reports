@@ -157,6 +157,28 @@ describe("ფილტრები", () => {
     const f = { ...NO_FILTERS, flaggedOnly: true };
     expect(filterContacts(all, f).map((x) => x.contact_id)).toEqual([3]);
     expect(filterContacts(all, f, { applyFlag: false })).toHaveLength(3);
+
+    // იგივე შედგენა, რაც ContactDeals.tsx: KPI = contactKpis(filterContacts(..., applyFlag: false)).
+    const kpis = (filters: typeof NO_FILTERS, opts: { from?: string; to?: string } = {}) =>
+      contactKpis(filterContacts(all, filters, { ...opts, applyFlag: false }));
+    const open = kpis(NO_FILTERS);
+    expect(kpis(f)).toEqual(open);
+    expect(open).toMatchObject({ contacts: 3, contracted: 1, flagged: 1 });
+    expect(kpis({ ...f, project: "HISNI" })).toMatchObject({ contacts: 1, contracted: 1, flagged: 0 });
+    expect(kpis({ ...NO_FILTERS, manager: "ბ" }).contacts).toBe(1);
+    expect(kpis({ ...NO_FILTERS, stage: "27" }).contacts).toBe(1);
+
+    const dated = contact(9, [
+      deal({ deal_id: 91, stage_id: "27", stage_at: "2026-11-30T21:00:00Z", manager: "დეკ", project_raw: "HISNI" }),
+      deal({ deal_id: 92, stage_id: "UC_C7O4PK", stage_at: "2026-10-01T10:00:00Z", manager: "ოქტ", project_raw: "SAKENI" }),
+    ], { has_contracted: true, flagged: true });
+    const dec = { from: "2026-12-01", to: "2026-12-31", applyFlag: false as const };
+    const decKpis = (filters: typeof NO_FILTERS) => contactKpis(filterContacts([dated], filters, dec));
+    expect(decKpis({ ...NO_FILTERS, flaggedOnly: true })).toMatchObject({ contacts: 1, contracted: 1, flagged: 1 });
+    expect(decKpis({ ...NO_FILTERS, manager: "დეკ", flaggedOnly: true }).contacts).toBe(1);
+    expect(decKpis({ ...NO_FILTERS, manager: "ოქტ", flaggedOnly: true }).contacts).toBe(0);
+    expect(decKpis({ ...NO_FILTERS, project: "SAKENI", flaggedOnly: true }).contacts).toBe(0);
+    expect(decKpis({ ...NO_FILTERS, project: "HISNI" }).contacts).toBe(1);
   });
 
   it("ფილტრების რაოდენობა ღილაკისთვის", () => {

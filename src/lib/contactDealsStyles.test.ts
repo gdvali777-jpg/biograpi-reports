@@ -9,6 +9,8 @@ describe("კონტაქტის გარიგებები — სტ�
   it("860px-მდე ბარათები, ფილტრები ღილაკის უკან, KPI 2+1", () => {
     expect(cdCss.length).toBeGreaterThan(500);
     expect(css.indexOf("/* ---------------- /RP-42")).toBeGreaterThan(css.indexOf("RP-42 კონტაქტის გარიგებები"));
+    const desktop = cdCss.slice(0, cdCss.indexOf("@media (max-width: 860px)"));
+    expect(desktop).toContain(".cd-filter-btn { display: none; }");
     expect(mobile).toContain(".cd-desktop { display: none; }");
     expect(mobile).toContain(".cd-mobile { display: grid;");
     expect(mobile).toContain(".cd-filters { display: none; }");

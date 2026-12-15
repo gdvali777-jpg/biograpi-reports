@@ -160,6 +160,17 @@ describe("ContactDeals", () => {
     });
     expect(buttons("ფილტრები (")[0].textContent).toBe("ფილტრები (1)");
     expect(mobileHeads().map((b) => b.textContent)).toEqual([expect.stringContaining("კონტაქტი #67890")]);
+    // ეტაპი KPI-ს ცვლის (1 კონტაქტი, 100% გაფორმებული, 0% შესამოწმებელი); ჩიპი ამ რიცხვებს აღარ ცვლის.
+    const kpiCards = () => [...document.querySelectorAll(".cd-kpi")].map((el) => el.textContent ?? "");
+    expect(kpiCards()[1]).toContain("100.0%");
+    expect(kpiCards()[2]).toContain("0.0%");
+    expect(kpiCards()[2]).not.toContain("100.0%");
+    expect(kpiCards()[2]).not.toContain("50.0%");
+    await click(document.querySelector(".cd-chip"));
+    expect(kpiCards()[1]).toContain("100.0%");
+    expect(kpiCards()[2]).toContain("0.0%");
+    expect(kpiCards()[2]).not.toContain("50.0%");
+    expect(mobileHeads()).toHaveLength(0);
   });
 
   it("ცარიელი მდგომარეობები", async () => {
@@ -222,5 +233,13 @@ describe("ContactDeals", () => {
     const [from, to] = h.report.mock.calls[0];
     expect(from).toMatch(/^\d{4}-\d{2}-01$/);
     expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const period = document.querySelector('select[aria-label="პერიოდი"]') as HTMLSelectElement;
+    await act(async () => {
+      period.value = "all";
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(h.report).toHaveBeenCalledTimes(2);
+    expect(h.report.mock.calls[1]).toEqual(["", ""]);
   });
 });
