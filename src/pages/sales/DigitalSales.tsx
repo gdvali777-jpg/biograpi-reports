@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
+import { MonthPicker } from "../../components/MonthPicker";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 import { Alert, Drawer, Kpi, Loading, sortRows, useAsync, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -20,7 +21,6 @@ import {
   canRefreezeDigital,
   defaultDigitalMonth,
   deltaBanner,
-  listDigitalMonths,
   filterOptions,
   freezeBadge,
   funnelBreakdown,
@@ -40,6 +40,7 @@ import {
   type MonthlyKpi,
 } from "../../lib/digitalSales";
 import { downloadCsv, fmtDateTime, fmtDay, fmtNum, fmtPct } from "../../lib/format";
+import { EARLIEST_DATA_MONTH, buildMonthGroups } from "../../lib/monthPicker";
 import { axisProps, ChartTip, SERIES } from "./common";
 
 const STAGE_COLOR = ["#d98a80", "#c9594d", "#b63a32", "#7d241f", "#1a1120"];
@@ -129,7 +130,13 @@ function DigitalSalesBody() {
   const banner = deltaBanner(deltas.data ?? []);
   const badge = ready ? freezeBadge(ready.meta) : null;
   const exportOn = canExport(profile);
-  const kpiFor = (value: string) => (kpis.data ?? []).find((row) => row.month.slice(0, 10) === value);
+  const monthGroups = useMemo(() => buildMonthGroups(new Date(), {
+    earliest: EARLIEST_DATA_MONTH,
+    present: kpis.data?.length ? kpis.data.map((row) => row.month) : undefined,
+    valueFor: (key) => `${key}-01`,
+    include: month ? [month] : [],
+    label: (value) => monthOption(value, (kpis.data ?? []).find((row) => row.month.slice(0, 10) === value.slice(0, 10))),
+  }), [kpis.data, month]);
 
   const chooseMonth = (value: string) => {
     setMonth(value);
@@ -159,10 +166,7 @@ function DigitalSalesBody() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <div className="filters" role="search">
-        <select className="input" aria-label="თვე" value={month ?? ""} onChange={(event) => chooseMonth(event.target.value)}>
-          {(kpis.data?.length ? kpis.data : listDigitalMonths().map((value) => ({ month: value }))).map((row) => <option key={row.month} value={row.month}>{monthOption(row.month, "dataSource" in row ? row as MonthlyKpi : undefined)}</option>)}
-          {month && !(kpis.data ?? []).some((row) => row.month.slice(0, 10) === month) && !(listDigitalMonths().includes(month)) && <option value={month}>{monthOption(month, kpiFor(month))}</option>}
-        </select>
+        <MonthPicker ariaLabel="თვე" groups={monthGroups} value={month ?? ""} onChange={chooseMonth} />
         <select className="input" aria-label="პროექტი" value={project} onChange={(event) => setProject(event.target.value)}>
           <option value="">პროექტი: ყველა</option>
           {options.projects.map((name) => <option key={name} value={name}>{name}</option>)}

@@ -3,6 +3,7 @@
 // თუ გარიგებას class_source / class_info უკვე აქვს (RPC), ის სჭარბობს.
 
 import { canSeeModule, canSeeReport, isProtectedSuperAdmin, normalizeRole, REPORT_MODULE, type AccessProfile } from "./domain";
+import { EARLIEST_DATA_MONTH, currentMonthKey, georgianMonthLabel, listMonthKeys } from "./monthPicker";
 
 export const DIGITAL_SALES_REPORT = "digital_sales" as const;
 
@@ -18,7 +19,6 @@ export const VELOCITY_BUSINESS_DAY_NOTE =
 
 export const OUTLIER_DAYS = 180;
 
-const MONTHS = ["იანვარი", "თებერვალი", "მარტი", "აპრილი", "მაისი", "ივნისი", "ივლისი", "აგვისტო", "სექტემბერი", "ოქტომბერი", "ნოემბერი", "დეკემბერი"];
 const MONTHS_SHORT = ["იან", "თებ", "მარ", "აპრ", "მაი", "ივნ", "ივლ", "აგვ", "სექ", "ოქტ", "ნოე", "დეკ"];
 
 /** PR A: digital_sales_class_source-ის ციფრული source_id, CALLBACK-ის ჩათვლით. */
@@ -652,9 +652,7 @@ export function freezeBadge(meta: Pick<MonthMeta, "dataSource" | "isReconstructe
 }
 
 export function monthLabel(month: string): string {
-  const m = Number(month.slice(5, 7));
-  const name = MONTHS[m - 1] ?? month.slice(5, 7);
-  return `${name} ${month.slice(0, 4)}`;
+  return georgianMonthLabel(month);
 }
 
 export function monthShort(month: string, open = false): string {
@@ -664,17 +662,7 @@ export function monthShort(month: string, open = false): string {
 }
 
 export function listDigitalMonths(now = new Date()): string[] {
-  const tbilisi = new Date(now.getTime() + TB);
-  const endYear = Number(tbilisi.toISOString().slice(0, 4));
-  const endMonth = Number(tbilisi.toISOString().slice(5, 7));
-  const out: string[] = [];
-  const lastYear = Math.max(2026, endYear);
-  for (let year = 2026; year <= lastYear; year++) {
-    const max = year === endYear ? endMonth : year < endYear ? 12 : endMonth;
-    const capped = year < endYear ? 12 : max;
-    for (let month = 1; month <= capped; month++) out.push(`${year}-${String(month).padStart(2, "0")}-01`);
-  }
-  return out;
+  return listMonthKeys(now, EARLIEST_DATA_MONTH).map((month) => `${month}-01`);
 }
 
 export function defaultDigitalMonth(rows: readonly { month: string; dataSource: string }[], now = new Date()): string {
@@ -1112,11 +1100,12 @@ export function demoNovemberDeals(): DigitalDeal[] {
   ];
 }
 
-export function demoMonthlyKpis(now = new Date("2026-12-13T12:00:00Z")): MonthlyKpi[] {
+export function demoMonthlyKpis(now = new Date()): MonthlyKpi[] {
   const novA = buildKpis(demoNovemberDeals(), "A");
   const novB = buildKpis(demoNovemberDeals(), "B");
+  const current = currentMonthKey(now);
   return listDigitalMonths(now).map((month) => {
-    const live = month >= "2026-12-01";
+    const live = month.slice(0, 7) === current;
     const nov = month === "2026-11-01";
     return {
       month,
