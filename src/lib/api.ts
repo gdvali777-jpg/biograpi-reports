@@ -392,6 +392,32 @@ export const api = {
     if (error) throw error;
   },
 
+  async notificationReads(): Promise<string[]> {
+    if (isDemo) return readDemoNotificationReads();
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) return [];
+    const { data, error } = await sb().from("notification_reads").select("event_key").eq("user_id", userId);
+    if (error) throw error;
+    return (data ?? []).map((row: { event_key: string }) => String(row.event_key));
+  },
+
+  async markNotificationsRead(keys: string[]) {
+    const unique = [...new Set(keys.map((key) => String(key).trim()).filter(Boolean))];
+    if (!unique.length) return;
+    if (isDemo) { writeDemoNotificationReads(unique); return; }
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) throw new Error("სესია ვერ მოიძებნა");
+    const readAt = new Date().toISOString();
+    const chunk = 200;
+    for (let i = 0; i < unique.length; i += chunk) {
+      const rows = unique.slice(i, i + chunk).map((event_key) => ({ user_id: userId, event_key, read_at: readAt }));
+      const { error } = await sb().from("notification_reads").upsert(rows, { onConflict: "user_id,event_key", ignoreDuplicates: true });
+      if (error) throw error;
+    }
+  },
+
   async setBookingComment(dealId: number, comment: string) {
     const text = comment.trim();
     if (isDemo) {
@@ -541,4 +567,16 @@ function writeDemoBookingReads(ids: number[]) {
   const next = [...new Set([...readDemoBookingReads(), ...ids])];
   try { localStorage.setItem(DEMO_READS_KEY, JSON.stringify(next)); } catch { /* */ }
   window.dispatchEvent(new CustomEvent("booking-sla-reads"));
+}
+
+const DEMO_NOTIFICATION_READS_KEY = "biograpi-notification-reads";
+function readDemoNotificationReads(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_NOTIFICATION_READS_KEY) || "[]");
+    return Array.isArray(raw) ? [...new Set(raw.map(String).filter(Boolean))] : [];
+  } catch { return []; }
+}
+function writeDemoNotificationReads(keys: string[]) {
+  const next = [...new Set([...readDemoNotificationReads(), ...keys])];
+  try { localStorage.setItem(DEMO_NOTIFICATION_READS_KEY, JSON.stringify(next)); } catch { /* */ }
 }

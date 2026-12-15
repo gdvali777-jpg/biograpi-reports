@@ -268,6 +268,8 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
     clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
+  .bell-tabs { max-width: 100%; }
+  .bell-actions { width: 100%; min-width: 0; max-width: 100%; }
 }
 .bell { position: relative; }
 .bell-btn {
@@ -285,13 +287,19 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 14px; z-index: 40;
 }
 .bell-head, .bell-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.bell-head { margin-bottom: 8px; }
+.bell-head { margin-bottom: 8px; align-items: flex-start; }
+.bell-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; min-width: 0; }
+.bell-actions .btn { flex: none; }
+.bell-tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--bl-warm-200); border-radius: var(--r-lozenge); min-width: 0; max-width: 100%; }
+.bell-tabs button { border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 10px; border-radius: var(--r-lozenge); cursor: pointer; color: var(--bl-black-80); white-space: nowrap; }
+.bell-tabs button[aria-selected="true"] { background: var(--bl-black); color: var(--bl-warm); }
 .bell-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .bell-list li { align-items: stretch; padding: 8px; border-radius: 14px; background: var(--bl-warm-50); }
 .bell-list li.read { opacity: .62; }
+.bell-list li.empty { justify-content: center; text-align: center; color: var(--text-2); background: transparent; padding: 18px 8px; }
 .bell-list li.bell-error { background: #f3d9d2; color: #84251f; font-weight: 700; }
 .bell-list li.bell-status { color: var(--text-2); }
-.bell-jump { border: 0; background: transparent; text-align: left; font: inherit; cursor: pointer; display: grid; gap: 2px; padding: 0; color: inherit; flex: 1; }
+.bell-jump { border: 0; background: transparent; text-align: left; font: inherit; cursor: pointer; display: grid; gap: 2px; padding: 0; color: inherit; flex: 1; min-width: 0; }
 .bell-jump b { font-size: 13px; }
 .bell-jump span, .comment-cell { font-size: 12px; color: var(--text-2); }
 .comment-cell { display: grid; gap: 4px; min-width: 220px; }
@@ -576,6 +584,13 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
   .mkt-kpi .value { font-size: 22px; }
   .mkt-chart { height: 240px; }
   .mkt-scroll-hint, .mkt-values { display: grid; gap: 4px; }
+  .bell-panel {
+    width: min(420px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    right: 0;
+    box-sizing: border-box;
+  }
+  .bell-tabs { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .source-sheet { scroll-behavior: auto; }
