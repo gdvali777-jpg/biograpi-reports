@@ -108,7 +108,7 @@ describe("ნოემბერი 2026 და გაუქმება ამ �
     expect(NOV_2026_ACCEPTANCE.booked).toBe(420);
     expect(NOV_2026_ACCEPTANCE.soldCohort).toBe(258);
     expect(NOV_2026_ACCEPTANCE.soldContract).toBe(324);
-    const phase2 = read("../../supabase/migrations/20261214090000_marketing_phase2a_taxonomy_flags.sql");
+    const phase2 = read("../../supabase/migrations/20261214032337_marketing_phase2a_taxonomy_flags.sql");
     expect(phase2).toContain("where d.category_id = 0");
     expect(phase2).toContain("created 2290 / booked 420 / sold cohort 258 / sold contract 324");
     const aggregate = read("./marketingAggregate.ts");
