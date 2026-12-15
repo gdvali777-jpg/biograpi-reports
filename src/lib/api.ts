@@ -3,6 +3,7 @@ import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
 import { accessCacheStamp, canManageUsers, canViewPii, scannerSafeAuthLink } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
+import { mapLimit } from "./mapLimit";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
 import {
@@ -95,6 +96,7 @@ const DEALS_PAGE = 1000;
 /** 100 გვერდი × 1000. ცოცხალი ბაზა ~23000 გარიგებაა; ზღვარი უსასრულო ციკლს კეტავს. */
 const DEALS_SAFE_PAGE_CAP = 100;
 const CHILD_ID_CHUNK = 200;
+const CHILD_CHUNK_CONCURRENCY = 4;
 
 /** deals_safe ხედვას security_barrier აქვს და ORDER BY/LIMIT ინდექსამდე არ ჩადის.
  *  გვერდები keyset RPC-ით მიდის, თითო მოთხოვნა წინას ელოდება. */
@@ -131,11 +133,10 @@ async function fetchForDeals<T extends Record<string, unknown>>(
 ): Promise<T[]> {
   if (dealIds == null) return fetchAll<T>(table, select, (q) => q.order(orderCol));
   if (!dealIds.length) return [];
-  const parts: T[] = [];
-  for (let i = 0; i < dealIds.length; i += CHILD_ID_CHUNK) {
-    const ids = dealIds.slice(i, i + CHILD_ID_CHUNK);
-    parts.push(...await fetchAll<T>(table, select, (q) => q.in("deal_id", ids).order(orderCol)));
-  }
+  const chunks: number[][] = [];
+  for (let i = 0; i < dealIds.length; i += CHILD_ID_CHUNK) chunks.push(dealIds.slice(i, i + CHILD_ID_CHUNK));
+  // 4 ნაწილი ერთდროულად (ადრე — თანმიმდევრულად). სამი ცხრილი ისედაც პარალელურად მოდის, ასე ≤ 12 მოთხოვნა ერთად.
+  const parts = (await mapLimit(chunks, CHILD_CHUNK_CONCURRENCY, (ids) => fetchAll<T>(table, select, (q) => q.in("deal_id", ids).order(orderCol)))).flat();
   parts.sort((a, b) => Number(a[orderCol] ?? 0) - Number(b[orderCol] ?? 0));
   return parts;
 }
@@ -178,7 +179,10 @@ async function loadSettings(): Promise<Settings> {
   };
 }
 
-let cache: { at: number; key: string; p: Promise<SalesData> } | null = null;
+/** მეხსიერების ქეში რამდენიმე პერიოდზე (LRU, MEMO_KEYS ჩანაწერი): შეტყობინებების ზარი (მიმდინარე თვე)
+ *  და გაყიდვების გვერდი (სხვა პერიოდი) ერთმანეთს აღარ აძევებს. `cache = null` მთლიანად ასუფთავებს. */
+let cache: Map<string, { at: number; p: Promise<SalesData> }> | null = null;
+const MEMO_KEYS = 4;
 let accessSeen = "";
 let purgedLegacy = false;
 
@@ -209,10 +213,17 @@ export const api = {
     if (isDemo) return Promise.resolve(demo());
     return (async () => {
       const key = `${await salesCacheKey()}:${rangeToken(query)}`;
-      if (!force && cache && cache.key === key && Date.now() - cache.at < 120_000) return cache.p;
+      const hit = cache?.get(key);
+      if (!force && hit && Date.now() - hit.at < 120_000) {
+        cache!.delete(key); cache!.set(key, hit); // LRU: ბოლოს გამოყენებული ბოლოში
+        return hit.p;
+      }
       const p = api._loadSales(force, key, query);
-      cache = { at: Date.now(), key, p };
-      p.catch(() => { if (cache?.p === p) cache = null; });
+      if (!cache) cache = new Map();
+      cache.delete(key);
+      cache.set(key, { at: Date.now(), p });
+      while (cache.size > MEMO_KEYS) cache.delete(cache.keys().next().value as string);
+      p.catch(() => { const memo = cache; if (memo && memo.get(key)?.p === p) memo.delete(key); });
       return p;
     })();
   },
