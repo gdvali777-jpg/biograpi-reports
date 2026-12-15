@@ -13,6 +13,24 @@ const h = vi.hoisted(() => ({
   calls: [] as PageCall[],
 }));
 
+function demographicsPayload(args: Record<string, unknown>) {
+  const block = {
+    total: 2,
+    filled: 1,
+    mapped: 1,
+    unknown: 1,
+    unmatched: 0,
+    rows: [{ label: "საქართველო", kind: "country", count: 1, sold: 0 }],
+  };
+  return {
+    meta: { from: args.p_from, to: args.p_to, date_mode: args.p_date_mode },
+    citizenship: block,
+    country: block,
+    citizenship_sold: block,
+    country_sold: block,
+  };
+}
+
 function pageRows(range: [number, number] | null): Record<string, unknown>[] {
   if (h.mode === "forever") {
     return Array.from({ length: 1000 }, (_, i) => ({ deal_id: (range?.[0] ?? 0) + i + 1 }));
@@ -41,7 +59,8 @@ vi.mock("./supabase", () => ({
       };
       q.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => {
         h.calls.push(meta);
-        return Promise.resolve({ data: pageRows(meta.range), error: null }).then(resolve, reject);
+        const data = name === "marketing_demographics" ? demographicsPayload(args) : pageRows(meta.range);
+        return Promise.resolve({ data, error: null }).then(resolve, reject);
       };
       return q;
     },
@@ -84,5 +103,24 @@ describe("marketing_deal_attribution გვერდდება 1000-ზე მ
     expect(h.calls).toHaveLength(MARKETING_PAGE_CAP);
     expect(h.calls[0]?.range).toEqual([0, 999]);
     expect(h.calls[MARKETING_PAGE_CAP - 1]?.range).toEqual([(MARKETING_PAGE_CAP - 1) * 1000, MARKETING_PAGE_CAP * 1000 - 1]);
+  });
+});
+
+describe("marketing_demographics ერთი jsonb-ა", () => {
+  it("არგუმენტებს გადასცემს და არ გვერდდება", async () => {
+    const payload = await api.marketingDemographics("2026-11-01", "2026-11-30", "created");
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.args).toMatchObject({
+      rpc: "marketing_demographics",
+      p_from: "2026-11-01",
+      p_to: "2026-11-30",
+      p_date_mode: "created",
+    });
+    expect(h.calls[0]?.order).toBeNull();
+    expect(h.calls[0]?.range).toBeNull();
+    expect(payload.citizenship.total).toBe(2);
+    expect(payload.citizenship.rows[0]).toEqual({ label: "საქართველო", kind: "country", count: 1, sold: 0 });
+    expect(payload.citizenship_sold.total).toBe(2);
+    expect(payload.meta).toEqual({ from: "2026-11-01", to: "2026-11-30", date_mode: "created" });
   });
 });

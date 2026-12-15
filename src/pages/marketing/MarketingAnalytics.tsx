@@ -6,8 +6,6 @@ import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
   buildChannels,
-  buildCitizenship,
-  buildCountry,
   buildFunnel,
   buildLifecycle,
   buildProducts,
@@ -16,12 +14,13 @@ import {
   cohortLeadToSold,
   clipAxisLabel,
   countStatus,
-  dealStatus,
   placeCallbackRow,
   sumChannelLines,
   type ChannelLine,
 } from "../../lib/marketingAggregate";
 import { CHANNEL_COLOR, displayChannelLabel } from "../../lib/marketingChannels";
+import { canViewPii } from "../../lib/domain";
+import { adaptMarketingDemographics, type MarketingDemographicsView } from "../../lib/marketingDemographics";
 import { attributionFlagsReady, canOpenMarketingAnalytics, dealHasAdId, type MarketingDeal } from "../../lib/marketingDeals";
 import {
   addDays,
@@ -50,6 +49,7 @@ type Pack = {
   prevContract: MarketingDeal[];
   from: string;
   to: string;
+  demographics: MarketingDemographicsView;
 };
 
 const KPI_TONE = ["#058a9c", "#416ec3", "#b63a32", "#2e7d5e", "#c47c1a", "#7a5ea7", "#204037", "#24427e"];
@@ -94,9 +94,21 @@ function AnalyticsBody() {
       api.marketingDeals(range.from, range.to, "contract"),
       api.marketingDeals(prev.from, prev.to, "created"),
       api.marketingDeals(prev.from, prev.to, "contract"),
-    ]).then(([created, contract, prevCreated, prevContract]) => {
+      api.marketingDemographics(range.from, range.to, "created"),
+    ]).then(([created, contract, prevCreated, prevContract, demographics]) => {
       if (id !== request.current) return;
-      setPack({ loading: false, data: { created, contract, prevCreated, prevContract, from: range.from, to: range.to } });
+      setPack({
+        loading: false,
+        data: {
+          created,
+          contract,
+          prevCreated,
+          prevContract,
+          from: range.from,
+          to: range.to,
+          demographics: adaptMarketingDemographics(demographics),
+        },
+      });
     }).catch(() => {
       if (id !== request.current) return;
       setPack({ loading: false, error: "unavailable" });
@@ -264,7 +276,8 @@ function DataRetry({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function IdCell({ value, label }: { value: string | null; label: string }) {
+function IdCell({ value, label, masked }: { value: string | null; label: string; masked?: boolean }) {
+  if (masked) return <td><span className="mkt-hidden">დამალულია</span></td>;
   const text = value?.trim() ?? "";
   if (!text) return <td>—</td>;
   return (
@@ -285,6 +298,8 @@ function IdCell({ value, label }: { value: string | null; label: string }) {
 }
 
 function DealIdTable({ deals }: { deals: readonly MarketingDeal[] }) {
+  const { profile } = useAuth();
+  const maskLeadIds = !canViewPii(profile);
   const rows = deals.filter(dealHasAdId);
   const [page, setPage] = useState(0);
   const pageSize = 50;
@@ -313,9 +328,9 @@ function DealIdTable({ deals }: { deals: readonly MarketingDeal[] }) {
               <tr key={deal.deal_id}>
                 <td className="num">{deal.deal_id}</td>
                 <td>{displayChannelLabel(deal.attr_platform)}</td>
-                <IdCell value={deal.meta_lead_id} label="Meta ლიდის ID" />
-                <IdCell value={deal.gclid} label="Google კლიკის ID (gclid)" />
-                <IdCell value={deal.gbraid} label="Google gbraid" />
+                <IdCell value={deal.meta_lead_id} label="Meta ლიდის ID" masked={maskLeadIds} />
+                <IdCell value={deal.gclid} label="Google კლიკის ID (gclid)" masked={maskLeadIds} />
+                <IdCell value={deal.gbraid} label="Google gbraid" masked={maskLeadIds} />
                 <IdCell value={deal.meta_campaign_id} label="Meta კამპანიის ID" />
                 <IdCell value={deal.meta_adset_id} label="Meta ადსეტის ID" />
                 <IdCell value={deal.meta_ad_id} label="Meta რეკლამის ID" />
@@ -378,11 +393,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   const refusal = useMemo(() => buildRefusal(created, stages), [created, stages]);
   const life = useMemo(() => buildLifecycle(created), [created]);
   const weekPoints = useMemo(() => buildWeekly(created), [created]);
-  const citizenship = useMemo(() => buildCitizenship(created), [created]);
-  const country = useMemo(() => buildCountry(created), [created]);
-  const soldCohort = useMemo(() => created.filter((deal) => dealStatus(deal) === "sold"), [created]);
-  const citizenSold = useMemo(() => buildCitizenship(soldCohort), [soldCohort]);
-  const countrySold = useMemo(() => buildCountry(soldCohort), [soldCohort]);
+  const { citizenship, country, citizenshipSold: citizenSold, countrySold } = pack.demographics;
   const leadToSold = cohortLeadToSold(created);
   const [channelSort, setChannelSort] = useState<SortState>({ key: "leads", dir: -1 });
   const [productSort, setProductSort] = useState<SortState>({ key: "leads", dir: -1 });
