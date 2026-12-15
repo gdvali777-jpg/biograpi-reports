@@ -4,7 +4,7 @@ import { channelFilterOptions, enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
 import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
-import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
+import { canSeeModule, canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { SalesContext } from "./common";
@@ -15,13 +15,15 @@ import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { BookingSlaReport } from "./BookingSlaReport";
+import { ContactDeals } from "./ContactDeals";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { createdSalesDeals } from "../../lib/salesPipeline";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
-const TABS: [Tab, string, ReportKey][] = [
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking" | "contact_deals";
+// მესამე ველი: რეპორტის გასაღები, ან null = მოდულის დონის ჩანართი (ჩანს sales მოდულის ყველა მომხმარებელს).
+const TABS: [Tab, string, ReportKey | null][] = [
   ["overview", "მიმოხილვა", "overview"],
   ["funnel", "ძაბრი", "funnel"],
   ["timing", "ლიდის / ციკლის დრო", "lead_cycle"],
@@ -30,7 +32,13 @@ const TABS: [Tab, string, ReportKey][] = [
   ["cancellations", "გაუქმებები", "cancellations_report"],
   ["changes", "ბინის ცვლილება", "apartment_changes_report"],
   ["booking", "ჯავშანი / SLA", "booking_sla"],
+  // RP-42: ახალი რეპორტ-გასაღები არ არის. წვდომას RPC ამოწმებს has_module('sales')-ით, პროექტის სკოპით.
+  ["contact_deals", "კონტაქტის გარიგებები", null],
 ];
+
+function tabVisible(profile: Parameters<typeof canSeeReport>[0], report: ReportKey | null): boolean {
+  return report === null ? canSeeModule(profile, "sales") : canSeeReport(profile, report);
+}
 
 export function SalesPage({ tab }: { tab: string }) {
   return <SalesWorkspace tab={tab} />;
@@ -38,7 +46,7 @@ export function SalesPage({ tab }: { tab: string }) {
 
 function SalesWorkspace({ tab }: { tab: string }) {
   const { profile } = useAuth();
-  const visibleTabs = TABS.filter(([, , report]) => canSeeReport(profile, report));
+  const visibleTabs = TABS.filter(([, , report]) => tabVisible(profile, report));
   const [force, setForce] = useState(0);
   const [period, setPeriod] = useState("month");
   const [[from, to], setRange] = useState<[string, string]>(() => salesPeriodRange("month"));
@@ -87,6 +95,22 @@ function SalesWorkspace({ tab }: { tab: string }) {
     if (visibleTabs.length && !allowed.has(tab as Tab)) go(`/sales/${visibleTabs[0][0]}`);
   }, [tab, profile]);
 
+  // კონტაქტის გარიგებები საკუთარ RPC-ს იძახებს და გაყიდვების საერთო ჩატვირთვას არ ელოდება.
+  if (tab === "contact_deals" && allowed.has("contact_deals")) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>გაყიდვები</h1>
+            <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · ცოცხალი მონაცემები</p>
+          </div>
+        </div>
+        <Tabs<Tab> value="contact_deals" onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />
+        <ContactDeals portal={loaded?.settings.bitrix_portal_url || undefined} aliases={loaded?.settings.project_aliases} />
+      </>
+    );
+  }
+
   if (res.error && !loaded) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
   if (!loaded || !cal) return <Loading text="მონაცემები იტვირთება…" />;
 
@@ -105,7 +129,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
 
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
-      {t !== "booking" && <div className="filters" role="search">
+      {t !== "booking" && t !== "contact_deals" && <div className="filters" role="search">
         <select className="input" value={period} aria-label="პერიოდი" onChange={(e) => { setPeriod(e.target.value); if (e.target.value !== "custom") setRange(salesPeriodRange(e.target.value)); }}>
           <option value="month">მიმდინარე თვე</option>
           <option value="prev">წინა თვე</option>

@@ -13,6 +13,8 @@ export const PROJECT_COLORS: Record<string, string> = {
 };
 export const NEUTRAL = "#9a9083";
 export const BRAND = { red: "#b63a32", warm: "#f0ebd4", black: "#1a1120" };
+/** გაფრთხილების (ქარვისფერი) ტოკენი — styles.css-ის --warn-ის ტოლი. წითელი მხოლოდ შეცდომისთვისაა. */
+export const WARN = "#b77a00";
 export const projectColor = (p: string) => PROJECT_COLORS[p] ?? NEUTRAL;
 
 export const NO_PROJECT = "(არ არის მითითებული)";
