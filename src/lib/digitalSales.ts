@@ -25,6 +25,7 @@ const MONTHS_SHORT = ["იან", "თებ", "მარ", "აპრ", "მ�
 const DIG_SRC = new Set([
   "UC_M0XL7H", "23", "UC_N44GW4", "2|FBINSTAGRAMDIRECT", "WEBFORM", "18", "5", "UC_H7GWVQ",
   "WEB_3D_TOUR", "21", "19", "20", "22", "17", "9", "10", "9|PACT_WHATSAPP_CONNECTOR_69345", "6", "CALLBACK",
+  "24", // Web - 2027 Banner (GD 15.12.2026)
 ]);
 const DIG_IC = new Set(["FB", "Insta", "ვებ-გვერდი", "Website Chat Respond.io", "Respond.io", "ონლაინ მედია", "ვებ-გამომწერი", "Linkedin"]);
 const EXCL_IC = new Set(["Solo გადმომისამართება", "Solo", "გარე რეკლამა"]);

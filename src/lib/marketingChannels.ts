@@ -76,7 +76,7 @@ export const CHANNEL_COLOR: Record<string, string> = {
 };
 
 const META_SOURCES = new Set(["UC_M0XL7H", "23", "UC_N44GW4", "2|FBINSTAGRAMDIRECT"]);
-const WEBSITE_SOURCES = new Set(["WEBFORM", "18", "5", "UC_H7GWVQ", "WEB_3D_TOUR", "20", "22", "17", "9", "10", "6", "CALLBACK"]);
+const WEBSITE_SOURCES = new Set(["WEBFORM", "18", "5", "UC_H7GWVQ", "WEB_3D_TOUR", "20", "22", "17", "9", "10", "6", "CALLBACK", "24"]);
 
 export function channelLabel(key: string | null | undefined): string {
   if (key && key in CHANNEL_META) return CHANNEL_META[key as ChannelKey].label;
