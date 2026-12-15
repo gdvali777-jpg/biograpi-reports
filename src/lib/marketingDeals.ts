@@ -48,6 +48,8 @@ export type MarketingDeal = {
   demo_citizenship: string | null;
   demo_gender: string | null;
   demo_employment: string | null;
+  /** `undefined` — ძველი RPC ამ სვეტს არ აბრუნებს. სერვერი უნულო იდენტიფიკატორებიდან ითვლის. */
+  has_ad_id: boolean | undefined;
 };
 
 export function canOpenMarketingAnalytics(profile: AccessProfile | null | undefined): boolean {
@@ -65,6 +67,12 @@ function flag(value: unknown): boolean {
 }
 
 function optionalFlag(value: unknown): boolean | undefined {
+  if (value == null) return undefined;
+  return flag(value);
+}
+
+/** სვეტი რომ არ არის, `undefined` რჩება — ძველი RPC-ის ნიშანი, არა `false`. */
+function optionalBool(value: unknown): boolean | undefined {
   if (value == null) return undefined;
   return flag(value);
 }
@@ -125,6 +133,7 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     demo_citizenship: text(row.demo_citizenship),
     demo_gender: text(row.demo_gender),
     demo_employment: text(row.demo_employment),
+    has_ad_id: optionalBool(row.has_ad_id),
   };
 }
 
@@ -143,8 +152,13 @@ export function isMarketingCallback(deal: Pick<MarketingDeal, "source_id" | "inf
 
 const AD_ID_KEYS = ["meta_lead_id", "gclid", "gbraid", "meta_campaign_id", "meta_adset_id", "meta_ad_id"] as const;
 
-/** ერთი სარეკლამო იდენტიფიკატორი მაინც. ცარიელი გარიგება არხის ცხრილში არ ჩანს. */
-export function dealHasAdId(deal: Pick<MarketingDeal, (typeof AD_ID_KEYS)[number]>): boolean {
+/**
+ * ერთი სარეკლამო იდენტიფიკატორი მაინც. ცარიელი გარიგება არხის ცხრილში არ ჩანს.
+ * `has_ad_id` თუ ბულეანია, ის წყვეტს სტრიქონის წევრობას (PII-ს გარეშე იდები ნულდება).
+ * `undefined` ძველი RPC-აა — ექვსი გასაღები რჩება.
+ */
+export function dealHasAdId(deal: Pick<MarketingDeal, (typeof AD_ID_KEYS)[number] | "has_ad_id">): boolean {
+  if (typeof deal.has_ad_id === "boolean") return deal.has_ad_id;
   return AD_ID_KEYS.some((key) => Boolean(deal[key]?.trim()));
 }
 
@@ -194,6 +208,7 @@ export function emptyMarketingDeal(id: number, patch: Partial<MarketingDeal> = {
     demo_citizenship: null,
     demo_gender: null,
     demo_employment: null,
+    has_ad_id: undefined,
     ...patch,
   };
 }

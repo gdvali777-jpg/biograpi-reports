@@ -17,6 +17,7 @@ import {
   type StageHistoryEvent,
 } from "./digitalSales";
 import { demoMarketingDeals } from "./marketingDemo";
+import { demographicsFromDeals, parseMarketingDemographics, type MarketingDemographicsPayload } from "./marketingDemographics";
 import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals";
 import { demoContactDeals } from "./contactDealsDemo";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
@@ -89,6 +90,13 @@ async function fetchMarketingDeals(from: string, to: string, mode: MarketingDate
     if (rows.length < MARKETING_PAGE) return out;
   }
   throw new Error("marketing_deal_attribution: გვერდების ლიმიტი ამოიწურა");
+}
+
+/** `marketing_demographics` ერთი jsonb-ა. გვერდება არ სჭირდება — მხოლოდ რაოდენობებია. */
+async function fetchMarketingDemographics(from: string, to: string, mode: MarketingDateMode): Promise<MarketingDemographicsPayload> {
+  const { data, error } = await sb().rpc("marketing_demographics", { p_from: from, p_to: to, p_date_mode: mode });
+  if (error) throw new Error(error.message);
+  return parseMarketingDemographics(data);
 }
 
 const DEALS_PAGE = 1000;
@@ -524,6 +532,16 @@ export const api = {
       return rows;
     }
     return fetchMarketingDeals(from, to, dateMode);
+  },
+
+  async marketingDemographics(from: string, to: string, dateMode: MarketingDateMode = "created") {
+    if (isDemo) {
+      const preview = new URLSearchParams(location.search).get("mkt");
+      if (preview === "error") throw new Error("demo-error");
+      if (preview === "slow") await new Promise((resolve) => setTimeout(resolve, 8000));
+      return demographicsFromDeals(demoMarketingDeals(from, to, dateMode), { from, to, date_mode: dateMode });
+    }
+    return fetchMarketingDemographics(from, to, dateMode);
   },
 };
 
