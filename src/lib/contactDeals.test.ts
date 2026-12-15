@@ -15,7 +15,9 @@ import {
   fallbackNote,
   filterContacts,
   filterOptions,
+  isPeriodTrigger,
   parseContactDealsReport,
+  periodLastTriggerAt,
   stageDateText,
   stagePillClass,
   tbilisiDayOf,
@@ -199,6 +201,37 @@ describe("ფილტრები", () => {
     const x = contact(9, [deal({ deal_id: 91, stage_id: "27", stage_at: "2026-11-30T21:00:00Z", manager: "დეკ" }), deal({ deal_id: 92, stage_id: "UC_C7O4PK", stage_at: "2026-10-01T10:00:00Z", manager: "ოქტ" })]);
     expect(windowTriggerDeals(x, "2026-12-01", "2026-12-31").map((d) => d.deal_id)).toEqual([91]);
     expect(filterContacts([x], { ...NO_FILTERS, manager: "ოქტ" }, { from: "2026-12-01", to: "2026-12-31" })).toEqual([]);
+  });
+
+  it("პერიოდის ტრიგერი მხოლოდ თბილისის stage_at-ით; ფანჯრის გარეთა კონტექსტია", () => {
+    // ნოემბერი: ფანჯარაში ერთი C7. ოქტომბრის და დეკემბრის ტრიგერები payload-შია, მაგრამ ამ თვის ტრიგერი არ არის.
+    // ყველა is_trigger-ის დაჯამება მცდარ 52/39-ს მისცემდა; ფანჯარა 43/28-ის ანალოგია — აქ 1 და 0.
+    const row = contact(76001, [
+      deal({ deal_id: 12, stage_id: "27", stage_at: "2026-12-05T08:00:00Z" }),
+      deal({ deal_id: 11, stage_id: "UC_C7O4PK", stage_at: "2026-11-10T08:00:00Z" }),
+      deal({ deal_id: 10, stage_id: "27", stage_at: "2026-10-02T08:00:00Z", stage_at_is_fallback: true }),
+      deal({ deal_id: 13, stage_id: "WON", stage_at: "2026-11-20T08:00:00Z", is_trigger: false }),
+      // 31.10 20:00 UTC = 1 ნოემბერი თბილისში; 30.11 20:00 UTC = 1 დეკემბერი.
+      deal({ deal_id: 14, stage_id: "UC_C7O4PK", stage_at: "2026-10-31T20:00:00Z" }),
+      deal({ deal_id: 15, stage_id: "27", stage_at: "2026-11-30T20:00:00Z" }),
+    ], { flagged: true, last_trigger_at: "2026-12-05T08:00:00Z", deal_count: 6 });
+    const from = "2026-11-01";
+    const to = "2026-11-30";
+    const inPeriod = row.deals.filter((d) => isPeriodTrigger(d, from, to));
+    expect(inPeriod.map((d) => d.deal_id)).toEqual([11, 14]);
+    expect(row.deals.filter((d) => d.is_trigger)).toHaveLength(5);
+    expect(triggerStageNames(row, from, to)).toEqual(["გაფორმდა სხვა ბინა"]);
+    expect(periodLastTriggerAt(row, from, to)).toBe("2026-11-10T08:00:00Z");
+    expect(periodLastTriggerAt(row, from, to)).not.toBe(row.last_trigger_at);
+    const csv = contactDealsCsv([row], false, {}, { from, to });
+    const triggerCol = (id: number) => csv.find((r) => r[4] === id)?.[6];
+    expect(triggerCol(11)).toBe("კი");
+    expect(triggerCol(14)).toBe("კი");
+    expect(triggerCol(12)).toBe("არა");
+    expect(triggerCol(10)).toBe("არა");
+    expect(triggerCol(13)).toBe("არა");
+    expect(triggerCol(15)).toBe("არა");
+    expect(csv.filter((r) => r[0] === 76001)).toHaveLength(6);
   });
 });
 

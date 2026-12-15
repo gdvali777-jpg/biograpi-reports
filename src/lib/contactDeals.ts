@@ -148,6 +148,15 @@ export function inWindow(iso: string | null | undefined, from: string, to: strin
   return true;
 }
 
+/**
+ * ამ პერიოდის ტრიგერი. RPC კონტაქტის ყველა ტრიგერ-გარიგებას აბრუნებს (კონტექსტი),
+ * მათ შორის stage_at-ით ფანჯრის გარეთ. ნიშანი „ტრიგერი“ მხოლოდ თბილისის დღეზე [from, to]-შია.
+ * ცარიელი საზღვარი ღიაა (მთელი პერიოდი).
+ */
+export function isPeriodTrigger(d: Pick<ContactDeal, "is_trigger" | "stage_at">, from = "", to = ""): boolean {
+  return d.is_trigger && inWindow(d.stage_at, from, to);
+}
+
 /** კონტაქტის ის ტრიგერ-გარიგებები, რომლებიც არჩეულ პერიოდში მოხვდა (კონტაქტი ამის გამოა ანგარიშში). */
 export function windowTriggerDeals(contact: ContactRow, from: string, to: string): ContactDeal[] {
   const triggers = contact.deals.filter((d) => d.is_trigger);
@@ -225,7 +234,7 @@ export function filterOptions(contacts: ContactRow[], meta: Pick<ContactDealsMet
       projects.add(projectOf(d, aliases));
       if (d.manager) managers.add(d.manager);
     }
-    for (const d of c.deals) if (d.is_trigger && d.stage_name && !stageNames.has(d.stage_id)) stageNames.set(d.stage_id, d.stage_name);
+    for (const d of windowTriggerDeals(c, from, to)) if (d.stage_name && !stageNames.has(d.stage_id)) stageNames.set(d.stage_id, d.stage_name);
   }
   const sortKa = (a: string, b: string) => a.localeCompare(b, "ka");
   return {
@@ -235,14 +244,26 @@ export function filterOptions(contacts: ContactRow[], meta: Pick<ContactDealsMet
   };
 }
 
-/** ტრიგერ-ეტაპების სახელები კონტაქტზე (ბეჯებისთვის), კოდის გარეშე. */
-export function triggerStageNames(contact: ContactRow): string[] {
+/** ტრიგერ-ეტაპების სახელები კონტაქტზე (ბეჯებისთვის), კოდის გარეშე. ფანჯრის გარეშე — ყველა ტრიგერი. */
+export function triggerStageNames(contact: ContactRow, from = "", to = ""): string[] {
   const out: string[] = [];
-  for (const id of contact.trigger_stages) {
-    const name = contact.deals.find((d) => d.stage_id === id)?.stage_name;
-    if (name && !out.includes(name)) out.push(name);
+  for (const d of contact.deals) {
+    if (!isPeriodTrigger(d, from, to) || !d.stage_name || out.includes(d.stage_name)) continue;
+    out.push(d.stage_name);
   }
   return out;
+}
+
+/** ბოლო ტრიგერის დრო მხოლოდ არჩეულ ფანჯარაში. RPC-ის last_trigger_at შეიძლება ფანჯრის გარეთ იყოს. */
+export function periodLastTriggerAt(contact: ContactRow, from = "", to = ""): string | null {
+  let best: string | null = null;
+  let bestMs = -Infinity;
+  for (const d of contact.deals) {
+    if (!isPeriodTrigger(d, from, to) || !d.stage_at) continue;
+    const ms = Date.parse(d.stage_at);
+    if (Number.isFinite(ms) && ms >= bestMs) { bestMs = ms; best = d.stage_at; }
+  }
+  return best;
 }
 
 const DASH = "—";
@@ -280,8 +301,15 @@ export function bitrixDealUrl(portal: string, dealId: number): string {
 }
 
 /** ბრტყელი CSV: ერთი სტრიქონი = კონტაქტი × გარიგება. სახელი მხოლოდ PII-ით, სხვაგან „კონტაქტი #ID“. */
-export function contactDealsCsv(contacts: ContactRow[], pii: boolean, aliases: Record<string, string> = {}): (string | number | null)[][] {
+export function contactDealsCsv(
+  contacts: ContactRow[],
+  pii: boolean,
+  aliases: Record<string, string> = {},
+  window: { from?: string; to?: string } = {},
+): (string | number | null)[][] {
   const yes = (b: boolean) => (b ? "კი" : "არა");
+  const from = window.from ?? "";
+  const to = window.to ?? "";
   const rows: (string | number | null)[][] = [[
     "კონტაქტის ID", "კონტაქტი", "შესამოწმებელი", "ფაქტობრივად გაფორმებული", "გარიგების ID", "ეტაპი", "ტრიგერი",
     "პროექტი", "ბლოკი", "სართული", "ბინის №", "ფასი (USD)", "მენეჯერი", "ეტაპის თარიღი", "თარიღის წყარო",
@@ -290,7 +318,7 @@ export function contactDealsCsv(contacts: ContactRow[], pii: boolean, aliases: R
     const label = contactLabel(c, pii);
     for (const d of c.deals) {
       rows.push([
-        c.contact_id, label, yes(c.flagged), yes(c.has_contracted), d.deal_id, d.stage_name, yes(d.is_trigger),
+        c.contact_id, label, yes(c.flagged), yes(c.has_contracted), d.deal_id, d.stage_name, yes(isPeriodTrigger(d, from, to)),
         projectOf(d, aliases), d.block ?? "", d.floor ?? "", d.apartment_no ?? "", d.price_usd ?? "", d.manager ?? "",
         tbilisiDayOf(d.stage_at) ?? "", d.stage_at_is_fallback ? "შექმნის თარიღი" : "ეტაპის ისტორია",
       ]);

@@ -242,4 +242,69 @@ describe("ContactDeals", () => {
     expect(h.report).toHaveBeenCalledTimes(2);
     expect(h.report.mock.calls[1]).toEqual(["", ""]);
   });
+
+  it("ფანჯრის გარეთა ტრიგერი კონტექსტად ჩანს და „ტრიგერი“ ნიშანს არ იღებს", async () => {
+    const deal = (deal_id: number, stage_id: string, stage_name: string, is_trigger: boolean, stage_at: string, fallback = false) => ({
+      deal_id, stage_id, stage_name, is_trigger, project_raw: "HISNI", block: null, floor: "4", apartment_no: null,
+      price_usd: 100000, manager: "მენეჯერი ა", stage_at, stage_at_is_fallback: fallback,
+    });
+    h.report.mockResolvedValue({
+      meta: { can_view_pii: false, from: "2026-11-01", to: "2026-11-30", basis: "stage_entered_at", total_contacts: 1, truncated: false, cap: 3000, trigger_stage_ids: ["UC_C7O4PK", "27"], fallback_trigger_deals: 1, generated_at: null },
+      contacts: [{
+        contact_id: 76001, contact_name: null, deal_count: 4, trigger_stages: ["UC_C7O4PK", "27"], has_contracted: false, flagged: true,
+        last_trigger_at: "2026-12-05T08:00:00Z",
+        deals: [
+          deal(30, "27", "სხვა ბინა დაჯავშნა.", true, "2026-12-05T08:00:00Z"),
+          deal(20, "UC_C7O4PK", "გაფორმდა სხვა ბინა", true, "2026-11-10T08:00:00Z"),
+          deal(10, "27", "სხვა ბინა დაჯავშნა.", true, "2026-10-02T08:00:00Z", true),
+          deal(40, "WON", "დასრულება", false, "2026-11-20T08:00:00Z"),
+        ],
+      }],
+    });
+    await mount();
+    const period = document.querySelector('select[aria-label="პერიოდი"]') as HTMLSelectElement;
+    await act(async () => {
+      period.value = "custom";
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const setDate = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const from = document.querySelector('input[aria-label="დან"]') as HTMLInputElement;
+    const to = document.querySelector('input[aria-label="მდე"]') as HTMLInputElement;
+    await act(async () => {
+      setDate(from, "2026-11-01");
+      setDate(to, "2026-11-30");
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const kpis = document.querySelector(".cd-kpis")?.textContent ?? "";
+    expect(kpis).toContain("ტრიგერ-კონტაქტები");
+    expect(kpis).not.toContain("C7");
+    expect(document.body.textContent).toContain("4");
+    expect(document.body.textContent).toContain("4 გარიგება");
+    expect(document.body.textContent).toContain("10.11.2026");
+    expect(document.body.textContent).not.toContain("05.12.2026");
+    expect(document.body.textContent).not.toContain("1 გარიგებას ეტაპის ისტორია არ აქვს");
+    const badges = [...document.querySelectorAll(".cd-badge")].map((el) => el.textContent);
+    expect(badges).toEqual(["გაფორმდა სხვა ბინა"]);
+    await click(chevrons()[0]);
+    const rows = [...document.querySelectorAll(".cd-inner-table > tbody > tr")];
+    expect(rows).toHaveLength(4);
+    const tagged = rows.filter((row) => row.textContent?.includes("ტრიგერი"));
+    expect(tagged).toHaveLength(1);
+    expect(tagged[0].textContent).toContain("გაფორმდა სხვა ბინა");
+    expect(tagged[0].textContent).toContain("10.11.2026");
+    expect(rows.filter((row) => row.className.includes("cd-trigger"))).toHaveLength(1);
+    const outside = rows.filter((row) => row.textContent?.includes("05.12.2026") || row.textContent?.includes("02.10.2026"));
+    expect(outside).toHaveLength(2);
+    expect(outside.every((row) => !row.textContent?.includes("ტრიგერი"))).toBe(true);
+    expect(document.body.textContent).not.toContain("1 გარიგებას ეტაპის ისტორია არ აქვს");
+    const minis = [...document.querySelectorAll(".cd-mini")];
+    expect(minis).toHaveLength(4);
+    expect(minis.filter((el) => el.className.includes("cd-trigger"))).toHaveLength(1);
+    expect(minis.filter((el) => el.textContent?.includes("ტრიგერი"))).toHaveLength(1);
+  });
 });

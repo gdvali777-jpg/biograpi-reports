@@ -21,6 +21,8 @@ import {
   fallbackNote,
   filterContacts,
   filterOptions,
+  isPeriodTrigger,
+  periodLastTriggerAt,
   projectOf,
   stageDateText,
   stagePillClass,
@@ -61,9 +63,11 @@ export function ContactDeals({ portal = "https://crm.biograpi.ge", aliases = {} 
     return next;
   });
   const toggleAll = () => setOpen(allOpen ? new Set() : new Set(listed.map((c) => c.contact_id)));
-  const exportCsv = () => downloadCsv("contact-deals-" + (from || "all") + "_" + (to || "all") + ".csv", contactDealsCsv(listed, pii, aliases));
+  const exportCsv = () => downloadCsv("contact-deals-" + (from || "all") + "_" + (to || "all") + ".csv", contactDealsCsv(listed, pii, aliases, { from, to }));
 
-  const fallback = report ? fallbackNote(report.meta.fallback_trigger_deals) : null;
+  // შენიშვნა ითვლის მხოლოდ ფანჯარაში მოხვედრილ fallback-ტრიგერებს. meta.fallback_trigger_deals კონტაქტის ყველა ტრიგერს ითვლის.
+  const fallbackCount = report ? report.contacts.reduce((n, c) => n + c.deals.filter((d) => isPeriodTrigger(d, from, to) && d.stage_at_is_fallback).length, 0) : 0;
+  const fallback = report ? fallbackNote(fallbackCount) : null;
   const cap = report ? capNotice(report.meta) : null;
 
   return (
@@ -166,13 +170,13 @@ export function ContactDeals({ portal = "https://crm.biograpi.ge", aliases = {} 
                     </tr>
                   </thead>
                   <tbody>
-                    {listed.map((c) => <DesktopRow key={c.contact_id} c={c} pii={pii} isOpen={open.has(c.contact_id)} onToggle={() => toggle(c.contact_id)} portal={portal} aliases={aliases} />)}
+                    {listed.map((c) => <DesktopRow key={c.contact_id} c={c} pii={pii} isOpen={open.has(c.contact_id)} onToggle={() => toggle(c.contact_id)} portal={portal} aliases={aliases} from={from} to={to} />)}
                   </tbody>
                 </table>
               </div>
 
               <div className="cd-mobile">
-                {listed.map((c) => <MobileCard key={c.contact_id} c={c} pii={pii} isOpen={open.has(c.contact_id)} onToggle={() => toggle(c.contact_id)} portal={portal} aliases={aliases} />)}
+                {listed.map((c) => <MobileCard key={c.contact_id} c={c} pii={pii} isOpen={open.has(c.contact_id)} onToggle={() => toggle(c.contact_id)} portal={portal} aliases={aliases} from={from} to={to} />)}
               </div>
             </>
           )}
@@ -195,9 +199,9 @@ function TriggerTag() {
   return <span className="cd-trigger-tag">ტრიგერი</span>;
 }
 
-type RowProps = { c: ContactRow; pii: boolean; isOpen: boolean; onToggle: () => void; portal: string; aliases: Record<string, string> };
+type RowProps = { c: ContactRow; pii: boolean; isOpen: boolean; onToggle: () => void; portal: string; aliases: Record<string, string>; from: string; to: string };
 
-function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
+function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases, from, to }: RowProps) {
   const panelId = "cd-row-" + c.contact_id;
   const label = contactLabel(c, pii);
   return (
@@ -210,9 +214,9 @@ function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
         </td>
         <td><b>{label}</b></td>
         <td className="r num">{c.deal_count}</td>
-        <td>{triggerStageNames(c).map((n) => <span key={n} className="pill g-other cd-badge">{n}</span>)}</td>
+        <td>{triggerStageNames(c, from, to).map((n) => <span key={n} className="pill g-other cd-badge">{n}</span>)}</td>
         <td>{c.flagged ? <FlagPill /> : c.has_contracted ? <span className="pill g-contracted">გაფორმებული</span> : <span className="muted">—</span>}</td>
-        <td className="num">{fmtDate(c.last_trigger_at)}</td>
+        <td className="num">{fmtDate(periodLastTriggerAt(c, from, to))}</td>
       </tr>
       <tr id={panelId} className="cd-inner-row" hidden={!isOpen}>
         <td colSpan={6}>
@@ -231,17 +235,20 @@ function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {c.deals.map((d) => (
-                    <tr key={d.deal_id} className={d.is_trigger ? "cd-trigger" : undefined}>
-                      <td><span className={"pill " + stagePillClass(d.stage_id)}>{d.stage_name}</span> {d.is_trigger && <TriggerTag />}</td>
-                      <td>{projectOf(d, aliases)}</td>
-                      <td>{unitText(d)}</td>
-                      <td className="r num">{fmtMoney(d.price_usd, "USD")}</td>
-                      <td>{d.manager ?? "—"}</td>
-                      <td className="num">{stageDateText(d)}</td>
-                      <td><BitrixLink portal={portal} id={d.deal_id} /></td>
-                    </tr>
-                  ))}
+                  {c.deals.map((d) => {
+                    const periodTrigger = isPeriodTrigger(d, from, to);
+                    return (
+                      <tr key={d.deal_id} className={periodTrigger ? "cd-trigger" : undefined}>
+                        <td><span className={"pill " + stagePillClass(d.stage_id)}>{d.stage_name}</span> {periodTrigger && <TriggerTag />}</td>
+                        <td>{projectOf(d, aliases)}</td>
+                        <td>{unitText(d)}</td>
+                        <td className="r num">{fmtMoney(d.price_usd, "USD")}</td>
+                        <td>{d.manager ?? "—"}</td>
+                        <td className="num">{stageDateText(d)}</td>
+                        <td><BitrixLink portal={portal} id={d.deal_id} /></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -252,7 +259,7 @@ function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
   );
 }
 
-function MobileCard({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
+function MobileCard({ c, pii, isOpen, onToggle, portal, aliases, from, to }: RowProps) {
   const panelId = "cd-card-" + c.contact_id;
   return (
     <article className={"cd-card" + (c.flagged ? " flagged" : "")}>
@@ -266,7 +273,7 @@ function MobileCard({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
         {isOpen && (
           <>
             {c.flagged && <p className="small cd-flag-sub">{FLAG_HINT}</p>}
-            {c.deals.map((d) => <MiniCard key={d.deal_id} d={d} portal={portal} aliases={aliases} />)}
+            {c.deals.map((d) => <MiniCard key={d.deal_id} d={d} portal={portal} aliases={aliases} periodTrigger={isPeriodTrigger(d, from, to)} />)}
           </>
         )}
       </div>
@@ -274,12 +281,12 @@ function MobileCard({ c, pii, isOpen, onToggle, portal, aliases }: RowProps) {
   );
 }
 
-function MiniCard({ d, portal, aliases }: { d: ContactDeal; portal: string; aliases: Record<string, string> }) {
+function MiniCard({ d, portal, aliases, periodTrigger }: { d: ContactDeal; portal: string; aliases: Record<string, string>; periodTrigger: boolean }) {
   return (
-    <div className={"cd-mini" + (d.is_trigger ? " cd-trigger" : "")}>
+    <div className={"cd-mini" + (periodTrigger ? " cd-trigger" : "")}>
       <div className="cd-mini-top">
         <span className={"pill " + stagePillClass(d.stage_id)}>{d.stage_name}</span>
-        {d.is_trigger && <TriggerTag />}
+        {periodTrigger && <TriggerTag />}
       </div>
       <div className="cd-mini-line">{projectOf(d, aliases)} · {unitText(d)}</div>
       <div className="cd-mini-line"><b className="num">{fmtMoney(d.price_usd, "USD")}</b> · {d.manager ?? "—"}</div>
