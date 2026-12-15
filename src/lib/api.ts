@@ -1,7 +1,7 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
-import { accessCacheStamp, canManageUsers, scannerSafeAuthLink } from "./domain";
+import { accessCacheStamp, canManageUsers, canViewPii, scannerSafeAuthLink } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
@@ -17,6 +17,8 @@ import {
   type StageHistoryEvent,
 } from "./digitalSales";
 import { demoMarketingDeals } from "./marketingDemo";
+import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals";
+import { demoContactDeals } from "./contactDealsDemo";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -266,6 +268,17 @@ export const api = {
     return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap, syncedAt: syncedAtFromStamp(stamp) };
   },
 
+  /**
+   * RP-42 „კონტაქტის გარიგებები“: ერთი RPC, ერთი jsonb. from/to — თბილისის დღეები (ჩათვლით), "" = ღია საზღვარი.
+   * სახელს სერვერი აბრუნებს მხოლოდ can_view_pii()-ით; წვდომა — has_module('sales') + პროექტის სკოპი.
+   */
+  async contactDealsReport(from: string, to: string): Promise<ContactDealsReport> {
+    if (isDemo) return parseContactDealsReport(demoContactDeals(canViewPii(getDemoActor()), from || null, to || null));
+    const { data, error } = await sb().rpc("contact_deals_report", { p_from: from || null, p_to: to || null });
+    if (error) throw new Error(error.message);
+    return parseContactDealsReport(data);
+  },
+
   invalidate() { cache = null; void idbClear(); },
 
   // ---------------- users (admin)
@@ -390,6 +403,32 @@ export const api = {
     const rows = ids.map((deal_id) => ({ user_id: userId, deal_id, read_at: new Date().toISOString() }));
     const { error } = await sb().from("booking_sla_notification_reads").upsert(rows);
     if (error) throw error;
+  },
+
+  async notificationReads(): Promise<string[]> {
+    if (isDemo) return readDemoNotificationReads();
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) return [];
+    const { data, error } = await sb().from("notification_reads").select("event_key").eq("user_id", userId);
+    if (error) throw error;
+    return (data ?? []).map((row: { event_key: string }) => String(row.event_key));
+  },
+
+  async markNotificationsRead(keys: string[]) {
+    const unique = [...new Set(keys.map((key) => String(key).trim()).filter(Boolean))];
+    if (!unique.length) return;
+    if (isDemo) { writeDemoNotificationReads(unique); return; }
+    const { data: sess } = await sb().auth.getSession();
+    const userId = sess.session?.user.id;
+    if (!userId) throw new Error("სესია ვერ მოიძებნა");
+    const readAt = new Date().toISOString();
+    const chunk = 200;
+    for (let i = 0; i < unique.length; i += chunk) {
+      const rows = unique.slice(i, i + chunk).map((event_key) => ({ user_id: userId, event_key, read_at: readAt }));
+      const { error } = await sb().from("notification_reads").upsert(rows, { onConflict: "user_id,event_key", ignoreDuplicates: true });
+      if (error) throw error;
+    }
   },
 
   async setBookingComment(dealId: number, comment: string) {
@@ -541,4 +580,16 @@ function writeDemoBookingReads(ids: number[]) {
   const next = [...new Set([...readDemoBookingReads(), ...ids])];
   try { localStorage.setItem(DEMO_READS_KEY, JSON.stringify(next)); } catch { /* */ }
   window.dispatchEvent(new CustomEvent("booking-sla-reads"));
+}
+
+const DEMO_NOTIFICATION_READS_KEY = "biograpi-notification-reads";
+function readDemoNotificationReads(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEMO_NOTIFICATION_READS_KEY) || "[]");
+    return Array.isArray(raw) ? [...new Set(raw.map(String).filter(Boolean))] : [];
+  } catch { return []; }
+}
+function writeDemoNotificationReads(keys: string[]) {
+  const next = [...new Set([...readDemoNotificationReads(), ...keys])];
+  try { localStorage.setItem(DEMO_NOTIFICATION_READS_KEY, JSON.stringify(next)); } catch { /* */ }
 }

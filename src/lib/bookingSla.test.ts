@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookingBreachNotices, bookingCsvRows, bookingKpis, buildBookingRows } from "./bookingSla";
+import { bookingBreachNotices, bookingCsvRows, bookingKpis, bookingStreakStart, buildBookingRows, notificationKey } from "./bookingSla";
 import { demoSalesData } from "./demo";
 import {
   BOOKED_STAGE_IDS,
@@ -16,6 +16,7 @@ import {
   nextStageAfterBooking,
   resolveBookedAt,
   slaStatus,
+  tbilisiDay,
   undatedDealListFilter,
 } from "./domain";
 import { neutralizeSpreadsheetFormula, toCsv } from "./format";
@@ -181,7 +182,7 @@ describe("სადემონსტრაციო ჯავშნები", 
     expect(byId.get(71002)).toMatchObject({ active: true, daysInBooking: 7, sla: "ok" });
     expect(byId.get(71011)).toMatchObject({ active: true, daysInBooking: 8, sla: "breach" });
     expect(byId.get(71003)?.daysInBooking).toBe(0);
-    expect(byId.get(71014)).toMatchObject({ active: true, daysInBooking: 30, sla: "breach", nextStageDays: null });
+    expect(byId.get(71014)).toMatchObject({ active: true, daysInBooking: 30, sla: "breach", nextStageDays: null, key: "booking_sla:71014:2026-12-10" });
     expect(byId.get(71012)?.daysInBooking).toBe(21);
   });
 
@@ -298,5 +299,115 @@ describe("buildBookingRows, KPI და შეტყობინებები",
     expect(neutralizeSpreadsheetFormula("\t=1")).toBe("'\t=1");
     expect(neutralizeSpreadsheetFormula("\r=1")).toBe("'\r=1");
     expect(neutralizeSpreadsheetFormula("შეთანხმებულია ჯავშნის ხანგრძლივობა")).toBe("შეთანხმებულია ჯავშნის ხანგრძლივობა");
+  });
+});
+
+const KEY_RE = /^[a-z][a-z0-9_]*(:[A-Za-z0-9_.-]+)+$/;
+
+describe("ნოტიფიკაციის გასაღები — სერია, არა დღეების რაოდენობა", () => {
+  const historyOf = (steps: { stage: string; at: string; category?: number }[]) =>
+    steps.map((step) => ({ stage_id: step.stage, created_time: step.at, category_id: step.category ?? 0 }));
+
+  function rowsAt(now: string, history: ReturnType<typeof historyOf>, dealId = 11, bookedAt = "2026-12-01T10:00:00+04:00") {
+    const data: Pick<SalesData, "deals" | "history" | "stages" | "settings"> = {
+      stages: [stage("UC_5MVO1H", "ბეს შეთანხმება", "booked"), stage("UC_CJOUU6", "ბინის დაჯავშნა", "booked"), stage("UC_VBOXJO", "ხელშეკრულების გაფორმება", "booked"), stage("UC_71FU45", "აქტიური", "active")],
+      settings: {
+        work_schedule: { days: [1, 2, 3, 4, 5], start: "10:00", end: "18:00", tz_offset_min: 240 },
+        cycle_start_group: "active",
+        sync: { categories: [0], since: "2026-01-01" },
+        source_groups: {},
+        project_aliases: {},
+        bitrix_portal_url: "",
+      },
+      deals: [deal({ id: dealId, category_id: 0, stage_id: "UC_CJOUU6", booked_at: bookedAt })],
+      history: history.map((row, index) => ({ id: index + 1, deal_id: dealId, type_id: 2, ...row })) as HistoryRow[],
+    };
+    return buildBookingRows(data, now);
+  }
+
+  it("დღე 8-დან დღე 30-მდე გასაღები იგივე რჩება", () => {
+    const history = historyOf([
+      { stage: "UC_71FU45", at: "2026-11-20T10:00:00+04:00" },
+      { stage: "UC_5MVO1H", at: "2026-12-01T10:00:00+04:00" },
+    ]);
+    const start = bookingStreakStart(history, "2026-12-01T10:00:00+04:00");
+    const key = notificationKey(11, start);
+    const day8 = rowsAt("2026-12-09T12:00:00+04:00", history)[0];
+    const day30 = rowsAt("2026-12-31T12:00:00+04:00", history)[0];
+    expect(day8.daysInBooking).toBe(8);
+    expect(day30.daysInBooking).toBe(30);
+    expect(day8.sla).toBe("breach");
+    expect(day30.sla).toBe("breach");
+    expect(day8.key).toBe(key);
+    expect(day30.key).toBe(key);
+    expect(key).toBe("booking_sla:11:2026-12-01");
+    expect(bookingKpis([day8]).breach).toBe(1);
+    expect(bookingKpis([day30]).breach).toBe(1);
+  });
+
+  it("სხვა გარიგებას სხვა გასაღები აქვს", () => {
+    const start = "2026-02-01T08:00:00+04:00";
+    const left = notificationKey(1, start);
+    const right = notificationKey(2, start);
+    expect(left).toBe("booking_sla:1:2026-02-01");
+    expect(right).toBe("booking_sla:2:2026-02-01");
+    expect(left).not.toBe(right);
+  });
+
+  it("ჯავშნიდან გასვლა და ხელახალი შესვლა ახალ გასაღებს იძლევა, დღეები კი პირველი booked_at-იდან რჩება", () => {
+    const history = historyOf([
+      { stage: "UC_71FU45", at: "2026-11-01T10:00:00+04:00" },
+      { stage: "UC_CJOUU6", at: "2026-11-11T10:00:00+04:00" },
+      { stage: "UC_71FU45", at: "2026-11-21T10:00:00+04:00" },
+      { stage: "UC_CJOUU6", at: "2026-12-09T10:00:00+04:00" },
+    ]);
+    const bookedAt = "2026-11-11T10:00:00+04:00";
+    const firstOnly = history.slice(0, 2);
+    expect(notificationKey(7, bookingStreakStart(firstOnly, bookedAt))).toBe("booking_sla:7:2026-11-11");
+    expect(notificationKey(7, bookingStreakStart(history, bookedAt))).toBe("booking_sla:7:2026-12-09");
+    const row = rowsAt("2026-12-11T10:00:00+04:00", history, 7, bookedAt)[0];
+    expect(row.daysInBooking).toBe(30);
+    expect(row.sla).toBe("breach");
+    expect(row.streakStart).toBe("2026-12-09T10:00:00+04:00");
+    expect(row.key).toBe("booking_sla:7:2026-12-09");
+    expect(bookingKpis([row])).toMatchObject({ active: 1, breach: 1, ok: 0 });
+    expect(bookingBreachNotices([row]).map((item) => item.key)).toEqual(["booking_sla:7:2026-12-09"]);
+    expect(bookingFacts({
+      categoryId: 0,
+      stageId: "UC_CJOUU6",
+      bookedAt,
+      history,
+      now: "2026-12-11T10:00:00+04:00",
+    }).daysInBooking).toBe(30);
+  });
+
+  it("სამ დაჯავშნილ ეტაპს შორის გადასვლა გასაღებს არ ცვლის", () => {
+    const moved = historyOf([
+      { stage: "UC_5MVO1H", at: "2026-02-01T08:00:00+04:00" },
+      { stage: "UC_CJOUU6", at: "2026-02-08T08:00:00+04:00" },
+      { stage: "UC_VBOXJO", at: "2026-02-15T08:00:00+04:00" },
+    ]);
+    const stayed = moved.slice(0, 1);
+    expect(bookingStreakStart(moved, null)).toBe("2026-02-01T08:00:00+04:00");
+    expect(notificationKey(4, bookingStreakStart(moved, null))).toBe(notificationKey(4, bookingStreakStart(stayed, null)));
+    expect(notificationKey(4, bookingStreakStart(moved, null))).toBe("booking_sla:4:2026-02-01");
+  });
+
+  it("ისტორიის გარეშე სერია booked_at-ზე ეცემა", () => {
+    expect(bookingStreakStart([], "2026-04-01T00:00:00+04:00")).toBe("2026-04-01T00:00:00+04:00");
+    expect(notificationKey(9, bookingStreakStart([], "2026-04-01"))).toBe("booking_sla:9:2026-04-01");
+    expect(tbilisiDay("2026-04-01")).toBe("2026-04-01");
+  });
+
+  it("გასაღები CHECK-ის ფორმატშია და 120 სიმბოლოს არ აჭარბებს", () => {
+    const keys = [
+      notificationKey(11, "2026-12-01T10:00:00+04:00"),
+      notificationKey(2, "2026-02-01T08:00:00+04:00"),
+      "booking_sla:71014:2026-12-10",
+    ];
+    for (const key of keys) {
+      expect(key).toMatch(KEY_RE);
+      expect(key.length).toBeLessThanOrEqual(120);
+    }
   });
 });

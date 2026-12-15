@@ -90,11 +90,11 @@ describe("anon excess grants", () => {
     expect(names).not.toContain("rp28_rollback.sql");
   });
 
-  it("is the only new migration and stays idempotent", () => {
+  it("stays idempotent", () => {
     const names = readdirSync(new URL("../../supabase/migrations/", import.meta.url))
       .filter((name) => name.endsWith(".sql"))
       .sort();
-    expect(names[names.length - 1]).toBe("20261214150000_revoke_anon_excess_privileges.sql");
+    expect(names).toContain("20261214150000_revoke_anon_excess_privileges.sql");
     expect(body).not.toMatch(/\bcreate\b/i);
     expect(body.match(/revoke all on table public\.profiles from anon;/g)).toHaveLength(1);
     expect(body.match(/revoke all on table public\.deals from anon;/g)).toHaveLength(1);

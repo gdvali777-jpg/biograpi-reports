@@ -70,6 +70,8 @@ vi.mock("./lib/api", () => ({
     noteAccess: vi.fn(),
     salesData: vi.fn(async () => null),
     bookingReads: vi.fn(async () => []),
+    notificationReads: vi.fn(async () => []),
+    markNotificationsRead: vi.fn(async () => {}),
   },
 }));
 

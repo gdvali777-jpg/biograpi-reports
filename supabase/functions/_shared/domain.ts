@@ -3,6 +3,7 @@
 
 export const DEFAULT_SYNC_PIPELINES = [0, 3, 4] as const;
 
+/** დაცული სუპერ ადმინის ელ-ფოსტა. შედარება რეგისტრს და კიდეებს არ უყურებს. */
 export const SUPER_ADMIN_EMAIL = "g.dvali@biograpi.ge";
 
 export type StageGroup = "lead" | "active" | "booked" | "contracted" | "lost" | "waitlist" | "cancel" | "change" | "aftersale" | "other";
@@ -48,7 +49,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   sales_report: "გაყიდვების რეპორტი",
   cancellations_report: "გაუქმების რეპორტი",
   apartment_changes_report: "ბინის ცვლილების რეპორტი",
-  funnel: "ფანელი",
+  funnel: "ძაბრი",
   lead_cycle: "ლიდის / ციკლის დრო",
   deals: "გარიგებები",
   booking_sla: "ჯავშანი და 7-დღიანი SLA",

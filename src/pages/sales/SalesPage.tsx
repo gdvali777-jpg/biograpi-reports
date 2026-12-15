@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { channelFilterOptions, enrich } from "../../lib/metrics";
 import { makeCalendar } from "../../lib/worktime";
-import { localDay } from "../../lib/format";
 import { EARLIEST_DATA_MONTH, buildMonthGroups, monthKeyOf } from "../../lib/monthPicker";
 import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
-import { canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
+import { canSeeModule, canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
 import { MonthPicker } from "../../components/MonthPicker";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
@@ -18,8 +17,10 @@ import { FunnelView } from "./FunnelView";
 import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { BookingSlaReport } from "./BookingSlaReport";
+import { ContactDeals } from "./ContactDeals";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
+import { createdSalesDeals } from "../../lib/salesPipeline";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
 const SALES_PERIOD_EXTRAS = [
@@ -32,17 +33,24 @@ const SALES_PERIOD_EXTRAS = [
   { value: "custom", label: "თარიღები…" },
 ];
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking";
-const TABS: [Tab, string, ReportKey][] = [
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking" | "contact_deals";
+// მესამე ველი: რეპორტის გასაღები, ან null = მოდულის დონის ჩანართი (ჩანს sales მოდულის ყველა მომხმარებელს).
+const TABS: [Tab, string, ReportKey | null][] = [
   ["overview", "მიმოხილვა", "overview"],
-  ["funnel", "ფანელი", "funnel"],
+  ["funnel", "ძაბრი", "funnel"],
   ["timing", "ლიდის / ციკლის დრო", "lead_cycle"],
   ["deals", "გარიგებები", "deals"],
   ["report", "გაყიდვების რეპორტი", "sales_report"],
   ["cancellations", "გაუქმებები", "cancellations_report"],
   ["changes", "ბინის ცვლილება", "apartment_changes_report"],
   ["booking", "ჯავშანი / SLA", "booking_sla"],
+  // RP-42: ახალი რეპორტ-გასაღები არ არის. წვდომას RPC ამოწმებს has_module('sales')-ით, პროექტის სკოპით.
+  ["contact_deals", "კონტაქტის გარიგებები", null],
 ];
+
+function tabVisible(profile: Parameters<typeof canSeeReport>[0], report: ReportKey | null): boolean {
+  return report === null ? canSeeModule(profile, "sales") : canSeeReport(profile, report);
+}
 
 export function SalesPage({ tab }: { tab: string }) {
   return <SalesWorkspace tab={tab} />;
@@ -50,7 +58,7 @@ export function SalesPage({ tab }: { tab: string }) {
 
 function SalesWorkspace({ tab }: { tab: string }) {
   const { profile } = useAuth();
-  const visibleTabs = TABS.filter(([, , report]) => canSeeReport(profile, report));
+  const visibleTabs = TABS.filter(([, , report]) => tabVisible(profile, report));
   const [force, setForce] = useState(0);
   const [period, setPeriod] = useState("month");
   const [[from, to], setRange] = useState<[string, string]>(() => salesPeriodRange("month"));
@@ -89,8 +97,9 @@ function SalesWorkspace({ tab }: { tab: string }) {
   const base = useMemo(() => scoped.filter((d) => (!project || d.project === project) && (!resp || d.responsible === resp)
     && matchesSource(sourceKey(d.source_name), sources) && (!channel || d.channelLabel === channel)), [scoped, project, resp, sources, channel]);
   const inRange = (day: string | null) => !!day && (!from || day >= from) && (!to || day <= to);
-  // ლიდები / ფანელი — შექმნის თარიღით
-  const deals = useMemo(() => base.filter((d) => inRange(localDay(d.createdMs)) && (!grp || d.grp === grp)), [base, from, to, grp]);
+  // ლიდები / ფანელი / კვირის სვეტი / გარიგებების ცხრილი / ტაიმინგი — შექმნის თარიღით, მხოლოდ მილსადენი 0.
+  // იგივე ჭრილია, რაც marketing_deal_attribution-ის `d.category_id = 0`. გაუქმება base-ზე რჩება.
+  const deals = useMemo(() => createdSalesDeals(base, from, to, grp), [base, from, to, grp]);
   // გაყიდვა = ოთხი აქტიური ხელშეკრულების ეტაპი. გაუქმება და ბინის ცვლილება ჯამში არ შედის.
   const sales = useMemo(() => base.filter((d) => isSaleDeal(d) && inRange(d.contract_date)), [base, from, to]);
   const cancels = useMemo(() => base.filter((d) => isCancelDeal(d) && inRange(d.contract_cancel_date)), [base, from, to]);
@@ -99,6 +108,22 @@ function SalesWorkspace({ tab }: { tab: string }) {
   useEffect(() => {
     if (visibleTabs.length && !allowed.has(tab as Tab)) go(`/sales/${visibleTabs[0][0]}`);
   }, [tab, profile]);
+
+  // კონტაქტის გარიგებები საკუთარ RPC-ს იძახებს და გაყიდვების საერთო ჩატვირთვას არ ელოდება.
+  if (tab === "contact_deals" && allowed.has("contact_deals")) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>გაყიდვები</h1>
+            <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · ცოცხალი მონაცემები</p>
+          </div>
+        </div>
+        <Tabs<Tab> value="contact_deals" onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />
+        <ContactDeals portal={loaded?.settings.bitrix_portal_url || undefined} aliases={loaded?.settings.project_aliases} />
+      </>
+    );
+  }
 
   if (res.error && !loaded) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
   if (!loaded || !cal) return <Loading text="მონაცემები იტვირთება…" />;
@@ -118,7 +143,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
 
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
-      {t !== "booking" && <div className="filters" role="search">
+      {t !== "booking" && t !== "contact_deals" && <div className="filters" role="search">
         <MonthPicker
           ariaLabel="პერიოდი"
           groups={monthGroups}
@@ -139,7 +164,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
           {GROUP_ORDER.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
         </select>
         {anyFilter && <button className="btn ghost sm" onClick={() => { setProject(""); setResp(""); setSources([]); setChannel(""); setGrp(""); }}>გასუფთავება ✕</button>}
-        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ფანელი — შექმნის თარიღით</span>
+        <span className="small muted" style={{ marginLeft: "auto" }}>გაყიდვა, გაუქმება და ცვლილება — შესაბამისი თარიღით · ლიდები და ძაბრი — შექმნის თარიღით</span>
       </div>}
 
       {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
