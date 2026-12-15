@@ -223,7 +223,7 @@ export const api = {
       cache.delete(key);
       cache.set(key, { at: Date.now(), p });
       while (cache.size > MEMO_KEYS) cache.delete(cache.keys().next().value as string);
-      p.catch(() => { if (cache?.get(key)?.p === p) cache.delete(key); });
+      p.catch(() => { const memo = cache; if (memo && memo.get(key)?.p === p) memo.delete(key); });
       return p;
     })();
   },
