@@ -22,6 +22,7 @@ export const REPORT_KEYS = [
   "booking_sla",
   "digital_sales",
   "marketing_analytics",
+  "contact_deals",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -55,6 +56,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   booking_sla: "ჯავშანი და 7-დღიანი SLA",
   digital_sales: "დიჯიტალ გაყიდვები",
   marketing_analytics: "მარკეტინგის ანალიტიკა",
+  contact_deals: "კონტაქტის გარიგებები",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -77,6 +79,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   booking_sla: "sales",
   digital_sales: "marketing",
   marketing_analytics: "marketing",
+  contact_deals: "sales",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;
@@ -631,7 +634,7 @@ export function defaultGrants(role: AppRole): { modules: ModuleKey[]; reports: R
   if (role === "department_head") {
     return {
       modules: ["sales"],
-      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla"],
+      reports: ["overview", "sales_report", "cancellations_report", "apartment_changes_report", "funnel", "lead_cycle", "deals", "booking_sla", "contact_deals"],
       can_export: true,
       can_view_pii: true,
     };

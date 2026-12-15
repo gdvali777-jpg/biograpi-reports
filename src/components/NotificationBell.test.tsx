@@ -31,7 +31,7 @@ vi.mock("../auth", () => ({
 
 vi.mock("../lib/api", () => ({
   api: {
-    salesData: h.salesData,
+    bookingNotices: h.salesData,
     bookingReads: h.bookingReads,
     notificationReads: h.notificationReads,
     markNotificationsRead: h.markNotificationsRead,
