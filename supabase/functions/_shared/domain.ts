@@ -1089,3 +1089,31 @@ export function bookingFacts(input: {
     comment: bookingCommentText(input.bookingComment),
   };
 }
+
+/**
+ * შემდეგი ციკლის DATE_MODIFY watermark.
+ * ციკლი გვერდებს ID-ით კითხულობს და რამდენიმე გამოძახებას (ხან საათს) გრძელდება. თუ watermark = max(DATE_MODIFY),
+ * ციკლის განმავლობაში შეცვლილი გარიგება, რომლის ID-ც კურსორმა უკვე გაიარა, მომდევნო ციკლშიც აღარ მოხვდება.
+ * ამიტომ watermark ციკლის დაწყებაზე `overlapMin` წუთით ადრე ჩერდება. upsert იდემპოტენტურია — გადაფარვა უსაფრთხოა.
+ * null — ახალი watermark არ არის (გამომძახებელი ძველს ტოვებს).
+ */
+export function nextModifyWatermark(maxModify: string | null | undefined, cycleStartedAt: string | null | undefined, overlapMin = 15): string | null {
+  if (!maxModify) return null;
+  const max = Date.parse(maxModify);
+  if (!Number.isFinite(max)) return maxModify;
+  const started = cycleStartedAt ? Date.parse(cycleStartedAt) : NaN;
+  if (!Number.isFinite(started)) return maxModify;
+  return new Date(Math.min(max, started - overlapMin * 60_000)).toISOString();
+}
+
+/**
+ * შეცდომის ტექსტიდან საიდუმლოების მოშლა, სანამ sync_runs / sync_state-ში ჩაიწერება ან კლიენტს დაუბრუნდება
+ * (ორივეს ყველა ადმინი კითხულობს). Deno-ს ქსელის შეცდომა სრულ URL-ს შეიცავს: …/rest/<user>/<token>/method.json
+ */
+export function redactSyncSecrets(text: string, secrets: (string | null | undefined)[] = []): string {
+  let out = String(text ?? "").replace(/(\/rest\/\d+\/)[^/\s"'?]+/g, "$1***");
+  for (const secret of secrets) {
+    if (secret && secret.length >= 6) out = out.split(secret).join("***");
+  }
+  return out;
+}

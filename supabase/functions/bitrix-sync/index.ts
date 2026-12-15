@@ -10,7 +10,7 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, isEnumerationField, mergePendingIds, normalizeChangedDealId, parseBitrixNumber, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -21,6 +21,8 @@ function webhookBase(raw: string): string {
   return m ? `${m[1]}/` : u.replace(/\/?$/, "/");
 }
 const BX_BASE = webhookBase(Deno.env.get("BITRIX_WEBHOOK_URL") ?? "");
+/** შეცდომის ტექსტი webhook-ის ტოკენისა და SYNC_SECRET-ის გარეშე (sync_runs-ს ყველა ადმინი კითხულობს). */
+const safeMsg = (e: unknown) => redactSyncSecrets(e instanceof Error ? e.message : String(e), [BX_BASE, Deno.env.get("SYNC_SECRET")]);
 const maskedBase = () => BX_BASE.replace(/(\/rest\/\d+\/)([^/]+)/, (_m, a, code) => `${a}${code.slice(0, 2)}***${code.slice(-2)}`);
 const SYNC_SECRET = Deno.env.get("SYNC_SECRET") ?? "";
 
@@ -133,12 +135,12 @@ Deno.serve(async (req) => {
   try {
     if (action === "test") {
       let scope: unknown = null;
-      try { scope = (await bx("scope")).result; } catch (e) { scope = `scope: ${(e as Error).message}`; }
+      try { scope = (await bx("scope")).result; } catch (e) { scope = `scope: ${safeMsg(e)}`; }
       try {
         const r = await bx("crm.deal.list", { select: ["ID"], start: -1, order: { ID: "DESC" } });
         return json({ ok: true, sample: r.result?.[0] ?? null, webhook: maskedBase(), scope });
       } catch (e) {
-        return json({ error: `${(e as Error).message} · webhook: ${maskedBase()} · scope: ${JSON.stringify(scope)}` }, 500);
+        return json({ error: `${safeMsg(e)} · webhook: ${maskedBase()} · scope: ${redactSyncSecrets(JSON.stringify(scope))}` }, 500);
       }
     }
     if (action === "schedule") {
@@ -155,7 +157,7 @@ Deno.serve(async (req) => {
     if (action === "remap") return json(await remapAll(db, Number(body.from_id ?? 0)));
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
-    return json({ error: (e as Error).message ?? String(e) }, 500);
+    return json({ error: safeMsg(e) }, 500);
   }
 });
 
@@ -387,7 +389,7 @@ async function runSync(db: any, trigger: string, force: boolean) {
   if (st.phase === "done") {
     const { data: run } = await db.from("sync_runs").insert({ trigger, phase: "meta" }).select("id").single();
     runId = run.id;
-    st = { phase: "meta", run_id: runId, deal_cursor: 0, events_cursor: 0, events_done: false, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
+    st = { phase: "meta", run_id: runId, started_at: new Date().toISOString(), deal_cursor: 0, events_cursor: 0, events_done: false, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
   }
   const save = async (status = "running", message?: string) => {
     await setState(db, "cycle", st);
@@ -550,9 +552,10 @@ async function runSync(db: any, trigger: string, force: boolean) {
         persist.tasks_error = null;
         if (!tr.done) { await save("partial", "ტასკები გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
       } catch (e) {
-        persist.tasks_error = (e as Error).message;
+        persist.tasks_error = safeMsg(e);
       }
-      persist.last_modify = st.max_modify ?? persist.last_modify;
+      // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
+      persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
       st.phase = "done";
       await save("done", `${st.stats.deals} გარიგება, ${st.stats.history} ისტორიის ჩანაწერი`);
       await setState(db, "lock", { until: null });
@@ -562,7 +565,7 @@ async function runSync(db: any, trigger: string, force: boolean) {
     await setState(db, "lock", { until: null });
     return { done: false, phase: st.phase, stats: st.stats };
   } catch (e) {
-    await save("error", (e as Error).message);
+    await save("error", safeMsg(e));
     await setState(db, "lock", { until: null });
     throw e;
   }
