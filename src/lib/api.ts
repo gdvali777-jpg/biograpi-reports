@@ -1,7 +1,7 @@
 import { isDemo, siteUrl, supabase } from "./supabase";
 import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
-import { accessCacheStamp, canManageUsers, scannerSafeAuthLink } from "./domain";
+import { accessCacheStamp, canManageUsers, canViewPii, scannerSafeAuthLink } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
@@ -17,6 +17,8 @@ import {
   type StageHistoryEvent,
 } from "./digitalSales";
 import { demoMarketingDeals } from "./marketingDemo";
+import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals";
+import { demoContactDeals } from "./contactDealsDemo";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -264,6 +266,17 @@ export const api = {
     const [stages, settings, holidays, fieldMap] = await small;
     performance.mark(big === cachedBig ? "sales:data-cache" : "sales:data-network");
     return { ...big, stages, settings, holidays: holidays.map((h) => h.day), fieldMap, syncedAt: syncedAtFromStamp(stamp) };
+  },
+
+  /**
+   * RP-42 „კონტაქტის გარიგებები“: ერთი RPC, ერთი jsonb. from/to — თბილისის დღეები (ჩათვლით), "" = ღია საზღვარი.
+   * სახელს სერვერი აბრუნებს მხოლოდ can_view_pii()-ით; წვდომა — has_module('sales') + პროექტის სკოპი.
+   */
+  async contactDealsReport(from: string, to: string): Promise<ContactDealsReport> {
+    if (isDemo) return parseContactDealsReport(demoContactDeals(canViewPii(getDemoActor()), from || null, to || null));
+    const { data, error } = await sb().rpc("contact_deals_report", { p_from: from || null, p_to: to || null });
+    if (error) throw new Error(error.message);
+    return parseContactDealsReport(data);
   },
 
   invalidate() { cache = null; void idbClear(); },
