@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AuthProvider, canSee, setDemoUser, useAuth } from "./auth";
 import { go, useRoute } from "./router";
 import { isAuthConfirmPath } from "./lib/authFlow";
@@ -13,10 +13,15 @@ import { Loading, Tabs } from "./components/ui";
 import { MOBILE_NAV_QUERY, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, ProfileErrorPage, SetPasswordPage } from "./pages/AuthPages";
 import { AuthConfirmPage } from "./pages/AuthConfirm";
-import { MarketingPage } from "./pages/marketing/MarketingPage";
-import { SalesPage } from "./pages/sales/SalesPage";
-import { UsersAdmin } from "./pages/admin/Users";
-import { BitrixAdmin, FieldsAdmin, MappingAdmin, ScheduleAdmin, StagesAdmin } from "./pages/admin/Bitrix";
+// მოდულები ცალკე chunk-ებად: მთავარი გვერდი და შესვლა recharts-ს და სხვა მოდულების კოდს აღარ ტვირთავს.
+const MarketingPage = lazy(() => import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage })));
+const SalesPage = lazy(() => import("./pages/sales/SalesPage").then((m) => ({ default: m.SalesPage })));
+const UsersAdmin = lazy(() => import("./pages/admin/Users").then((m) => ({ default: m.UsersAdmin })));
+const BitrixAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.BitrixAdmin })));
+const StagesAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.StagesAdmin })));
+const FieldsAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.FieldsAdmin })));
+const MappingAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.MappingAdmin })));
+const ScheduleAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.ScheduleAdmin })));
 
 export default function App() {
   return <AuthProvider><Gate /></AuthProvider>;
@@ -182,7 +187,7 @@ function Shell() {
             <span className="topbar-title">ანგარიშები</span>
             <NotificationBell />
           </header>
-          {page}
+          <Suspense fallback={<Loading />}>{page}</Suspense>
         </main>
       </div>
     </>

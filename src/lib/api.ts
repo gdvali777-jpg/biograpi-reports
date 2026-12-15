@@ -3,6 +3,7 @@ import { demoSalesData, demoUsers } from "./demo";
 import { getDemoActor } from "./demoSession";
 import { accessCacheStamp, canManageUsers, canViewPii, scannerSafeAuthLink } from "./domain";
 import { idbClear, idbDeletePrefix, idbGet, idbSet } from "./idbcache";
+import { mapLimit } from "./mapLimit";
 import { defaultSalesQuery, salesQueryIsBounded, type SalesQuery } from "./salesRange";
 import { AdminUser, Group, SalesData, Settings, Stage } from "./types";
 import {
@@ -95,6 +96,7 @@ const DEALS_PAGE = 1000;
 /** 100 გვერდი × 1000. ცოცხალი ბაზა ~23000 გარიგებაა; ზღვარი უსასრულო ციკლს კეტავს. */
 const DEALS_SAFE_PAGE_CAP = 100;
 const CHILD_ID_CHUNK = 200;
+const CHILD_CHUNK_CONCURRENCY = 4;
 
 /** deals_safe ხედვას security_barrier აქვს და ORDER BY/LIMIT ინდექსამდე არ ჩადის.
  *  გვერდები keyset RPC-ით მიდის, თითო მოთხოვნა წინას ელოდება. */
@@ -131,11 +133,10 @@ async function fetchForDeals<T extends Record<string, unknown>>(
 ): Promise<T[]> {
   if (dealIds == null) return fetchAll<T>(table, select, (q) => q.order(orderCol));
   if (!dealIds.length) return [];
-  const parts: T[] = [];
-  for (let i = 0; i < dealIds.length; i += CHILD_ID_CHUNK) {
-    const ids = dealIds.slice(i, i + CHILD_ID_CHUNK);
-    parts.push(...await fetchAll<T>(table, select, (q) => q.in("deal_id", ids).order(orderCol)));
-  }
+  const chunks: number[][] = [];
+  for (let i = 0; i < dealIds.length; i += CHILD_ID_CHUNK) chunks.push(dealIds.slice(i, i + CHILD_ID_CHUNK));
+  // 4 ნაწილი ერთდროულად (ადრე — თანმიმდევრულად). სამი ცხრილი ისედაც პარალელურად მოდის, ასე ≤ 12 მოთხოვნა ერთად.
+  const parts = (await mapLimit(chunks, CHILD_CHUNK_CONCURRENCY, (ids) => fetchAll<T>(table, select, (q) => q.in("deal_id", ids).order(orderCol)))).flat();
   parts.sort((a, b) => Number(a[orderCol] ?? 0) - Number(b[orderCol] ?? 0));
   return parts;
 }

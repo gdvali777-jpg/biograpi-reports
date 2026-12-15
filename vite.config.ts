@@ -13,6 +13,18 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __DEMO_BUILD_ENABLED__: JSON.stringify(enableDemo),
     },
-    build: { chunkSizeWarningLimit: 1500 },
+    build: {
+      // მოდულები lazy-ია (App.tsx); recharts და supabase-js ცალკე, ქეშირებად chunk-ებში.
+      chunkSizeWarningLimit: 600,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            recharts: ["recharts"],
+            supabase: ["@supabase/supabase-js"],
+            react: ["react", "react-dom"],
+          },
+        },
+      },
+    },
   };
 });
