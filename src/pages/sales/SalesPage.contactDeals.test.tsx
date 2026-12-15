@@ -37,8 +37,8 @@ beforeEach(() => { h.go.mockReset(); h.report.mockClear(); });
 afterEach(() => { act(() => { root?.unmount(); }); root = null; });
 
 describe("გაყიდვები — კონტაქტის გარიგებები ჩანართი", () => {
-  it("მე-9 ჩანართია და ჩანს sales მოდულით, რეპორტ-გასაღების გარეშე", async () => {
-    h.profile = { email: "v@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: [], project_scope: [], can_export: false, can_view_pii: false };
+  it("ჩანს sales მოდულით და contact_deals გასაღებით (15.12.2026-დან გასაღები სავალდებულოა)", async () => {
+    h.profile = { email: "v@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: ["contact_deals"], project_scope: [], can_export: false, can_view_pii: false };
     await mount("contact_deals");
     expect(tabs()).toEqual(["კონტაქტის გარიგებები"]);
     expect(h.report).toHaveBeenCalledTimes(1);
@@ -53,6 +53,13 @@ describe("გაყიდვები — კონტაქტის გარ�
     await mount("contact_deals");
     expect(tabs()).toHaveLength(9);
     expect(tabs()[8]).toBe("კონტაქტის გარიგებები");
+  });
+
+  it("contact_deals გასაღების გარეშე ჩანართი არ ჩანს და RPC არ იძახება", async () => {
+    h.profile = { email: "v@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: ["overview"], project_scope: [], can_export: false, can_view_pii: false };
+    await mount("contact_deals");
+    expect(tabs()).not.toContain("კონტაქტის გარიგებები");
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it("sales მოდულის გარეშე ჩანართი არ ჩანს და RPC არ იძახება", async () => {

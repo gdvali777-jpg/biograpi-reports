@@ -12,7 +12,7 @@ const READS_ERROR = "წაკითხვის სტატუსი ვერ
 export function NotificationBell() {
   const { profile } = useAuth();
   const allowed = canSeeReport(profile, "booking_sla");
-  const sales = useAsync(() => (allowed ? api.salesData() : Promise.resolve(null)), [allowed, profile?.id]);
+  const sales = useAsync(() => (allowed ? api.bookingNotices() : Promise.resolve(null)), [allowed, profile?.id]);
   const reads = useAsync(() => (allowed ? api.notificationReads() : Promise.resolve([] as string[])), [allowed, profile?.id]);
   const legacy = useAsync(() => (allowed ? api.bookingReads() : Promise.resolve([] as number[])), [allowed, profile?.id]);
   const [open, setOpen] = useState(false);

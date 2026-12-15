@@ -45,8 +45,8 @@ const TABS: [Tab, string, ReportKey | null][] = [
   ["cancellations", "გაუქმებები", "cancellations_report"],
   ["changes", "ბინის ცვლილება", "apartment_changes_report"],
   ["booking", "ჯავშანი / SLA", "booking_sla"],
-  // RP-42: ახალი რეპორტ-გასაღები არ არის. წვდომას RPC ამოწმებს has_module('sales')-ით, პროექტის სკოპით.
-  ["contact_deals", "კონტაქტის გარიგებები", null],
+  // 15.12.2026: საკუთარი რეპორტ-გასაღები. RPC ამოწმებს has_module('sales') + has_report('contact_deals'), პროექტის სკოპით.
+  ["contact_deals", "კონტაქტის გარიგებები", "contact_deals"],
 ];
 
 function tabVisible(profile: Parameters<typeof canSeeReport>[0], report: ReportKey | null): boolean {

@@ -416,6 +416,16 @@ export const api = {
     return fetchAll("holidays", "day,name", (q) => q.order("day"));
   },
 
+  /** შეტყობინებების ზარი: მხოლოდ აქტიური ჯავშნები, მათი ისტორია და ეტაპები (booking_notice_deals RPC). */
+  async bookingNotices(): Promise<Pick<SalesData, "deals" | "history" | "stages" | "settings">> {
+    if (isDemo) return api.salesData();
+    const [{ data, error }, settings] = await Promise.all([sb().rpc("booking_notice_deals"), loadSettings()]);
+    if (error) throw error;
+    const payload = (data ?? {}) as { deals?: any[]; history?: any[]; stages?: any[] };
+    const deals = (payload.deals ?? []).map((deal) => ({ ...deal, apartment: null, contact_name: null }));
+    return { deals, history: payload.history ?? [], stages: payload.stages ?? [], settings } as Pick<SalesData, "deals" | "history" | "stages" | "settings">;
+  },
+
   async bookingReads(): Promise<number[]> {
     if (isDemo) return readDemoBookingReads();
     const { data: sess } = await sb().auth.getSession();
