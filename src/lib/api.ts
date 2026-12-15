@@ -281,6 +281,20 @@ export const api = {
 
   invalidate() { cache = null; void idbClear(); },
 
+  /** ბოლო წარმატებული სინქრონიზაციის დრო (ყველა აქტიური მომხმარებლისთვის). RPC თუ ჯერ არ არის — null. */
+  async lastSyncAt(): Promise<string | null> {
+    if (isDemo) return new Date().toISOString();
+    const { data, error } = await sb().rpc("last_successful_sync_at");
+    if (error || data == null) return null;
+    return String(data);
+  },
+
+  /** მხოლოდ app_settings (ადმინის ფორმებისთვის) — გაყიდვების მთელი მონაცემის ჩატვირთვის გარეშე. */
+  async settings(): Promise<Settings> {
+    if (isDemo) return demo().settings;
+    return loadSettings();
+  },
+
   // ---------------- users (admin)
   async users(): Promise<AdminUser[]> {
     if (isDemo) {
@@ -441,7 +455,9 @@ export const api = {
     }
     const { error } = await sb().rpc("set_booking_comment", { p_deal_id: dealId, p_comment: text });
     if (error) throw error;
-    api.invalidate();
+    // RPC deals.synced_at-ს ანახლებს, ამიტომ deals_safe_stamp იცვლება და IndexedDB-ის ჩანაწერი
+    // შემდეგ ჩატვირთვაზე თავად ძველდება. მთელი ქეშის წაშლა (idbClear) აღარ სჭირდება — მხოლოდ მეხსიერება.
+    cache = null;
   },
 
   async digitalMonthlyKpis() {

@@ -12,7 +12,8 @@ export function BitrixAdmin() {
   const runs = useAsync(() => api.syncRuns(), []);
   const sched = useAsync(() => api.syncSchedule(), []);
   const state = useAsync(() => api.syncState(), []);
-  const data = useAsync(() => api.salesData(), []);
+  // მხოლოდ პარამეტრები: მთელი გაყიდვების მონაცემი ამ გვერდს არ სჭირდება.
+  const data = useAsync(() => api.settings(), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
   const [minutes, setMinutes] = useState(1440);
@@ -20,7 +21,11 @@ export function BitrixAdmin() {
   const [cats, setCats] = useState("0");
 
   useEffect(() => { if (sched.data !== undefined) setMinutes(sched.data || 1440); }, [sched.data]);
-  useEffect(() => { if (data.data) { setSince(data.data.settings.sync.since); setCats(data.data.settings.sync.categories.join(",")); } }, [data.data]);
+  useEffect(() => { if (data.data) { setSince(data.data.sync.since); setCats(data.data.sync.categories.join(",")); } }, [data.data]);
+  // სანამ ნამდვილი მნიშვნელობები არ ჩაიტვირთება, ფორმა ნაგულისხმევს აჩვენებს — შენახვა მაშინ ჩაკეტილია,
+  // რომ „გამორთული“ ან „0“ შემთხვევით არ შეინახოს.
+  const schedReady = sched.data !== undefined && !sched.loading;
+  const volumeReady = data.data !== undefined;
 
   async function runFull() {
     setBusy("run"); setMsg({ kind: "info", text: "სინქრონიზაცია მიმდინარეობს… პირველ ჯერზე შეიძლება რამდენიმე წუთი დასჭირდეს." });
@@ -60,27 +65,27 @@ export function BitrixAdmin() {
           </div>
           <div className="row">
             <label className="field" style={{ flex: 1 }}>ავტომატური სინქრონიზაცია
-              <select className="input" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              <select className="input" value={minutes} disabled={!schedReady} onChange={(e) => setMinutes(Number(e.target.value))}>
                 <option value={0}>გამორთული</option>
                 <option value={1440}>ყოველ 24 საათში (22:00-ზე)</option>
                 {[5, 10, 15, 30].map((m) => <option key={m} value={m}>ყოველ {m} წუთში</option>)}
               </select>
             </label>
-            <button className="btn" style={{ alignSelf: "end" }} disabled={!!busy} onClick={() => simple("sched", () => api.sync("schedule", { minutes }), (r) => r.result === "disabled" ? "ავტომატური სინქრონიზაცია გამოირთო" : `ჩაირთო: ${schedLabel(minutes)}`)}>შენახვა</button>
+            <button className="btn" style={{ alignSelf: "end" }} disabled={!!busy || !schedReady} onClick={() => simple("sched", () => api.sync("schedule", { minutes }), (r) => r.result === "disabled" ? "ავტომატური სინქრონიზაცია გამოირთო" : `ჩაირთო: ${schedLabel(minutes)}`)}>შენახვა</button>
           </div>
-          <div className="small muted">ახლა: {sched.data ? schedLabel(sched.data) : "გამორთულია"} · ისტორიის რეჟიმი: {state.data?.history_mode === "snapshot" ? "სნეპშოტი (stagehistory მიუწვდომელია)" : "Bitrix stage history"}</div>
+          <div className="small muted">ახლა: {!schedReady ? "იტვირთება…" : sched.data ? schedLabel(sched.data) : "გამორთულია"} · ისტორიის რეჟიმი: {state.data?.history_mode === "snapshot" ? "სნეპშოტი (stagehistory მიუწვდომელია)" : "Bitrix stage history"}</div>
         </div>
 
         <div className="card stack">
           <h3>მოცულობა</h3>
           <label className="field">საიდან წამოვიღოთ გარიგებები <span className="hint">შექმნის თარიღი — შეცვლისას სრული ხელახალი სინქრონიზაცია მოხდება</span>
-            <input className="input" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
+            <input className="input" type="date" value={since} disabled={!volumeReady} onChange={(e) => setSince(e.target.value)} />
           </label>
           <label className="field">ფანელის (კატეგორიის) ID-ები <span className="hint">0 = გაყიდვები, 3 = After Sale, 4 = გაუქმებული ხელშეკრულებები. რამდენიმე — მძიმით. ნაგულისხმევი: 0, 3, 4</span>
-            <input className="input" value={cats} onChange={(e) => setCats(e.target.value)} />
+            <input className="input" value={cats} disabled={!volumeReady} onChange={(e) => setCats(e.target.value)} />
           </label>
           <div className="row">
-            <button className="btn" disabled={!!busy} onClick={() => simple("save", async () => { await api.saveSetting("sync", { since, categories: cats.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x)) }); }, () => "შენახულია — შემდეგი სინქრონიზაცია ახალ პარამეტრებს გამოიყენებს")}>შენახვა</button>
+            <button className="btn" disabled={!!busy || !volumeReady} onClick={() => simple("save", async () => { await api.saveSetting("sync", { since, categories: cats.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x)) }); }, () => "შენახულია — შემდეგი სინქრონიზაცია ახალ პარამეტრებს გამოიყენებს")}>შენახვა</button>
             <button className="btn ghost" disabled={!!busy} onClick={() => confirm("სრული ხელახალი სინქრონიზაცია? (არსებული მონაცემები გადაიწერება)") && simple("reset", () => api.sync("reset"), () => "მზადაა — დააჭირე „სინქრონიზაცია ახლავე“")}>სრული გადატვირთვა</button>
           </div>
         </div>
@@ -192,12 +197,12 @@ export function FieldsAdmin() {
 }
 
 export function ScheduleAdmin() {
-  const data = useAsync(() => api.salesData(), []);
+  const data = useAsync(() => api.settings(), []);
   const hol = useAsync(() => api.holidays(), []);
   const [ws, setWs] = useState<Settings["work_schedule"] | null>(null);
   const [day, setDay] = useState(""); const [name, setName] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => { if (data.data) setWs(data.data.settings.work_schedule); }, [data.data]);
+  useEffect(() => { if (data.data) setWs(data.data.work_schedule); }, [data.data]);
   if (!ws) return <Loading />;
   const DAYS = ["ორშ", "სამ", "ოთხ", "ხუთ", "პარ", "შაბ", "კვი"];
   return (

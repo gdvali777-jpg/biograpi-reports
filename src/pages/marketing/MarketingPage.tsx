@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useAuth } from "../../auth";
 import { Tabs } from "../../components/ui";
+import { DataFreshness } from "../../components/DataFreshness";
 import { canSeeReport, type ReportKey } from "../../lib/domain";
 import { go } from "../../router";
 import { DigitalSalesReport } from "../sales/DigitalSales";
@@ -32,6 +33,7 @@ export function MarketingPage({ tab }: { tab: string }) {
         <div>
           <h1>{head.title}</h1>
           <p className="muted">{head.sub}</p>
+          <DataFreshness />
         </div>
       </div>
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(value) => go(`/marketing/${value}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}

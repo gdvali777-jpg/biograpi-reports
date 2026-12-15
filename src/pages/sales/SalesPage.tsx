@@ -7,6 +7,7 @@ import { salesPeriodRange, salesQueryFromDays } from "../../lib/salesRange";
 import { GROUP_LABEL, GROUP_ORDER, Group } from "../../lib/types";
 import { canSeeModule, canSeeReport, isCancelDeal, isChangeDeal, isSaleDeal, projectAllowed, type ReportKey } from "../../lib/domain";
 import { MonthPicker } from "../../components/MonthPicker";
+import { DataFreshness } from "../../components/DataFreshness";
 import { Alert, Loading, Tabs, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { SalesContext } from "./common";
@@ -137,6 +138,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
         <div>
           <h1>გაყიდვები</h1>
           <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · სამუშაო დრო: ორშ–პარ {loaded.settings.work_schedule.start}–{loaded.settings.work_schedule.end} · {sales.length} გაყიდვა · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
+          <DataFreshness fallback={loaded.syncedAt} />
         </div>
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>

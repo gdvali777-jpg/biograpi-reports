@@ -104,7 +104,7 @@ export function fmtWork(min: number | null | undefined, cal: Calendar, short = f
   const dm = cal.dayMinutes || 480;
   const days = Math.floor(m / dm);
   const hours = Math.floor((m % dm) / 60);
-  const mins = m % 60;
+  const mins = (m % dm) % 60;
   const parts: string[] = [];
   if (days) parts.push(`${days} დღე`);
   if (hours) parts.push(`${hours} სთ`);

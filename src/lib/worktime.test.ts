@@ -59,3 +59,12 @@ describe("workMinutes (სწრაფი) = დღე-დღე ვერსი
     }
   });
 });
+
+describe("fmtWork — სამუშაო დღე, რომელიც სრულ საათზე არ მთავრდება", () => {
+  it("10:00–18:30 განრიგზე 600 წთ = 1 დღე 1 სთ 30 წთ", () => {
+    const halfHour = makeCalendar({ days: [1, 2, 3, 4, 5], start: "10:00", end: "18:30", tz_offset_min: 240 }, []);
+    expect(halfHour.dayMinutes).toBe(510);
+    expect(fmtWork(600, halfHour)).toBe("1 დღე 1 სთ 30 წთ");
+    expect(fmtWork(510 + 30, halfHour)).toBe("1 დღე 30 წთ");
+  });
+});
