@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
 import { MonthPicker } from "../../components/MonthPicker";
@@ -204,6 +204,17 @@ function SoonPanel({ title, text }: { title: string; text: string }) {
   );
 }
 
+/** KPI ქვედა ხაზი: ცარიელი ნაწილები არ ჩანს, „·“ მხოლოდ ორ არსებულ ნაწილს შორის. */
+function Foot({ parts }: { parts: ReactNode[] }) {
+  const shown = parts.filter((part) => part !== null && part !== undefined && part !== false && part !== "");
+  return <>{shown.map((part, i) => <Fragment key={i}>{i > 0 ? " · " : null}{part}</Fragment>)}</>;
+}
+
+/** შედარება მხოლოდ სრულ პერიოდზე; არასრულ პერიოდზე null, რომ „·“ არ დარჩეს. */
+function delta(now: number, was: number, compare: boolean): ReactNode {
+  return compare ? <Delta now={now} was={was} compare={compare} /> : null;
+}
+
 function Delta({ now, was, compare }: { now: number; was: number; compare: boolean }) {
   if (!compare) return null;
   if (!was) return <span className="muted">წინა პერიოდი 0</span>;
@@ -381,10 +392,10 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
 
   if (tab === "overview") {
     const cards: { label: string; value: string; foot: ReactNode }[] = [
-      { label: "ლიდი", value: fmtNum(totals.leads), foot: <><span className="muted">წინა {fmtNum(prevTotals.leads)}</span> <Delta now={totals.leads} was={prevTotals.leads} compare={compare} /></> },
-      { label: "ოდესმე დაჯავშნილი", value: fmtNum(totals.booked), foot: <>ახლა ჯავშანზე {fmtNum(totals.currentlyBooked)} · <Delta now={totals.booked} was={prevTotals.booked} compare={compare} /></> },
-      { label: "გაყიდული (კოჰორტა)", value: fmtNum(totals.sold), foot: <>ლიდი→გაყიდვა {fmtPct(leadToSold)} · <Delta now={totals.sold} was={prevTotals.sold} compare={compare} /></> },
-      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <><Delta now={contractSold} was={prevContractSold} compare={compare} /> · ლიდებზე არ იყოფა</> },
+      { label: "ლიდი", value: fmtNum(totals.leads), foot: <Foot parts={[compare ? <span className="muted">წინა {fmtNum(prevTotals.leads)}</span> : null, delta(totals.leads, prevTotals.leads, compare)]} /> },
+      { label: "ოდესმე დაჯავშნილი", value: fmtNum(totals.booked), foot: <Foot parts={[<>ახლა ჯავშანზე {fmtNum(totals.currentlyBooked)}</>, delta(totals.booked, prevTotals.booked, compare)]} /> },
+      { label: "გაყიდული (კოჰორტა)", value: fmtNum(totals.sold), foot: <Foot parts={[<>ლიდი→გაყიდვა {fmtPct(leadToSold)}</>, delta(totals.sold, prevTotals.sold, compare)]} /> },
+      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <Foot parts={[delta(contractSold, prevContractSold, compare), "ლიდებზე არ იყოფა"]} /> },
       { label: "ლიდი → ჯავშანი", value: fmtPct(totals.leads ? totals.booked / totals.leads : null), foot: "კოჰორტა, შექმნის თარიღი" },
       { label: "წაგებული", value: fmtNum(totals.lost), foot: <>მომლოდინის გარეშე · ნაგავი {fmtNum(totals.trash)}</> },
       { label: "მომლოდინე", value: fmtNum(totals.waitlist), foot: "ცალკე სტატუსი, წაგებულში არ შედის" },

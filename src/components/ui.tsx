@@ -66,7 +66,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;
-    set((s) => ({ ...s, loading: true }));
+    // ხელახალ ჩატვირთვაზე ძველი შეცდომა არ რჩება (data რჩება, რომ ეკრანი არ ციმციმებდეს).
+    set((s) => ({ loading: true, data: s.data }));
     fn().then((data) => alive && set({ loading: false, data })).catch((e) => alive && set({ loading: false, error: e.message ?? String(e) }));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
