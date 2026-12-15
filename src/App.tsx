@@ -4,6 +4,7 @@ import { go, useRoute } from "./router";
 import { isAuthConfirmPath } from "./lib/authFlow";
 import { isDemo, configured } from "./lib/supabase";
 import { IdleLogout } from "./components/IdleLogout";
+import { MfaGate, needsMfa } from "./pages/MfaGate";
 import { demoUsers } from "./lib/demo";
 import { ROLE_LABEL, canManageUsers, canSeeModule } from "./lib/domain";
 import { MODULES } from "./lib/types";
@@ -44,6 +45,7 @@ function Gate() {
     if (profileError && !profile) return <ProfileErrorPage />;
     if (!profile || !profile.active) return <NoAccessPage />;
   }
+  if (!isDemo && needsMfa(profile)) return <MfaGate><Shell /></MfaGate>;
   return <Shell />;
 }
 
