@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../../auth";
 import { api } from "../../lib/api";
 import { canExport } from "../../lib/domain";
-import { downloadCsv, fmtDate, fmtNum } from "../../lib/format";
+import { downloadCsv, downloadExcel, fmtDate, fmtNum } from "../../lib/format";
 import { bitrixDealUrl } from "../../lib/contactDeals";
 import { COLD_LEADS_PAGE, coldContactLabel, coldLeadsCsv, type ColdLeadRow } from "../../lib/coldLeads";
 import { Alert, Loading, useAsync } from "../../components/ui";
@@ -27,7 +27,8 @@ export function ColdLeads({ portal = "https://crm.biograpi.ge" }: Props) {
   const total = report?.meta.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / COLD_LEADS_PAGE));
 
-  async function exportCsv() {
+  /** ექსპორტი: ფილტრით მოხვედრილი ყველა სტრიქონი, სერვერიდან 1000-იანი ნაწილებით. PII-ს სერვერი უკვე ფარავს. */
+  async function exportAll(kind: "csv" | "excel") {
     const rows: ColdLeadRow[] = [];
     try {
       for (let offset = 0; offset < total; offset += 1000) {
@@ -36,7 +37,9 @@ export function ColdLeads({ portal = "https://crm.biograpi.ge" }: Props) {
         rows.push(...part.rows);
         if (part.rows.length < 1000) break;
       }
-      downloadCsv(`cold-leads-${new Date().toISOString().slice(0, 10)}.csv`, coldLeadsCsv(rows, pii));
+      const name = `cold-leads-${new Date().toISOString().slice(0, 10)}`;
+      if (kind === "csv") downloadCsv(`${name}.csv`, coldLeadsCsv(rows, pii));
+      else downloadExcel(`${name}.xls`, coldLeadsCsv(rows, pii), "Cold Leads");
     } finally {
       setExporting(null);
     }
@@ -54,9 +57,11 @@ export function ColdLeads({ portal = "https://crm.biograpi.ge" }: Props) {
           </p>
         </div>
         {canExport(profile) && report && (
-          <button type="button" className="btn sm" onClick={exportCsv} disabled={!total || !!exporting}>
-            {exporting ? `ექსპორტი… ${exporting}` : "CSV ექსპორტი"}
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            {exporting && <span className="small muted num">ექსპორტი… {exporting}</span>}
+            <button type="button" className="btn sm" onClick={() => exportAll("csv")} disabled={!total || !!exporting}>CSV ექსპორტი</button>
+            <button type="button" className="btn sm" onClick={() => exportAll("excel")} disabled={!total || !!exporting}>Excel</button>
+          </div>
         )}
       </div>
 
