@@ -5,7 +5,7 @@ import { useAuth } from "../auth";
 import { Alert, Loading } from "../components/ui";
 import { AuthShell } from "./AuthPages";
 
-/** ორსაფეხურიანი შესვლა (TOTP) სჭირდება სუპერ ადმინსა და ადმინს. */
+/** ადმინის როლი: ბაზაში და admin-users ფუნქციაში aal2 მოწმდება. ორსაფეხურიანი შესვლა ყველას სჭირდება. */
 export function needsMfa(profile: { role?: string | null; email?: string | null } | null): boolean {
   if (!profile) return false;
   return profile.role === "super_admin" || profile.role === "admin" || isProtectedSuperAdmin(profile.email);
@@ -43,7 +43,7 @@ export function MfaGate({ children }: { children: ReactNode }) {
     setStep({ kind: "enroll", factorId: en.data.id, qr: en.data.totp.qr_code, secret: en.data.totp.secret });
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { load().catch((e: unknown) => setStep({ kind: "error", message: e instanceof Error ? e.message : String(e) })); }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -66,7 +66,7 @@ export function MfaGate({ children }: { children: ReactNode }) {
         {err && <Alert kind="err">{err}</Alert>}
         {step.kind === "enroll" && (
           <>
-            <p>ადმინისტრატორის ანგარიშს სჭირდება მეორე დაცვა. დაასკანერეთ QR კოდი Google ან Microsoft Authenticator-ში და შეიყვანეთ აპლიკაციაში გამოჩენილი 6-ნიშნა კოდი.</p>
+            <p>ანგარიშს სჭირდება მეორე დაცვა. დაასკანერეთ QR კოდი Google ან Microsoft Authenticator-ში და შეიყვანეთ აპლიკაციაში გამოჩენილი 6-ნიშნა კოდი.</p>
             <img src={step.qr} alt="QR კოდი ავთენტიკატორისთვის" width={200} height={200} style={{ background: "#fff", padding: 8, borderRadius: 8 }} />
             <p className="muted small">თუ სკანირება ვერ ხერხდება, ხელით შეიყვანეთ კოდი: <code>{step.secret}</code></p>
           </>
@@ -82,7 +82,7 @@ export function MfaGate({ children }: { children: ReactNode }) {
           </>
         )}
         <button type="button" className="btn ghost sm" onClick={() => void signOut()}>გასვლა</button>
-        <p className="muted small">ტელეფონი დაიკარგა? მიმართეთ სუპერ ადმინისტრატორს — ის Supabase-ში წაშლის ძველ ფაქტორს და ხელახლა დააკავშირებთ.</p>
+        <p className="muted small">ტელეფონი დაიკარგა? მიმართეთ ადმინისტრატორს, ის ძველ კოდს წაშლის და ხელახლა დააყენებთ.</p>
       </form>
     </AuthShell>
   );

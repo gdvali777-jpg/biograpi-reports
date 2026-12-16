@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { tokenAal } from "./jwt.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -40,6 +41,9 @@ export async function callerProfile(req: Request, admin: SupabaseClient) {
   if (error || !data?.user) return null;
   const { data: profile } = await admin.from("profiles").select("*").eq("id", data.user.id).maybeSingle();
   if (!profile || !profile.active) return null;
+  // ადმინს ორსაფეხურიანი შესვლა (aal2) სჭირდება.
+  const adminLike = profile.role === "super_admin" || profile.role === "admin" || String(profile.email ?? "").toLowerCase() === "g.dvali@biograpi.ge";
+  if (adminLike && tokenAal(token) !== "aal2") return null;
   // auth_email არის Auth-ის მომხმარებლის ელ-ფოსტა. profiles.email შეიძლება განსხვავდებოდეს.
   return { ...profile, auth_email: data.user.email ?? null } as {
     id: string;
@@ -50,3 +54,4 @@ export async function callerProfile(req: Request, admin: SupabaseClient) {
     auth_email: string | null;
   };
 }
+
