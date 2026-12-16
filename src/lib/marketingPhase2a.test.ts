@@ -35,7 +35,7 @@ import { attributionFlagsReady, canOpenMarketingAnalytics, dealHasAdId, emptyMar
 import { stageFlags, WAITLIST_STAGE_IDS } from "./marketingFlags";
 import { currentMarketingMonth, defaultWeekMonday, isPartialMonth, marketingMonthOptions, OPEN_COHORT_NOTE, tbilisiToday, weeksOverlappingMonth } from "./marketingPeriod";
 
-const sql = readFileSync(new URL("../../supabase/migrations/20261214090000_marketing_phase2a_taxonomy_flags.sql", import.meta.url), "utf8");
+const sql = readFileSync(new URL("../../supabase/migrations/20261214032337_marketing_phase2a_taxonomy_flags.sql", import.meta.url), "utf8");
 
 describe("ნოემბრის acceptance", () => {
   it("ტოტალები და waitlist-ის გამოკლება ემთხვევა BA-ს", () => {

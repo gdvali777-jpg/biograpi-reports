@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const migrationUrl = new URL("../../supabase/migrations/20261214150000_revoke_anon_excess_privileges.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20261214114548_revoke_anon_excess_privileges.sql", import.meta.url);
 const sql = readFileSync(migrationUrl, "utf8");
 
 const keepSelect = [
@@ -94,7 +94,7 @@ describe("anon excess grants", () => {
     const names = readdirSync(new URL("../../supabase/migrations/", import.meta.url))
       .filter((name) => name.endsWith(".sql"))
       .sort();
-    expect(names).toContain("20261214150000_revoke_anon_excess_privileges.sql");
+    expect(names).toContain("20261214114548_revoke_anon_excess_privileges.sql");
     expect(body).not.toMatch(/\bcreate\b/i);
     expect(body.match(/revoke all on table public\.profiles from anon;/g)).toHaveLength(1);
     expect(body.match(/revoke all on table public\.deals from anon;/g)).toHaveLength(1);
