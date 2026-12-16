@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canSeeReport, contactRow, bitrixWorkValues, REPORT_KEYS, REPORT_LABEL, REPORT_MODULE, defaultGrants } from "./domain";
+import { excelWorkbookXml } from "./format";
 import { coldContactLabel, coldLeadsCsv, parseColdLeadsReport, COLD_LEADS_HEADERS } from "./coldLeads";
 
 const sql = readFileSync(new URL("../../supabase/migrations/20261216090000_cold_leads_report.sql", import.meta.url), "utf8");
@@ -51,6 +52,21 @@ describe("Cold Leads კლიენტი", () => {
     expect(csv[0]).toEqual(COLD_LEADS_HEADERS);
     expect(csv[1][7]).toBeNull();
     expect(csv[1][8]).toBeNull();
+  });
+});
+
+describe("Cold Leads Excel", () => {
+  const row = parseColdLeadsReport({ rows: [{ deal_id: 7, title: "T", contact_id: 3, contact_name: "ნინო", work_phone: "0599 11", work_email: "n@x.ge", stage: "ახალი" }] }).rows[0];
+  it("PII-ით: ტელეფონი ტექსტად რჩება (წამყვანი 0 არ იკარგება)", () => {
+    const xml = excelWorkbookXml(coldLeadsCsv([row], true), "Cold Leads");
+    expect(xml).toContain('<Data ss:Type="String">0599 11</Data>');
+    expect(xml).toContain("ნინო");
+  });
+  it("PII-ის გარეშე Excel-შიც არ ჩანს სახელი, ტელეფონი, ელფოსტა", () => {
+    const xml = excelWorkbookXml(coldLeadsCsv([{ ...row, contact_name: null }], false), "Cold Leads");
+    expect(xml).not.toContain("0599 11");
+    expect(xml).not.toContain("n@x.ge");
+    expect(xml).toContain("კონტაქტი #3");
   });
 });
 
