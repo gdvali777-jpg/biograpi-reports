@@ -21,6 +21,7 @@ import { demoMarketingDeals } from "./marketingDemo";
 import { demographicsFromDeals, parseMarketingDemographics, type MarketingDemographicsPayload } from "./marketingDemographics";
 import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals";
 import { demoContactDeals } from "./contactDealsDemo";
+import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLeadsReport } from "./coldLeads";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -296,6 +297,16 @@ export const api = {
     const { data, error } = await sb().rpc("contact_deals_report", { p_from: from || null, p_to: to || null });
     if (error) throw new Error(error.message);
     return parseContactDealsReport(data);
+  },
+
+  /** Cold Leads: 2023 წლიდან pipeline-0-ის გარიგებები, სერვერზე გვერდებად. კონტაქტი / ტელეფონი / ელფოსტა მხოლოდ can_view_pii()-ით. */
+  async coldLeadsReport(q: ColdLeadsQuery): Promise<ColdLeadsReport> {
+    if (isDemo) return demoColdLeads(canViewPii(getDemoActor()), q);
+    const { data, error } = await sb().rpc("cold_leads_report", {
+      p_limit: q.limit, p_offset: q.offset, p_project: q.project || null, p_stage: q.stage || null, p_q: q.q || null,
+    });
+    if (error) throw new Error(error.message);
+    return parseColdLeadsReport(data);
   },
 
   invalidate() { cache = null; void idbClear(); },
