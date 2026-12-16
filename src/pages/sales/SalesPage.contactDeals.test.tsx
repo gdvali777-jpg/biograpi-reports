@@ -48,11 +48,12 @@ describe("გაყიდვები — კონტაქტის გარ�
     expect(document.querySelectorAll('select[aria-label="ეტაპის ჯგუფი"]')).toHaveLength(0);
   });
 
-  it("სუპერ ადმინს ცხრა ჩანართი აქვს, ბოლო — კონტაქტის გარიგებები", async () => {
+  it("სუპერ ადმინს ათი ჩანართი აქვს: მეცხრე — კონტაქტის გარიგებები, ბოლო — Cold Leads", async () => {
     h.profile = { email: "g.dvali@biograpi.ge", role: "super_admin", active: true, modules: ["sales"], reports: [], project_scope: [] };
     await mount("contact_deals");
-    expect(tabs()).toHaveLength(9);
+    expect(tabs()).toHaveLength(10);
     expect(tabs()[8]).toBe("კონტაქტის გარიგებები");
+    expect(tabs()[9]).toBe("Cold Leads");
   });
 
   it("contact_deals გასაღების გარეშე ჩანართი არ ჩანს და RPC არ იძახება", async () => {

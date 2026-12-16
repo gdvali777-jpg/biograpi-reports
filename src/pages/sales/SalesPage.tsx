@@ -19,6 +19,7 @@ import { DealDrawer } from "./DealDrawer";
 import { ContractsReport, CancellationsReport, ChangesReport } from "./LivingReports";
 import { BookingSlaReport } from "./BookingSlaReport";
 import { ContactDeals } from "./ContactDeals";
+import { ColdLeads } from "./ColdLeads";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { createdSalesDeals } from "../../lib/salesPipeline";
@@ -34,7 +35,7 @@ const SALES_PERIOD_EXTRAS = [
   { value: "custom", label: "თარიღები…" },
 ];
 
-type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking" | "contact_deals";
+type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellations" | "changes" | "booking" | "contact_deals" | "cold_leads";
 // მესამე ველი: რეპორტის გასაღები, ან null = მოდულის დონის ჩანართი (ჩანს sales მოდულის ყველა მომხმარებელს).
 const TABS: [Tab, string, ReportKey | null][] = [
   ["overview", "მიმოხილვა", "overview"],
@@ -47,6 +48,8 @@ const TABS: [Tab, string, ReportKey | null][] = [
   ["booking", "ჯავშანი / SLA", "booking_sla"],
   // 15.12.2026: საკუთარი რეპორტ-გასაღები. RPC ამოწმებს has_module('sales') + has_report('contact_deals'), პროექტის სკოპით.
   ["contact_deals", "კონტაქტის გარიგებები", "contact_deals"],
+  // 16.12.2026: Cold Leads — 2023 წლიდან მთელი ბაზა. RPC ამოწმებს has_module('sales') + has_report('cold_leads').
+  ["cold_leads", "Cold Leads", "cold_leads"],
 ];
 
 function tabVisible(profile: Parameters<typeof canSeeReport>[0], report: ReportKey | null): boolean {
@@ -126,6 +129,22 @@ function SalesWorkspace({ tab }: { tab: string }) {
     );
   }
 
+  // Cold Leads — საკუთარი RPC, სერვერზე გვერდებად; გაყიდვების საერთო ჩატვირთვას არ ელოდება.
+  if (tab === "cold_leads" && allowed.has("cold_leads")) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>გაყიდვები</h1>
+            <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · ცოცხალი მონაცემები</p>
+          </div>
+        </div>
+        <Tabs<Tab> value="cold_leads" onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />
+        <ColdLeads portal={loaded?.settings.bitrix_portal_url || undefined} />
+      </>
+    );
+  }
+
   if (res.error && !loaded) return <Alert kind="err">მონაცემების ჩატვირთვა ვერ მოხერხდა: {res.error}</Alert>;
   if (!loaded || !cal) return <Loading text="მონაცემები იტვირთება…" />;
 
@@ -145,7 +164,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
 
       {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
 
-      {t !== "booking" && t !== "contact_deals" && <div className="filters" role="search">
+      {t !== "booking" && t !== "contact_deals" && t !== "cold_leads" && <div className="filters" role="search">
         <MonthPicker
           ariaLabel="პერიოდი"
           groups={monthGroups}

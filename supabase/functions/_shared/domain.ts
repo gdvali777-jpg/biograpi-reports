@@ -23,6 +23,7 @@ export const REPORT_KEYS = [
   "digital_sales",
   "marketing_analytics",
   "contact_deals",
+  "cold_leads",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -57,6 +58,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   digital_sales: "დიჯიტალ გაყიდვები",
   marketing_analytics: "მარკეტინგის ანალიტიკა",
   contact_deals: "კონტაქტის გარიგებები",
+  cold_leads: "Cold Leads",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -80,6 +82,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   digital_sales: "marketing",
   marketing_analytics: "marketing",
   contact_deals: "sales",
+  cold_leads: "sales",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;
@@ -1154,4 +1157,26 @@ export const BITRIX_PORTAL_ALLOWED: readonly string[] = [BITRIX_PORTAL_DEFAULT];
 export function safeBitrixPortal(url: unknown): string {
   const s = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
   return BITRIX_PORTAL_ALLOWED.includes(s.toLowerCase()) ? s.toLowerCase() : BITRIX_PORTAL_DEFAULT;
+}
+
+/** Bitrix-ის მრავალმნიშვნელოვანი ველი (PHONE / EMAIL): მხოლოდ WORK ტიპის მნიშვნელობები, ", "-ით. */
+export function bitrixWorkValues(items: unknown): string | null {
+  if (!Array.isArray(items)) return null;
+  const values = items
+    .filter((it: any) => it && String(it.VALUE_TYPE ?? "").toUpperCase() === "WORK")
+    .map((it: any) => String(it.VALUE ?? "").trim())
+    .filter(Boolean);
+  return values.length ? [...new Set(values)].join(", ") : null;
+}
+
+/** crm.contact.list-ის ჩანაწერი → bx_contacts-ის სტრიქონი (Cold Leads). */
+export function contactRow(c: any): { id: number; name: string | null; work_phone: string | null; work_email: string | null; synced_at: string } {
+  const name = [c?.NAME, c?.LAST_NAME].filter(Boolean).join(" ").trim();
+  return {
+    id: Number(c?.ID),
+    name: name || null,
+    work_phone: bitrixWorkValues(c?.PHONE),
+    work_email: bitrixWorkValues(c?.EMAIL),
+    synced_at: new Date().toISOString(),
+  };
 }

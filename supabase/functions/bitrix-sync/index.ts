@@ -1,6 +1,6 @@
 // Bitrix24 → Supabase სინქრონიზაცია.
 // იძახებს: ადმინი (JWT) ან pg_cron (x-sync-secret).
-// action: run (ნაგულისხმევი) | reset | remap | schedule | test
+// action: run (ნაგულისხმევი) | reset | remap | contacts | schedule | test
 //
 // ეტაპები (ერთ გამოძახებაში რამდენიც ეტევა დროის ლიმიტში; დანარჩენი —
 // შემდეგ გამოძახებაზე, კურსორი ინახება sync_state-ში):
@@ -10,7 +10,7 @@
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -155,6 +155,7 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
     if (action === "remap") return json(await remapAll(db, Number(body.from_id ?? 0)));
+    if (action === "contacts") return json(await backfillContacts(db, Number(body.from_id ?? 0)));
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
     return json({ error: safeMsg(e) }, 500);
@@ -823,14 +824,7 @@ async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
   // კონტაქტების სახელები + აკლებული თანამშრომლები
   const { data: dl } = await db.from("deals").select("id,contact_id,assigned_by_id").in("id", dealIds);
   const contactIds = [...new Set((dl ?? []).map((d: any) => d.contact_id).filter(Boolean))] as number[];
-  const names = new Map<number, string>();
-  const cParts = chunk(contactIds, 50);
-  for (const group of chunk(cParts, 40)) {
-    const cmds: Record<string, string> = {};
-    group.forEach((p, i) => (cmds[`c${i}`] = cmd("crm.contact.list", { filter: { ID: p }, select: ["ID", "NAME", "LAST_NAME"], start: -1 })));
-    const res = await bxBatch(cmds);
-    for (const k of Object.keys(res)) for (const c of res[k] ?? []) names.set(Number(c.ID), [c.NAME, c.LAST_NAME].filter(Boolean).join(" ").trim());
-  }
+  const names = await fetchContacts(db, contactIds);
   const missingUsers = [...new Set((dl ?? []).map((d: any) => d.assigned_by_id).filter((x: any) => x && !ctx.users.has(x)))] as number[];
   if (missingUsers.length) {
     const cmds: Record<string, string> = {};
@@ -851,6 +845,43 @@ async function loadDetails(db: any, ctx: Ctx, ids: number[], stats: any) {
   }));
   // upsert მხოლოდ ამ სვეტებით — დანარჩენი სვეტები უცვლელი რჩება (merge-duplicates)
   await upsert(db, "deals", updates);
+}
+
+/** კონტაქტები: სახელი + სამსახურის ტელეფონი / Work E-mail (Cold Leads). წერს bx_contacts-ში, აბრუნებს სახელებს. */
+async function fetchContacts(db: any, contactIds: number[]): Promise<Map<number, string>> {
+  const names = new Map<number, string>();
+  const rows: any[] = [];
+  for (const group of chunk(chunk(contactIds, 50), 40)) {
+    const cmds: Record<string, string> = {};
+    group.forEach((p, i) => (cmds[`c${i}`] = cmd("crm.contact.list", { filter: { ID: p }, select: ["ID", "NAME", "LAST_NAME", "PHONE", "EMAIL"], start: -1 })));
+    const res = await bxBatch(cmds);
+    for (const k of Object.keys(res)) for (const c of res[k] ?? []) {
+      const row = contactRow(c);
+      names.set(row.id, row.name ?? "");
+      rows.push(row);
+    }
+  }
+  await upsert(db, "bx_contacts", dedupeBy(rows, (r) => r.id));
+  return names;
+}
+
+/** Cold Leads: 2023 წლიდან pipeline-0 გარიგებების კონტაქტების ერთჯერადი შევსება, ნაწილ-ნაწილ (from_id → next_id). */
+async function backfillContacts(db: any, fromId = 0) {
+  const t0 = Date.now();
+  let cursor = fromId;
+  let count = 0;
+  while (Date.now() - t0 < BUDGET_MS) {
+    const { data, error } = await db.from("deals").select("contact_id")
+      .eq("category_id", 0).gte("date_create", "2022-12-31T20:00:00Z").gt("contact_id", cursor)
+      .order("contact_id").limit(1000);
+    if (error) throw error;
+    const ids = [...new Set((data ?? []).map((d: any) => Number(d.contact_id)).filter((x: number) => x > 0))] as number[];
+    if (!ids.length) return { done: true, next_id: null, count };
+    await fetchContacts(db, ids);
+    count += ids.length;
+    cursor = ids[ids.length - 1];
+  }
+  return { done: false, next_id: cursor, count };
 }
 
 /** ველების შესაბამისობის შეცვლის შემდეგ — raw-დან ხელახლა გადათვლა, Bitrix-ის გარეშე.
