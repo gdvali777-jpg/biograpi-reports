@@ -45,6 +45,7 @@ vi.mock("./lib/supabase", () => ({
       setSession: vi.fn(),
       signOut: h.signOut,
       updateUser: vi.fn(),
+      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2", nextLevel: "aal2" }, error: null }) },
       onAuthStateChange: (cb: (event: string, session: { user: { id: string; email?: string } } | null) => void) => {
         h.onAuth = cb;
         return { data: { subscription: { unsubscribe() {} } } };
