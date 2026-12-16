@@ -25,14 +25,16 @@ create table if not exists public.bx_contacts (
 alter table public.bx_contacts enable row level security;
 revoke all on table public.bx_contacts from anon, authenticated;
 
--- 2) which Bitrix fields feed the three UF columns (config, no redeploy). Codes come from bx_fields.
+-- 2) which Bitrix fields feed the three UF columns (config, no redeploy). Codes from live bx_fields 16.12.2026:
+--    UF_CRM_1684830733862 "Junk status comment" (string), UF_CRM_1684830791884 "Comment for sales managers"
+--    (string), UF_CRM_1688542560212 "დაჯანქვის ეტაპი" (enumeration, label from bx_fields.items).
 insert into public.app_settings (key, value)
 values ('cold_leads', jsonb_build_object(
   'since', '2023-01-01',
   'fields', jsonb_build_object(
-    'junk_comment', null,
-    'manager_comment', null,
-    'junk_stage', null
+    'junk_comment', 'UF_CRM_1684830733862',
+    'manager_comment', 'UF_CRM_1684830791884',
+    'junk_stage', 'UF_CRM_1688542560212'
   )
 ))
 on conflict (key) do nothing;
