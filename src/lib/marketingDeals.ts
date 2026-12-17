@@ -33,6 +33,9 @@ export type MarketingDeal = {
   attr_platform: string | null;
   attr_campaign_id: string | null;
   attr_campaign_name: string | null;
+  /** ადსეტის/რეკლამის სახელი (RPC აბრუნებს; ძველ პასუხში შეიძლება არ იყოს). */
+  meta_adset_name?: string | null;
+  meta_ad_name?: string | null;
   is_sold: boolean;
   is_booked: boolean;
   is_currently_booked: boolean;
@@ -118,6 +121,8 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     attr_platform: text(row.attr_platform) ?? "unknown",
     attr_campaign_id: text(row.attr_campaign_id),
     attr_campaign_name: text(row.attr_campaign_name),
+    meta_adset_name: text(row.meta_adset_name),
+    meta_ad_name: text(row.meta_ad_name),
     is_sold: flag(row.is_sold),
     is_booked: flag(row.is_booked),
     is_currently_booked: flag(row.is_currently_booked),

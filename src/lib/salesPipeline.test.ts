@@ -123,7 +123,9 @@ describe("ნოემბერი 2026 და გაუქმება ამ �
     expect(salesPage).not.toContain("createdSalesDeals(cancels");
     const reports = read("../pages/sales/LivingReports.tsx");
     expect(reports).toContain("cancelDeals(base, from, to)");
-    expect(reports).toContain("saleDeals(base, from, to)");
+    // ხელშეკრულებების რეპორტი = იგივე გაყიდვები, რაც მიმოხილვაში (7-ის დახურვა, გაუქმება არ აკლებს)
+    expect(reports).toContain("filterSalesStage(periodSales, mode)");
+    expect(reports).toContain("isSaleAtClose(deal as EnrichedDeal)");
     expect(reports).not.toContain("createdSalesDeals");
     const overview = read("../pages/sales/Overview.tsx");
     const funnelView = read("../pages/sales/FunnelView.tsx");

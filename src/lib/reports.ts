@@ -63,8 +63,8 @@ function monthOf(day: string | null | undefined): string | null {
  * თვის ჭრილში გაუქმება გაყიდვასთან შედარებით.
  * გაყიდვაში არ შედის გაუქმება და ბინის ცვლილება — სვოპი ჯამს არ აორმაგებს.
  */
-export function monthlyCancellationStats(deals: ReportDeal[], from = "", to = ""): MonthStat[] {
-  const sales = deals.filter((deal) => isSaleDeal(deal) && inDayRange(deal.contract_date, from, to));
+export function monthlyCancellationStats(deals: ReportDeal[], from = "", to = "", isSale: (deal: ReportDeal) => boolean = isSaleDeal): MonthStat[] {
+  const sales = deals.filter((deal) => isSale(deal) && inDayRange(deal.contract_date, from, to));
   const cancels = deals.filter((deal) => isCancelDeal(deal) && inDayRange(deal.contract_cancel_date, from, to));
   const months = new Set<string>();
   for (const deal of sales) {
