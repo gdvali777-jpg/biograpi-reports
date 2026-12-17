@@ -22,7 +22,9 @@ import { ContactDeals } from "./ContactDeals";
 import { ColdLeads } from "./ColdLeads";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
-import { createdSalesDeals } from "../../lib/salesPipeline";
+import { createdSalesDeals, isSalesPipelineDeal } from "../../lib/salesPipeline";
+import { isSaleAtClose, openCloseDate } from "../../lib/monthClose";
+import { localDay } from "../../lib/format";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
 const SALES_PERIOD_EXTRAS = [
@@ -39,7 +41,7 @@ type Tab = "overview" | "deals" | "timing" | "funnel" | "report" | "cancellation
 // მესამე ველი: რეპორტის გასაღები, ან null = მოდულის დონის ჩანართი (ჩანს sales მოდულის ყველა მომხმარებელს).
 const TABS: [Tab, string, ReportKey | null][] = [
   ["overview", "მიმოხილვა", "overview"],
-  ["funnel", "ძაბრი", "funnel"],
+  ["funnel", "Sales Funnel", "funnel"],
   ["timing", "ლიდის / ციკლის დრო", "lead_cycle"],
   ["deals", "გარიგებები", "deals"],
   ["report", "გაყიდვების რეპორტი", "sales_report"],
@@ -105,7 +107,11 @@ function SalesWorkspace({ tab }: { tab: string }) {
   // იგივე ჭრილია, რაც marketing_deal_attribution-ის `d.category_id = 0`. გაუქმება base-ზე რჩება.
   const deals = useMemo(() => createdSalesDeals(base, from, to, grp), [base, from, to, grp]);
   // გაყიდვა = ოთხი აქტიური ხელშეკრულების ეტაპი. გაუქმება და ბინის ცვლილება ჯამში არ შედის.
-  const sales = useMemo(() => base.filter((d) => isSaleDeal(d) && inRange(d.contract_date)), [base, from, to]);
+  // თვის დახურვა (17.12.2026): ხელშეკრულების თარიღის თვე M ითვლება ეტაპით M+1-ის 7 რიცხვის ბოლოს; მიმდინარე თვე — ამჟამინდელით.
+  const sales = useMemo(() => base.filter((d) => inRange(d.contract_date) && isSaleAtClose(d)), [base, from, to]);
+  // დაჯავშნილი — დაჯავშნის (ბეს შეთანხმება და შემდეგ) პირველი თარიღით, შექმნის თარიღისგან დამოუკიდებლად.
+  const booked = useMemo(() => base.filter((d) => isSalesPipelineDeal(d) && d.bookedAt !== null && inRange(localDay(d.bookedAt))), [base, from, to]);
+  const closeOpen = openCloseDate(to);
   const cancels = useMemo(() => base.filter((d) => isCancelDeal(d) && inRange(d.contract_cancel_date)), [base, from, to]);
   const changes = useMemo(() => base.filter((d) => isChangeDeal(d) && inRange(d.change_date || d.contract_date)), [base, from, to]);
   const allowed = useMemo(() => new Set(visibleTabs.map(([key]) => key)), [profile]);
@@ -152,11 +158,11 @@ function SalesWorkspace({ tab }: { tab: string }) {
   const anyFilter = project || resp || sources.length > 0 || channel || grp;
 
   return (
-    <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, cancels, changes, from, to, openDeal: setDealId }}>
+    <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, booked, cancels, changes, from, to, openDeal: setDealId }}>
       <div className="page-head">
         <div>
           <h1>გაყიდვები</h1>
-          <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · სამუშაო დრო: ორშ–პარ {loaded.settings.work_schedule.start}–{loaded.settings.work_schedule.end} · {sales.length} გაყიდვა · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
+          <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · {sales.length} გაყიდვა{closeOpen ? ` (თვე იხურება ${closeOpen.split("-").reverse().join(".")})` : ""} · {cancels.length} გაუქმება · {changes.length} ბინის ცვლილება · {deals.length} ახალი გარიგება</p>
           <DataFreshness fallback={loaded.syncedAt} />
         </div>
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>

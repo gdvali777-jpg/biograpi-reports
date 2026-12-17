@@ -177,8 +177,8 @@ export function CancellationsReport() {
   const rate = salesCount ? list.length / salesCount : null;
   const s = (k: string, label: string, right?: boolean) => <SortTh k={k} label={label} sort={sort} setSort={(next) => { setSort(next); setPage(0); }} right={right} />;
   const sheetRows: (string | number | null)[][] = [
-    ["N", "Deal ID", "Client", "Project", "Deal Type", "Floor", "Apartment", "Sq m", "Price", "Date", "პირადი ნომერი"],
-    ...rows.map((deal, index) => [index + 1, deal.id, displayPersonName(profile, deal.contact_name), deal.project, "Cancel", deal.floor ?? "", deal.apartment || deal.apartment_no || "", dealArea(deal), dealValue(deal), deal.contract_cancel_date ? fmtDay(deal.contract_cancel_date) : "", displayPersonalId(profile, deal.personal_id)]),
+    ["N", "Deal ID", "Client", "Project", "Deal Type", "Floor", "Apartment", "Sq m", "Price", "Date", "პასუხისმგებელი", "პირადი ნომერი"],
+    ...rows.map((deal, index) => [index + 1, deal.id, displayPersonName(profile, deal.contact_name), deal.project, "Cancel", deal.floor ?? "", deal.apartment || deal.apartment_no || "", dealArea(deal), dealValue(deal), deal.contract_cancel_date ? fmtDay(deal.contract_cancel_date) : "", deal.responsible, displayPersonalId(profile, deal.personal_id)]),
   ];
 
   return (
@@ -231,7 +231,7 @@ export function CancellationsReport() {
             <thead><tr>
               <th>N</th>{s("id", "Deal ID")}{s("contact_name", "Client")}{s("project", "Project")}<th>Deal Type</th>
               {s("floor", "Floor")}{s("apartment_no", "Apartment")}{s("sqm", "Sq m", true)}{s("price", "Price", true)}
-              {s("contract_cancel_date", "Date")}<th>პირადი ნომერი</th>
+              {s("contract_cancel_date", "Date")}{s("responsible", "პასუხისმგებელი")}<th>პირადი ნომერი</th>
             </tr></thead>
             <tbody>
               {view.map((deal, index) => (
@@ -246,10 +246,11 @@ export function CancellationsReport() {
                   <td className="num r">{fmtNum(dealArea(deal), 2)}</td>
                   <td className="num r">{fmtMoney(dealValue(deal))}</td>
                   <td className="num">{fmtDay(deal.contract_cancel_date)}</td>
+                  <td>{deal.responsible}</td>
                   <td className="num">{displayPersonalId(profile, deal.personal_id)}</td>
                 </tr>
               ))}
-              {!view.length && <tr><td colSpan={11} className="empty">გაუქმება ვერ მოიძებნა</td></tr>}
+              {!view.length && <tr><td colSpan={12} className="empty">გაუქმება ვერ მოიძებნა</td></tr>}
             </tbody>
           </table>
         </div>

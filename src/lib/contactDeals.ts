@@ -1,6 +1,7 @@
 import { normalizeProject } from "./brand";
 import { fmtDate, localDay } from "./format";
-import { safeBitrixPortal } from "./domain";
+import { displayChannelLabel, safeBitrixPortal } from "./domain";
+import { sourceKey } from "./sourceFilter";
 
 /** RP-42 „კონტაქტის გარიგებები“ — RPC contact_deals_report(p_from, p_to)-ის ტიპები და სუფთა ლოგიკა. */
 
@@ -31,6 +32,10 @@ export type ContactDeal = {
   apartment_no: string | null;
   price_usd: number | null;
   manager: string | null;
+  /** 17.12.2026-დან; ძველ პასუხში შეიძლება არ იყოს. */
+  source?: string | null;
+  info_channel?: string | null;
+  channel?: string | null;
   stage_at: string | null;
   stage_at_is_fallback: boolean;
 };
@@ -302,6 +307,16 @@ export function bitrixDealUrl(portal: string, dealId: number): string {
 }
 
 /** ბრტყელი CSV: ერთი სტრიქონი = კონტაქტი × გარიგება. სახელი მხოლოდ PII-ით, სხვაგან „კონტაქტი #ID“. */
+/** წყაროს ლეიბლი — იგივე წესი, რაც გაყიდვების რეპორტებში (ცარიელი → „მითითებული არ არის“-ის ტოლი). */
+export function dealSourceLabel(d: Pick<ContactDeal, "source">): string {
+  return sourceKey(d.source);
+}
+
+/** „რა არხით გაიგო ინფორმაცია“ — info_channel, fallback channel (displayChannelLabel). */
+export function dealChannelLabel(d: Pick<ContactDeal, "info_channel" | "channel">): string {
+  return displayChannelLabel(d.info_channel ?? null, d.channel ?? null);
+}
+
 export function contactDealsCsv(
   contacts: ContactRow[],
   pii: boolean,
@@ -313,7 +328,7 @@ export function contactDealsCsv(
   const to = window.to ?? "";
   const rows: (string | number | null)[][] = [[
     "კონტაქტის ID", "კონტაქტი", "შესამოწმებელი", "ფაქტობრივად გაფორმებული", "გარიგების ID", "ეტაპი", "ტრიგერი",
-    "პროექტი", "ბლოკი", "სართული", "ბინის №", "ფასი (USD)", "მენეჯერი", "ეტაპის თარიღი", "თარიღის წყარო",
+    "პროექტი", "ბლოკი", "სართული", "ბინის №", "ფასი (USD)", "მენეჯერი", "წყარო", "რა არხით გაიგო ინფორმაცია", "ეტაპის თარიღი", "თარიღის წყარო",
   ]];
   for (const c of contacts) {
     const label = contactLabel(c, pii);
@@ -321,7 +336,7 @@ export function contactDealsCsv(
       rows.push([
         c.contact_id, label, yes(c.flagged), yes(c.has_contracted), d.deal_id, d.stage_name, yes(isPeriodTrigger(d, from, to)),
         projectOf(d, aliases), d.block ?? "", d.floor ?? "", d.apartment_no ?? "", d.price_usd ?? "", d.manager ?? "",
-        tbilisiDayOf(d.stage_at) ?? "", d.stage_at_is_fallback ? "შექმნის თარიღი" : "ეტაპის ისტორია",
+        dealSourceLabel(d), dealChannelLabel(d), tbilisiDayOf(d.stage_at) ?? "", d.stage_at_is_fallback ? "შექმნის თარიღი" : "ეტაპის ისტორია",
       ]);
     }
   }

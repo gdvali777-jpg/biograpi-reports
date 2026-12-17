@@ -10,6 +10,7 @@ import {
   bitrixDealUrl,
   capNotice,
   contactDealsCsv,
+  dealSourceLabel,
   contactKpis,
   contactLabel,
   fallbackNote,
@@ -272,9 +273,24 @@ describe("CSV", () => {
     expect(csv[0][1]).toBe("კონტაქტი");
     expect(csv[1][1]).toBe("კონტაქტი #75145");
     expect(JSON.stringify(csv)).not.toContain("სახელი გვარი");
-    expect(csv[1][14]).toBe("შექმნის თარიღი");
-    expect(csv[2][14]).toBe("ეტაპის ისტორია");
+    expect(csv[0][13]).toBe("წყარო");
+    expect(csv[0][14]).toBe("რა არხით გაიგო ინფორმაცია");
+    expect(csv[1][16]).toBe("შექმნის თარიღი");
+    expect(csv[2][16]).toBe("ეტაპის ისტორია");
     expect(csv[1][2]).toBe("კი");
+  });
+
+  it("წყარო და არხი: info_channel პირველი, შემდეგ channel; ცარიელი — „არ არის შევსებული“", () => {
+    const withSrc = [contact(1, [
+      deal({ deal_id: 1, stage_id: "NEW", source: "Facebook", info_channel: "ინსტაგრამი", channel: "FB" }),
+      deal({ deal_id: 2, stage_id: "NEW", source: null, info_channel: null, channel: "ბანერი" }),
+      deal({ deal_id: 3, stage_id: "NEW" }),
+    ])];
+    const csv = contactDealsCsv(withSrc, false);
+    expect(csv[1].slice(13, 15)).toEqual(["Facebook", "ინსტაგრამი"]);
+    expect(csv[2][14]).toBe("ბანერი");
+    expect(csv[3][14]).toBe("(არ არის შევსებული)");
+    expect(csv[2][13]).toBe(dealSourceLabel({ source: null }));
   });
 
   it("PII-ით სახელი შედის", () => {

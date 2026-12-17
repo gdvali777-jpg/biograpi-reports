@@ -18,6 +18,8 @@ import {
   contactDealsCsv,
   contactKpis,
   contactLabel,
+  dealChannelLabel,
+  dealSourceLabel,
   fallbackNote,
   filterContacts,
   filterOptions,
@@ -230,6 +232,8 @@ function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases, from, to }: Row
                     <th>ბლოკი / სართული / №</th>
                     <th className="r">ფასი (USD)</th>
                     <th>მენეჯერი</th>
+                    <th>წყარო</th>
+                    <th>რა არხით გაიგო ინფორმაცია</th>
                     <th>ეტაპის თარიღი</th>
                     <th>Bitrix</th>
                   </tr>
@@ -244,6 +248,8 @@ function DesktopRow({ c, pii, isOpen, onToggle, portal, aliases, from, to }: Row
                         <td>{unitText(d)}</td>
                         <td className="r num">{fmtMoney(d.price_usd, "USD")}</td>
                         <td>{d.manager ?? "—"}</td>
+                        <td>{dealSourceLabel(d)}</td>
+                        <td>{dealChannelLabel(d)}</td>
                         <td className="num">{stageDateText(d)}</td>
                         <td><BitrixLink portal={portal} id={d.deal_id} /></td>
                       </tr>
@@ -290,6 +296,7 @@ function MiniCard({ d, portal, aliases, periodTrigger }: { d: ContactDeal; porta
       </div>
       <div className="cd-mini-line">{projectOf(d, aliases)} · {unitText(d)}</div>
       <div className="cd-mini-line"><b className="num">{fmtMoney(d.price_usd, "USD")}</b> · {d.manager ?? "—"}</div>
+      <div className="cd-mini-line small">წყარო: {dealSourceLabel(d)} · არხი: {dealChannelLabel(d)}</div>
       <div className="cd-mini-line small muted">ეტაპის თარიღი: <span className="num">{stageDateText(d)}</span></div>
       <BitrixLink portal={portal} id={d.deal_id} mobile />
     </div>

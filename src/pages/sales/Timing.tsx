@@ -39,8 +39,8 @@ export function Timing() {
     <div className="stack" style={{ gap: 16 }}>
       <div className="card" style={{ background: "var(--bl-warm-50)" }}>
         <div className="grid g2" style={{ gap: 20 }}>
-          <div><h4>Lead Time</h4><p className="muted small" style={{ margin: "4px 0 0" }}>გარიგების <b>შექმნიდან</b> დახურვამდე: კონტრაქტის ეტაპზე პირველად გადასვლამდე (წარმატებული) ან წაგების ეტაპამდე. ღია გარიგებისთვის — დღემდე.</p></div>
-          <div><h4>Cycle Time</h4><p className="muted small" style={{ margin: "4px 0 0" }}>სამუშაოს <b>დაწყებიდან</b> — „{GROUP_LABEL[data.settings.cycle_start_group]}“ ჯგუფის ეტაპზე პირველად გადასვლიდან — დახურვამდე. ითვლება მხოლოდ სამუშაო დრო: ორშ–პარ {data.settings.work_schedule.start}–{data.settings.work_schedule.end}{data.holidays.length ? `, ${data.holidays.length} დასვენების დღის გამოკლებით` : ""}. 1 დღე = {cal.dayMinutes / 60} სთ.</p></div>
+          <div><h4>Lead Time</h4><p className="muted small" style={{ margin: "4px 0 0" }}>გარიგების <b>შექმნიდან</b> „გადასამოწმებელ ხელშეკრულებაზე“ პირველად გადასვლამდე (თუ ეს ეტაპი გამოტოვა — პირველ კონტრაქტის ეტაპამდე), ან წაგების ეტაპამდე. ღია გარიგებისთვის — დღემდე.</p></div>
+          <div><h4>Cycle Time</h4><p className="muted small" style={{ margin: "4px 0 0" }}>სამუშაოს <b>დაწყებიდან</b> — „{GROUP_LABEL[data.settings.cycle_start_group]}“ ჯგუფის ეტაპზე პირველად გადასვლიდან — „გადასამოწმებელ ხელშეკრულებამდე“ (ან წაგებამდე). ითვლება მხოლოდ სამუშაო დრო: ორშ–პარ {data.settings.work_schedule.start}–{data.settings.work_schedule.end}{data.holidays.length ? `, ${data.holidays.length} დასვენების დღის გამოკლებით` : ""}. 1 დღე = {cal.dayMinutes / 60} სთ.</p></div>
         </div>
       </div>
 
