@@ -107,6 +107,22 @@ describe("რეჟიმი A / B და KPI", () => {
     expect(a.cShare).toBeCloseTo(5 / 8);
   });
 
+  it("scope „ყველა“: ყველა წყარო ითვლება, წილი კი ისევ ნამდვილი დიჯიტალი / სულ", () => {
+    const all = buildKpis(sample, "A", "all");
+    expect(all.cDig).toBe(8);
+    expect(all.jDig).toBe(2);
+    expect(all.jDigital).toBe(1);
+    expect(all.jShare).toBeCloseTo(0.5);
+    expect(all.d).toBe(4);
+    expect(buildKpis(sample, "A", "digital")).toEqual(buildKpis(sample, "A"));
+    expect(funnelChart(sample, "A", "source", "all")[0].value).toBe(8);
+    expect(funnelChart(sample, "A", "source", "digital")[0].value).toBe(5);
+    expect(velocityChart(sample, "channel", "all").reduce((n, r) => n + r.n, 0)).toBeGreaterThanOrEqual(velocityChart(sample, "channel").reduce((n, r) => n + r.n, 0));
+    expect(qualityChart(sample, 8, "all").reduce((n, r) => n + r.total, 0)).toBe(8);
+    expect(buildJunkBlock(sample, undefined, "all").find((r) => r.kind === "total")?.count).toBe(3);
+    expect(funnelBreakdown(sample, "A", "source", 20, "all").reduce((n, r) => n + r.c, 0)).toBe(8);
+  });
+
   it("ნულზე გაყოფა ცარიელია", () => {
     const empty = buildKpis([], "A");
     expect(empty.cShare).toBeNull();

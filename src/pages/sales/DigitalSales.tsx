@@ -36,6 +36,7 @@ import {
   velocityChart,
   type DeltaRow,
   type DigitalMode,
+  type DigitalScope,
   type MetricRow,
   type MonthlyKpi,
 } from "../../lib/digitalSales";
@@ -99,6 +100,8 @@ function DigitalSalesBody() {
   const [project, setProject] = useState("");
   const [sources, setSources] = useState<string[]>([]);
   const [channel, setChannel] = useState("");
+  const [scope, setScope] = useState<DigitalScope>("all");
+  const dig = scope === "digital";
   const [openDeltas, setOpenDeltas] = useState(false);
   const [funnelView, setFunnelView] = useState<"funnel" | "source" | "channel" | "trend">("funnel");
   const [velocityBy, setVelocityBy] = useState<"channel" | "project">("channel");
@@ -116,17 +119,17 @@ function DigitalSalesBody() {
   const deals = ready?.deals ?? [];
   const options = useMemo(() => filterOptions(deals), [deals]);
   const filtered = useMemo(() => applyDigitalFilters(deals, { project, sources, channel }), [deals, project, sources, channel]);
-  const summary = useMemo(() => buildKpis(filtered, mode), [filtered, mode]);
+  const summary = useMemo(() => buildKpis(filtered, mode, scope), [filtered, mode, scope]);
   const sourceRows = useMemo(() => buildSourceBlock(filtered, mode), [filtered, mode]);
   const channelRows = useMemo(() => buildChannelBlock(filtered, mode), [filtered, mode]);
-  const junkRows = useMemo(() => buildJunkBlock(filtered, stageNames.data), [filtered, stageNames.data]);
+  const junkRows = useMemo(() => buildJunkBlock(filtered, stageNames.data, scope), [filtered, stageNames.data, scope]);
   const qLabels = useMemo(() => qualityLabels(stageNames.data), [stageNames.data]);
-  const funnel = useMemo(() => funnelChart(filtered, mode, funnelView === "channel" ? "info" : "source"), [filtered, mode, funnelView]);
-  const breakdown = useMemo(() => funnelBreakdown(filtered, mode, funnelView === "channel" ? "info" : "source"), [filtered, mode, funnelView]);
+  const funnel = useMemo(() => funnelChart(filtered, mode, funnelView === "channel" ? "info" : "source", scope), [filtered, mode, funnelView, scope]);
+  const breakdown = useMemo(() => funnelBreakdown(filtered, mode, funnelView === "channel" ? "info" : "source", 8, scope), [filtered, mode, funnelView, scope]);
   const trend = useMemo(() => trendChart(kpis.data ?? [], mode), [kpis.data, mode]);
   const share = useMemo(() => shareChart(kpis.data ?? []).map((row) => ({ ...row, sharePct: row.share === null ? null : Math.round(row.share * 1000) / 10 })), [kpis.data]);
-  const quality = useMemo(() => qualityChart(filtered), [filtered]);
-  const velocity = useMemo(() => velocityChart(filtered, velocityBy), [filtered, velocityBy]);
+  const quality = useMemo(() => qualityChart(filtered, 8, scope), [filtered, scope]);
+  const velocity = useMemo(() => velocityChart(filtered, velocityBy, scope), [filtered, velocityBy, scope]);
   const banner = deltaBanner(deltas.data ?? []);
   const badge = ready ? freezeBadge(ready.meta) : null;
   const exportOn = canExport(profile);
@@ -170,6 +173,10 @@ function DigitalSalesBody() {
         <select className="input" aria-label="პროექტი" value={project} onChange={(event) => setProject(event.target.value)}>
           <option value="">პროექტი: ყველა</option>
           {options.projects.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select className="input" aria-label="წყაროს ტიპი" value={scope} onChange={(event) => setScope(event.target.value as DigitalScope)}>
+          <option value="all">წყარო: ყველა</option>
+          <option value="digital">მხოლოდ დიჯიტალი</option>
         </select>
         <SourceMultiSelect options={options.sources} value={sources} onChange={setSources} />
         <select className="input" aria-label="რა არხით გაიგო" value={channel} onChange={(event) => setChannel(event.target.value)}>
@@ -218,16 +225,16 @@ function DigitalSalesBody() {
       )}
 
       <div className="grid g5 digi-kpis">
-        <Kpi tone="accent" label="დიჯიტალ ლიდები (C)" value={fmtNum(summary.cDig)} foot={`${fmtPct(summary.cShare)} სულ ლიდებიდან (${fmtNum(summary.cTotal)})`} />
+        <Kpi tone="accent" label={dig ? "დიჯიტალ ლიდები (C)" : "ლიდები (C)"} value={fmtNum(summary.cDig)} foot={dig ? `${fmtPct(summary.cShare)} სულ ლიდებიდან (${fmtNum(summary.cTotal)})` : "ყველა წყარო"} />
         <Kpi label="დაინტერესებული (D)" value={fmtNum(summary.d)} foot={`${fmtPct(summary.dOfC)} ლიდებიდან · ${modeName}`} />
         <Kpi label="აქტიური (F)" value={fmtNum(summary.f)} foot={`${fmtPct(summary.fOfD)} დაინტერესებულიდან · ${fmtPct(summary.fOfC)} ლიდებიდან`} />
         <Kpi label="დაჯავშნა (H)" value={fmtNum(summary.h)} foot={`${fmtPct(summary.hOfF)} შეხვედრებიდან (H/F) · ${fmtPct(summary.hOfC)} ლიდებიდან (H/C)`} />
-        <Kpi tone="dark" label="ხელშეკრულება (J)" value={fmtNum(summary.jDig)} foot={`${fmtPct(summary.jOfH)} ჯავშნებიდან (J/H) · ${fmtPct(summary.jOfC)} ლიდებიდან (J/C) · წილი ${fmtPct(summary.jShare)} (J დიჯიტალი / J სულ)`} />
+        <Kpi tone="dark" label="ხელშეკრულება (J)" value={fmtNum(summary.jDig)} foot={`${fmtPct(summary.jOfH)} ჯავშნებიდან (J/H) · ${fmtPct(summary.jOfC)} ლიდებიდან (J/C) · ${dig ? `წილი ${fmtPct(summary.jShare)} (J დიჯიტალი / J სულ)` : `მათ შორის დიჯიტალი ${fmtNum(summary.jDigital)} (${fmtPct(summary.jShare)})`}`} />
       </div>
 
       <MetricBlock title="წყარო" nameHeader="წყარო" sub="ციფრული წყაროები ცალკე, მათ შორის უკუკავშირი. D% = D/C, F% H% J% = მაჩვენებელი/D." rows={sourceRows} file="digital-sources" exportOn={exportOn} />
       <MetricBlock title="რა არხით გაიგო" nameHeader="რა არხით გაიგო" sub="არხის ჭრილი წყაროსგან დამოუკიდებელია. ცარიელი არხი — „უცნობი“." rows={channelRows} file="digital-channels" exportOn={exportOn} />
-      <JunkBlock rows={junkRows} exportOn={exportOn} />
+      <JunkBlock rows={junkRows} exportOn={exportOn} dig={dig} />
 
       <div className="digi-charts">
         <div className="card">
@@ -280,10 +287,10 @@ function DigitalSalesBody() {
                   <Bar dataKey="j" name="J" fill={SERIES.primary} />
                 </BarChart>
               </ResponsiveContainer>
-            ) : <p className="muted">ამ ჭრილში დიჯიტალ სტრიქონი არ არის.</p>}
+            ) : <p className="muted">{dig ? "ამ ჭრილში დიჯიტალ სტრიქონი არ არის." : "ამ ჭრილში სტრიქონი არ არის."}</p>}
           </div>
           {funnelView === "funnel" && <div className="legend">{funnel.slice(1).map((step) => <span key={step.key}>{step.label}: {fmtPct(step.pctOfPrev)} წინადან</span>)}</div>}
-          {funnelView === "trend" && <div className="legend"><span>ღია თვე მონიშნულია „ღია“-თ. Δ ბეჯი ტრენდის წერტილზე ჩანს, თუ გაყინვის შემდეგ დელტაა.</span></div>}
+          {funnelView === "trend" && <div className="legend">{!dig && <span>თვიური ტრენდი მხოლოდ დიჯიტალ ლიდებს აჩვენებს (გაყინული თვიური KPI).</span>}<span>ღია თვე მონიშნულია „ღია“-თ. Δ ბეჯი ტრენდის წერტილზე ჩანს, თუ გაყინვის შემდეგ დელტაა.</span></div>}
         </div>
 
         <div className="card">
@@ -307,7 +314,7 @@ function DigitalSalesBody() {
 
         <div className="card">
           <h3>ლიდების ხარისხი და დაკარგვის მიზეზები</h3>
-          <div className="sub">დიჯიტალ ლიდები წყაროების მიხედვით · 100% სტეკი. Trash, მიიღო ზოგადი ინფორმაცია და სხვა ჯანქი ცალკეა.</div>
+          <div className="sub">{dig ? "დიჯიტალ ლიდები" : "ლიდები"} წყაროების მიხედვით · 100% სტეკი. Trash, მიიღო ზოგადი ინფორმაცია და სხვა ჯანქი ცალკეა.</div>
           <div className="digi-chart" style={{ height: Math.max(240, quality.length * 32 + 36) }}>
             {quality.length ? (
               <ResponsiveContainer width="100%" height="100%">
@@ -320,13 +327,13 @@ function DigitalSalesBody() {
                   {QUALITY_KEYS.map((key) => <Bar key={key} dataKey={key} name={qLabels[key]} stackId="q" fill={QUALITY_COLOR[key]} />)}
                 </BarChart>
               </ResponsiveContainer>
-            ) : <p className="muted">ამ თვეში დიჯიტალ ლიდი არ არის.</p>}
+            ) : <p className="muted">{dig ? "ამ თვეში დიჯიტალ ლიდი არ არის." : "ამ თვეში ლიდი არ არის."}</p>}
           </div>
         </div>
 
         <div className="card">
           <h3>გაყიდვის სიჩქარე</h3>
-          <div className="sub">დიჯიტალ ხელშეკრულებები · მედიანა დღეებში. ჯავშნის გარეშე გაყიდვა lead→booking-ში არ შედის.</div>
+          <div className="sub">{dig ? "დიჯიტალ ხელშეკრულებები" : "ხელშეკრულებები"} · მედიანა დღეებში. ჯავშნის გარეშე გაყიდვა lead→booking-ში არ შედის.</div>
           <div className="seg" role="tablist" aria-label="სიჩქარის ჭრილი">
             <button type="button" className={velocityBy === "channel" ? "on" : ""} onClick={() => setVelocityBy("channel")}>არხით</button>
             <button type="button" className={velocityBy === "project" ? "on" : ""} onClick={() => setVelocityBy("project")}>პროექტით</button>
@@ -343,7 +350,7 @@ function DigitalSalesBody() {
                   <Bar dataKey="book" name="ჯავშანი → ხელშეკრულება" fill={SERIES.primary} />
                 </BarChart>
               </ResponsiveContainer>
-            ) : <p className="muted">ამ თვეში დიჯიტალ ხელშეკრულება არ არის.</p>}
+            ) : <p className="muted">{dig ? "ამ თვეში დიჯიტალ ხელშეკრულება არ არის." : "ამ თვეში ხელშეკრულება არ არის."}</p>}
           </div>
           <p className="small muted digi-note">{VELOCITY_BUSINESS_DAY_NOTE}</p>
           {velocity.length > 0 && (
@@ -472,7 +479,7 @@ function MetricTr({ row }: { row: MetricRow }) {
   );
 }
 
-function JunkBlock({ rows, exportOn }: { rows: ReturnType<typeof buildJunkBlock>; exportOn: boolean }) {
+function JunkBlock({ rows, exportOn, dig = true }: { rows: ReturnType<typeof buildJunkBlock>; exportOn: boolean; dig?: boolean }) {
   const [sort, setSort] = useState<SortState>({ key: "count", dir: -1 });
   const body = sortRows(rows.filter((row) => row.kind === "row"), sort, (row, key) => row[key as "name" | "count" | "pctOfDigital"]);
   const total = rows.find((row) => row.kind === "total");
@@ -482,13 +489,13 @@ function JunkBlock({ rows, exportOn }: { rows: ReturnType<typeof buildJunkBlock>
         <h3 style={{ margin: 0 }}>დაჯანქული ლიდები</h3>
         {exportOn && <button className="btn sm" type="button" onClick={() => downloadCsv("digital-junk.csv", junkSheet(rows))}>CSV</button>}
       </div>
-      <div className="sub">დიჯიტალ ლიდები ჯანქის ეტაპზე. პროცენტი დიჯიტალ ლიდების (C) მიმართ.</div>
+      <div className="sub">{dig ? "დიჯიტალ ლიდები ჯანქის ეტაპზე. პროცენტი დიჯიტალ ლიდების (C) მიმართ." : "ლიდები ჯანქის ეტაპზე. პროცენტი ყველა ლიდის (C) მიმართ."}</div>
       <div className="table-wrap">
         <table className="t">
           <thead><tr>
             <DigiSortTh k="name" label="ეტაპი" sort={sort} setSort={setSort} />
             <DigiSortTh k="count" label="რაოდენობა" sort={sort} setSort={setSort} right />
-            <DigiSortTh k="pctOfDigital" label="% დიჯიტალ ლიდებიდან" sort={sort} setSort={setSort} right />
+            <DigiSortTh k="pctOfDigital" label={dig ? "% დიჯიტალ ლიდებიდან" : "% ლიდებიდან"} sort={sort} setSort={setSort} right />
           </tr></thead>
           <tbody>
             {body.map((row) => (

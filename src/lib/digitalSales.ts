@@ -228,6 +228,8 @@ export type KpiSummary = {
   jOfH: number | null;
   jOfC: number | null;
   jShare: number | null;
+  /** ნამდვილი დიჯიტალი J (scope-ის მიუხედავად). */
+  jDigital: number;
 };
 
 export type FunnelStep = { key: string; label: string; value: number; pctOfPrev: number | null };
@@ -367,8 +369,15 @@ export function sourceRowKey(deal: DigitalDeal): string {
   return formatSourceLabel(deal.source_id, deal.info_channel);
 }
 
-export function callbackLeadCount(deals: readonly DigitalDeal[]): number {
-  return deals.filter((deal) => isCallbackDeal(deal) && deal.in_c && classSourceOf(deal) === "digital").length;
+/** რა ითვლება: ყველა წყარო თუ მხოლოდ დიჯიტალი (GD 17.12.2026 — ნაგულისხმევად ყველა). */
+export type DigitalScope = "all" | "digital";
+
+export function inScope(deal: DigitalDeal, scope: DigitalScope, classOf: (deal: DigitalDeal) => DigitalClass = classSourceOf): boolean {
+  return scope === "all" || classOf(deal) === "digital";
+}
+
+export function callbackLeadCount(deals: readonly DigitalDeal[], scope: DigitalScope = "digital"): number {
+  return deals.filter((deal) => isCallbackDeal(deal) && deal.in_c && inScope(deal, scope)).length;
 }
 
 export function callbackCallout(count: number): string {
@@ -767,12 +776,14 @@ export function filterOptions(deals: readonly DigitalDeal[]): { projects: string
   };
 }
 
-export function buildKpis(deals: readonly DigitalDeal[], mode: DigitalMode): KpiSummary {
+export function buildKpis(deals: readonly DigitalDeal[], mode: DigitalMode, scope: DigitalScope = "digital"): KpiSummary {
   const all = emptyCounts();
   const dig = emptyCounts();
+  let jDigital = 0;
   for (const deal of deals) {
     addCounts(all, deal, mode);
-    if (classSourceOf(deal) === "digital") addCounts(dig, deal, mode);
+    if (inScope(deal, scope)) addCounts(dig, deal, mode);
+    if (deal.in_j && classSourceOf(deal) === "digital") jDigital += 1;
   }
   return {
     cDig: dig.c,
@@ -790,7 +801,9 @@ export function buildKpis(deals: readonly DigitalDeal[], mode: DigitalMode): Kpi
     hOfC: ratio(dig.h, dig.c),
     jOfH: ratio(dig.j, dig.h),
     jOfC: ratio(dig.j, dig.c),
-    jShare: ratio(dig.j, all.j),
+    // წილი ყოველთვის ნამდვილი დიჯიტალი / სულ, scope-ის მიუხედავად
+    jShare: ratio(jDigital, all.j),
+    jDigital,
   };
 }
 
@@ -823,7 +836,7 @@ function buildCut(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut, su
 }
 
 export function buildSourceBlock(deals: readonly DigitalDeal[], mode: DigitalMode): MetricRow[] {
-  const note = callbackCallout(callbackLeadCount(deals));
+  const note = callbackCallout(callbackLeadCount(deals, "digital"));
   return buildCut(deals, mode, "source", "დიჯიტალ წყაროების ჯამი").map((row) => row.kind === "subtotal" ? { ...row, note } : row);
 }
 
@@ -843,8 +856,8 @@ export function junkStageLabel(stage: string | null | undefined, stages?: StageN
   return stageLabel(stage, stages);
 }
 
-export function buildJunkBlock(deals: readonly DigitalDeal[], stages?: StageNameMap): JunkRow[] {
-  const digitalLeads = deals.filter((deal) => classSourceOf(deal) === "digital" && deal.in_c);
+export function buildJunkBlock(deals: readonly DigitalDeal[], stages?: StageNameMap, scope: DigitalScope = "digital"): JunkRow[] {
+  const digitalLeads = deals.filter((deal) => inScope(deal, scope) && deal.in_c);
   const junk = digitalLeads.filter((deal) => deal.is_junk);
   const groups = new Map<string, { stages: string[]; count: number }>();
   for (const deal of junk) {
@@ -880,15 +893,15 @@ const FUNNEL_STAGES: { key: string; label: string }[] = [
   { key: "j", label: "ხელშეკრულება (J)" },
 ];
 
-function digitalCounts(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut): Counts {
+function digitalCounts(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut, scope: DigitalScope): Counts {
   const classOf = cut === "source" ? classSourceOf : classInfoOf;
   const counts = emptyCounts();
-  for (const deal of deals) if (classOf(deal) === "digital") addCounts(counts, deal, mode);
+  for (const deal of deals) if (inScope(deal, scope, classOf)) addCounts(counts, deal, mode);
   return counts;
 }
 
-export function funnelChart(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut = "source"): FunnelStep[] {
-  const counts = digitalCounts(deals, mode, cut);
+export function funnelChart(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut = "source", scope: DigitalScope = "digital"): FunnelStep[] {
+  const counts = digitalCounts(deals, mode, cut, scope);
   const values = [counts.c, counts.d, counts.f, counts.h, counts.j];
   return FUNNEL_STAGES.map((stage, index) => ({
     ...stage,
@@ -897,9 +910,10 @@ export function funnelChart(deals: readonly DigitalDeal[], mode: DigitalMode, cu
   }));
 }
 
-export function funnelBreakdown(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut, limit = 8): BreakdownRow[] {
+export function funnelBreakdown(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut, limit = 8, scope: DigitalScope = "digital"): BreakdownRow[] {
   const rows = (cut === "source" ? buildSourceBlock(deals, mode) : buildChannelBlock(deals, mode))
-    .filter((row) => row.kind === "row" && row.section === "digital");
+    .filter((row) => row.kind === "row" && (scope === "all" || row.section === "digital"))
+    .sort((a, b) => scope === "all" ? b.c - a.c || a.name.localeCompare(b.name, "ka") : 0);
   return rows.slice(0, limit).map((row) => ({ name: row.name, c: row.c, d: row.d, f: row.f, h: row.h, j: row.j }));
 }
 
@@ -927,8 +941,8 @@ export function shareChart(rows: readonly MonthlyKpi[]): SharePoint[] {
   }));
 }
 
-export function qualityOf(deal: DigitalDeal): QualityKey | null {
-  if (classSourceOf(deal) !== "digital" || !deal.in_c) return null;
+export function qualityOf(deal: DigitalDeal, scope: DigitalScope = "digital"): QualityKey | null {
+  if (!inScope(deal, scope) || !deal.in_c) return null;
   if (deal.in_j) return "converted";
   if (deal.junk_stage === "21") return "trash";
   if (deal.junk_stage === "UC_HESNDI") return "hesndi";
@@ -936,10 +950,10 @@ export function qualityOf(deal: DigitalDeal): QualityKey | null {
   return "active";
 }
 
-export function qualityChart(deals: readonly DigitalDeal[], limit = 8): QualityRow[] {
+export function qualityChart(deals: readonly DigitalDeal[], limit = 8, scope: DigitalScope = "digital"): QualityRow[] {
   const groups = new Map<string, QualityRow>();
   for (const deal of deals) {
-    const bucket = qualityOf(deal);
+    const bucket = qualityOf(deal, scope);
     if (!bucket) continue;
     const name = sourceRowKey(deal);
     let row = groups.get(name);
@@ -1045,8 +1059,8 @@ function statsOf(samples: readonly Span[]): VelocityStats {
   };
 }
 
-export function velocityChart(deals: readonly DigitalDeal[], by: "channel" | "project"): VelocityRow[] {
-  const sold = deals.filter((deal) => deal.in_j && classSourceOf(deal) === "digital");
+export function velocityChart(deals: readonly DigitalDeal[], by: "channel" | "project", scope: DigitalScope = "digital"): VelocityRow[] {
+  const sold = deals.filter((deal) => deal.in_j && inScope(deal, scope));
   const groups = new Map<string, DigitalDeal[]>();
   for (const deal of sold) {
     const name = by === "project" ? projectKey(deal) : channelRowKey(deal);
