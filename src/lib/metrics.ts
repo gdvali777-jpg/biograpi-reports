@@ -17,12 +17,16 @@ export type EnrichedDeal = Deal & {
   outcome: "won" | "lost" | "open";
   maxRank: number;               // 1..4 — ყველაზე შორს მიღწეული ფანელის ეტაპი
   segments: Segment[];
-  leadMin: number | null;        // შექმნა → დახურვა (ან დღემდე, თუ ღიაა)
+  leadMin: number | null;        // შექმნა → „გადასამოწმებელი ხელშეკრულება“ (ან წაგება / დღემდე, თუ ღიაა)
   leadOpen: boolean;
-  cycleMin: number | null;       // სამუშაოს დაწყება → დახურვა
+  cycleMin: number | null;       // სამუშაოს დაწყება → „გადასამოწმებელი ხელშეკრულება“ (ან წაგება / დღემდე)
   cycleOpen: boolean;
   cycleStart: number | null;
   closedAt: number | null;
+  contractAt: number | null;     // პირველად „გადასამოწმებელ ხელშეკრულებაზე“ (თუ გამოტოვა — პირველ კონტრაქტის ეტაპზე)
+  bookedAt: number | null;       // პირველად „დაჯავშნილის“ ჯგუფზე ან მის შემდეგ
+  /** ეტაპი მოცემულ მომენტში (ისტორიიდან); null — თუ გარიგება ჯერ არ არსებობდა. */
+  stageAt(t: number): Segment | null;
   createdMs: number;
   apt: { area: number | null; priceSqm: number | null; total: number | null; products: ProductRow[] };
 };
@@ -51,7 +55,10 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
   const grpOf = (id: string): Group => stages.get(id)?.grp ?? (id === UNKNOWN_STAGE ? "lead" : "other");
   const nameOf = (id: string) => (id === UNKNOWN_STAGE ? "(უცნობი ეტაპი)" : stages.get(id)?.name ?? id);
 
-  type Heavy = Pick<EnrichedDeal, "segments" | "leadMin" | "cycleMin" | "cycleStart" | "closedAt" | "maxRank">;
+  type Heavy = Pick<EnrichedDeal, "segments" | "leadMin" | "cycleMin" | "cycleStart" | "closedAt" | "maxRank" | "contractAt" | "bookedAt">;
+  // Lead / Cycle Time მთავრდება „გადასამოწმებელ ხელშეკრულებაზე“ პირველად გადასვლისას (17.12.2026)
+  const verifyIds = new Set(data.stages.filter((st) => st.name.trim() === "გადასამოწმებელი ხელშეკრულება").map((st) => st.id));
+  const bookedRank = GROUP_RANK.booked ?? 3;
 
   // მძიმე ნაწილი (ისტორია → ეტაპები, Lead/Cycle Time) — მხოლოდ საჭიროებისას, თითო გარიგებაზე ერთხელ
   function computeHeavy(d: any): Heavy {
@@ -76,7 +83,10 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
         closedAt = ev[i].t;
       }
     }
-    const endMs = closedAt ?? nowMs;
+    // პირველი „გადასამოწმებელი ხელშეკრულება“; თუ ეს ეტაპი გამოტოვა — პირველი კონტრაქტის ჯგუფის ეტაპი
+    const contractAt = ev.find((e) => verifyIds.has(e.stage_id))?.t ?? ev.find((e) => grpOf(e.stage_id) === "contracted")?.t ?? null;
+    const bookedAt = ev.find((e) => (GROUP_RANK[grpOf(e.stage_id)] ?? 0) >= bookedRank)?.t ?? null;
+    const endMs = contractAt ?? (outcome === "lost" ? closedAt : null) ?? nowMs;
 
     const segments: Segment[] = ev.map((e, i) => {
       const last = i === ev.length - 1;
@@ -93,15 +103,23 @@ export function enrich(data: SalesData, cal: Calendar, nowMs = Date.now()): Enri
     const cs = ev.find((e) => (GROUP_RANK[grpOf(e.stage_id)] ?? 0) >= cycleRank)?.t ?? null;
     const cycleStart = cs !== null && cs <= endMs ? cs : null;
     return {
-      segments, maxRank, closedAt, cycleStart,
+      segments, maxRank, closedAt, cycleStart, contractAt, bookedAt,
       leadMin: workMinutes(created, endMs, cal),
       cycleMin: cycleStart !== null ? workMinutes(cycleStart, endMs, cal) : null,
     };
   }
 
   // getter-ები prototype-ზე (თითო ობიექტზე ხარჯი არ აქვს). ყურადღება: {...deal} ამ ველებს არ აკოპირებს.
-  class EDeal { __h?: Heavy; }
-  for (const k of ["segments", "leadMin", "cycleMin", "cycleStart", "closedAt", "maxRank"] as const) {
+  class EDeal {
+    __h?: Heavy;
+    stageAt(this: any, t: number): Segment | null {
+      const segs: Segment[] = this.segments;
+      let hit: Segment | null = null;
+      for (const sg of segs) { if (sg.from <= t) hit = sg; else break; }
+      return hit;
+    }
+  }
+  for (const k of ["segments", "leadMin", "cycleMin", "cycleStart", "closedAt", "maxRank", "contractAt", "bookedAt"] as const) {
     Object.defineProperty(EDeal.prototype, k, { get(this: any) { return (this.__h ??= computeHeavy(this))[k]; }, enumerable: false, configurable: true });
   }
 

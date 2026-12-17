@@ -25,7 +25,7 @@ export function DealDrawer({ id, onClose }: { id: number; onClose: () => void })
       <p className="muted" style={{ marginTop: 4 }}>{displayPersonName(profile, d.contact_name)} · შექმნილია {fmtDateTime(d.date_create)}</p>
 
       <div className="grid g2" style={{ margin: "16px 0" }}>
-        <div className="kpi dark"><div className="label">Lead Time</div><div className="value" style={{ fontSize: 22 }}>{fmtWork(d.leadMin, cal)}</div><div className="foot">{d.outcome === "open" ? "ღიაა — დღემდე" : d.outcome === "won" ? "კონტრაქტამდე" : "წაგებამდე"}</div></div>
+        <div className="kpi dark"><div className="label">Lead Time</div><div className="value" style={{ fontSize: 22 }}>{fmtWork(d.leadMin, cal)}</div><div className="foot">{d.contractAt !== null ? "გადასამოწმებელ ხელშეკრულებამდე" : d.outcome === "open" ? "ღიაა — დღემდე" : "წაგებამდე"}</div></div>
         <div className="kpi accent"><div className="label">Cycle Time</div><div className="value" style={{ fontSize: 22 }}>{d.cycleMin === null ? "არ დაწყებულა" : fmtWork(d.cycleMin, cal)}</div><div className="foot">{d.cycleStart ? `დაწყება ${fmtDate(d.cycleStart)}` : "აქტიურ ეტაპზე არ გადასულა"}</div></div>
       </div>
 
