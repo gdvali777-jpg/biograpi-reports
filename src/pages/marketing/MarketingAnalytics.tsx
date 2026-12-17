@@ -5,7 +5,10 @@ import { MonthPicker } from "../../components/MonthPicker";
 import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
+  buildCampaigns,
   buildChannels,
+  type CampaignLevel,
+  type CampaignLine,
   buildFunnel,
   buildLifecycle,
   buildProducts,
@@ -297,6 +300,84 @@ function IdCell({ value, label, masked }: { value: string | null; label: string;
   );
 }
 
+const CAMPAIGN_LEVELS: [CampaignLevel, string][] = [["campaign", "კამპანია"], ["adset", "ადსეტი"], ["ad", "რეკლამა"]];
+
+function CampaignFunnel({ created, contract }: { created: readonly MarketingDeal[]; contract: readonly MarketingDeal[] }) {
+  const [level, setLevel] = useState<CampaignLevel>("campaign");
+  const [sort, setSort] = useState<SortState>({ key: "leads", dir: -1 });
+  const lines = useMemo(() => buildCampaigns(created, contract, level), [created, contract, level]);
+  const campaigns = lines.filter((line) => !line.none);
+  const none = lines.find((line) => line.none);
+  const rows = sortRows(campaigns, sort, (row, key) => row[key as keyof CampaignLine]);
+  const total = lines.reduce((sum, line) => ({ leads: sum.leads + line.leads, booked: sum.booked + line.booked, cohortSold: sum.cohortSold + line.cohortSold, contractSold: sum.contractSold + line.contractSold }), { leads: 0, booked: 0, cohortSold: 0, contractSold: 0 });
+  const row = (line: CampaignLine) => (
+    <tr key={line.key} className={line.none ? "mkt-sub" : ""}>
+      <td title={line.name}>{line.name}{level !== "campaign" && !line.none && <div className="small muted">{line.campaign}</div>}</td>
+      <td>{line.none ? "—" : line.platform}</td>
+      <td className="r">{fmtNum(line.leads)}</td>
+      <td className="r">{fmtNum(line.booked)}</td>
+      <td className="r">{fmtNum(line.cohortSold)}</td>
+      <td className="r">{fmtPct(line.leadToBooked)}</td>
+      <td className="r">{fmtPct(line.bookedToSold)}</td>
+      <td className="r"><b>{fmtPct(line.leadToSold)}</b></td>
+      <td className="r">{fmtPct(line.lostShare)}</td>
+      <td className="r">{fmtNum(line.contractSold)}</td>
+      <td className="r">{line.revenue ? fmtMoney(line.revenue) : "—"}</td>
+    </tr>
+  );
+  return (
+    <>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 20 }}>
+        <h3 className="mkt-deals-title" style={{ margin: 0 }}>კამპანიის ძაბრი</h3>
+        <div className="seg" role="tablist" aria-label="დონე">
+          {CAMPAIGN_LEVELS.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={level === key} className={level === key ? "on" : ""} onClick={() => setLevel(key)}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <p className="sub">ლიდი, ჯავშანი და გაყიდვა — ამ პერიოდში შექმნილი ლიდებიდან (კოჰორტა). „ხელშეკრულებით“ — ხელშეკრულების თარიღით, ლიდებზე არ იყოფა. როგორ წავიკითხოთ: დაბალი ლიდი→ჯავშანი და მაღალი წაგება/Trash — არასწორი აუდიტორია; კარგი ლიდი→ჯავშანი, მაგრამ დაბალი ჯავშანი→გაყიდვა — შეთავაზება ან დამუშავება; ცოტა ლიდი და მაღალი ლიდი→გაყიდვა — ბიუჯეტის გაზრდის კანდიდატი.</p>
+      <ScrollTable label="კამპანიის ძაბრი, ჰორიზონტალურად იწევა">
+        <table className="t mkt-table">
+          <thead>
+            <tr>
+              <MktSortTh k="name" label={CAMPAIGN_LEVELS.find(([key]) => key === level)?.[1] ?? "კამპანია"} sort={sort} setSort={setSort} />
+              <MktSortTh k="platform" label="არხი" sort={sort} setSort={setSort} />
+              <MktSortTh k="leads" label="ლიდი" sort={sort} setSort={setSort} right />
+              <MktSortTh k="booked" label="ოდესმე დაჯავშნილი" sort={sort} setSort={setSort} right />
+              <MktSortTh k="cohortSold" label="გაყიდული (კოჰორტა)" sort={sort} setSort={setSort} right />
+              <MktSortTh k="leadToBooked" label="ლიდი→ჯავშანი" sort={sort} setSort={setSort} right />
+              <MktSortTh k="bookedToSold" label="ჯავშანი→გაყიდვა" sort={sort} setSort={setSort} right />
+              <MktSortTh k="leadToSold" label="ლიდი→გაყიდვა" sort={sort} setSort={setSort} right />
+              <MktSortTh k="lostShare" label="წაგება/Trash %" sort={sort} setSort={setSort} right />
+              <MktSortTh k="contractSold" label="გაყიდული ხელშეკრულებით" sort={sort} setSort={setSort} right />
+              <MktSortTh k="revenue" label="გაყიდვის ღირებულება" sort={sort} setSort={setSort} right />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(row)}
+            {none && row(none)}
+            {!lines.length && <tr><td colSpan={11} className="empty">ამ პერიოდში ლიდი არ არის</td></tr>}
+          </tbody>
+          {lines.length > 0 && (
+            <tfoot>
+              <tr>
+                <td><b>ჯამი</b></td><td />
+                <td className="r"><b>{fmtNum(total.leads)}</b></td>
+                <td className="r"><b>{fmtNum(total.booked)}</b></td>
+                <td className="r"><b>{fmtNum(total.cohortSold)}</b></td>
+                <td className="r">{fmtPct(total.leads ? total.booked / total.leads : null)}</td>
+                <td className="r">{fmtPct(total.booked ? total.cohortSold / total.booked : null)}</td>
+                <td className="r"><b>{fmtPct(total.leads ? total.cohortSold / total.leads : null)}</b></td>
+                <td /><td className="r"><b>{fmtNum(total.contractSold)}</b></td><td />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </ScrollTable>
+    </>
+  );
+}
+
 function DealIdTable({ deals }: { deals: readonly MarketingDeal[] }) {
   const { profile } = useAuth();
   const maskLeadIds = !canViewPii(profile);
@@ -528,9 +609,12 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
             </table>
           )}
         </ScrollTable>
-        <h3 className="mkt-deals-title">გარიგების იდენტიფიკატორები</h3>
-        <p className="sub">შექმნის კოჰორტა. სარეკლამო იდენტიფიკატორები ჩანს. ჩატვირთვა კვლავ 1 000 სტრიქონიანი გვერდებით მიდის.</p>
-        <DealIdTable deals={created} />
+        <CampaignFunnel created={created} contract={contract} />
+        <details className="mkt-tech">
+          <summary className="mkt-deals-title">ტექნიკური: სარეკლამო ID-ები (გადამოწმება, Meta/Google-ში ატვირთვა)</summary>
+          <p className="sub">შექმნის კოჰორტა. თითო გარიგების სარეკლამო იდენტიფიკატორები. ჩატვირთვა 1 000 სტრიქონიანი გვერდებით მიდის.</p>
+          <DealIdTable deals={created} />
+        </details>
       </section>
     );
   }

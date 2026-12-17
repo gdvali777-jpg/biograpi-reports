@@ -6,7 +6,8 @@ import { projectColor } from "../../lib/brand";
 import { canExport, displayPersonName, displayPersonalId, filterSalesStage, productTypeLabel } from "../../lib/domain";
 import { downloadCsv, downloadExcel, fmtDay, fmtMoney, fmtNum, fmtPct } from "../../lib/format";
 import { EnrichedDeal } from "../../lib/metrics";
-import { cancelDeals, changeDay, changeDeals, dealArea, dealValue, monthLabel, monthlyCancellationStats, projectStats, saleDeals, salesReportSheet } from "../../lib/reports";
+import { cancelDeals, changeDay, changeDeals, dealArea, dealValue, monthLabel, monthlyCancellationStats, projectStats, salesReportSheet } from "../../lib/reports";
+import { isSaleAtClose } from "../../lib/monthClose";
 import { axisProps, ChartTip, useSales } from "./common";
 
 const PAGE = 50;
@@ -61,23 +62,24 @@ function ProjectChart({ rows, valueName }: { rows: { project: string; count: num
 }
 
 export function ContractsReport() {
-  const { base, from, to, openDeal } = useSales();
+  const { sales: periodSales, from, to, openDeal } = useSales();
   const { profile } = useAuth();
   const [mode, setMode] = useState<"all" | "completion">("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortState>({ key: "contract_date", dir: -1 });
   const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [base, from, to, mode, q]);
+  useEffect(() => { setPage(0); }, [periodSales, from, to, mode, q]);
 
   const rows = useMemo(() => {
-    const sales = filterSalesStage(saleDeals(base, from, to) as EnrichedDeal[], mode);
+    // იგივე გაყიდვები, რაც მიმოხილვაში: ხელშეკრულების თარიღი + 7 რიცხვის დახურვა, გაუქმება არ აკლებს
+    const sales = filterSalesStage(periodSales, mode);
     const needle = q.trim().toLowerCase();
     const matched = needle ? sales.filter((deal) => [
       deal.id, deal.project, deal.responsible, deal.apartment ?? deal.apartment_no, deal.stageName, deal.source,
       displayPersonName(profile, deal.contact_name), displayPersonalId(profile, deal.personal_id),
     ].some((value) => String(value ?? "").toLowerCase().includes(needle))) : sales;
     return sortRows(matched, sort, (deal, key) => key === "price" ? dealValue(deal) : key === "client" ? displayPersonName(profile, deal.contact_name) : (deal as any)[key]);
-  }, [base, from, to, mode, q, sort, profile]);
+  }, [periodSales, mode, q, sort, profile]);
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const view = rows.slice(page * PAGE, page * PAGE + PAGE);
@@ -160,7 +162,7 @@ export function CancellationsReport() {
   const [sort, setSort] = useState<SortState>({ key: "contract_cancel_date", dir: -1 });
   const [page, setPage] = useState(0);
   useEffect(() => { setPage(0); }, [base, from, to, q]);
-  const months = useMemo(() => monthlyCancellationStats(base, from, to), [base, from, to]);
+  const months = useMemo(() => monthlyCancellationStats(base, from, to, (deal) => isSaleAtClose(deal as EnrichedDeal)), [base, from, to]);
   const list = useMemo(() => cancelDeals(base, from, to) as EnrichedDeal[], [base, from, to]);
   const byProject = useMemo(() => projectStats(list), [list]);
   const rows = useMemo(() => {

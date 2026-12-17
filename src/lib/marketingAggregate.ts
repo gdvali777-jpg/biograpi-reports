@@ -485,3 +485,85 @@ export function buildCitizenship(created: readonly MarketingDeal[]): DemoBlock {
 export function buildCountry(created: readonly MarketingDeal[]): DemoBlock {
   return summarizeNorm(created.map((deal) => ({ raw: deal.demo_country, sold: deal.is_sold })), normalizeCountry);
 }
+
+
+/* ---------- კამპანიის ძაბრი (GD 17.12.2026) ---------- */
+
+export type CampaignLevel = "campaign" | "adset" | "ad";
+
+export const NO_CAMPAIGN = "(კამპანიის გარეშე)";
+
+export type CampaignLine = {
+  key: string;
+  name: string;
+  campaign: string;
+  platform: string;
+  /** კამპანიის გარეშე დარჩენილი ლიდები (ზარი, ბროკერი და ა.შ.) — ცხრილის ბოლოს. */
+  none: boolean;
+  leads: number;
+  booked: number;
+  cohortSold: number;
+  contractSold: number;
+  revenue: number;
+  lost: number;
+  trash: number;
+  leadToBooked: number | null;
+  bookedToSold: number | null;
+  leadToSold: number | null;
+  lostShare: number | null;
+};
+
+function campaignOf(deal: MarketingDeal): string | null {
+  return deal.attr_campaign_name || deal.utm_campaign || deal.attr_campaign_id || deal.meta_campaign_id || null;
+}
+
+function levelKey(deal: MarketingDeal, level: CampaignLevel): { key: string; name: string; campaign: string; none: boolean } {
+  const campaign = campaignOf(deal);
+  if (!campaign) return { key: "\u0000none", name: NO_CAMPAIGN, campaign: NO_CAMPAIGN, none: true };
+  if (level === "campaign") return { key: campaign, name: campaign, campaign, none: false };
+  const adset = deal.meta_adset_name || deal.meta_adset_id || deal.utm_content || "(ადსეტი უცნობია)";
+  if (level === "adset") return { key: `${campaign}\u0001${adset}`, name: adset, campaign, none: false };
+  const ad = deal.meta_ad_name || deal.meta_ad_id || deal.utm_term || "(რეკლამა უცნობია)";
+  return { key: `${campaign}\u0001${adset}\u0001${ad}`, name: `${adset} › ${ad}`, campaign, none: false };
+}
+
+/** ლიდი, ჯავშანი და კოჰორტის გაყიდვა — შექმნის თარიღით (created);
+ *  „გაყიდული ხელშეკრულებით“ — ხელშეკრულების თარიღით (contract), ლიდებზე არ იყოფა. */
+export function buildCampaigns(created: readonly MarketingDeal[], contract: readonly MarketingDeal[], level: CampaignLevel = "campaign"): CampaignLine[] {
+  type Row = Omit<CampaignLine, "leadToBooked" | "bookedToSold" | "leadToSold" | "lostShare"> & { platforms: Map<string, number> };
+  const rows = new Map<string, Row>();
+  const touch = (deal: MarketingDeal) => {
+    const k = levelKey(deal, level);
+    let row = rows.get(k.key);
+    if (!row) {
+      row = { key: k.key, name: k.name, campaign: k.campaign, none: k.none, platform: "", leads: 0, booked: 0, cohortSold: 0, contractSold: 0, revenue: 0, lost: 0, trash: 0, platforms: new Map() };
+      rows.set(k.key, row);
+    }
+    const platform = deal.attr_platform || "unknown";
+    row.platforms.set(platform, (row.platforms.get(platform) ?? 0) + 1);
+    return row;
+  };
+  for (const deal of created) {
+    const row = touch(deal);
+    row.leads += 1;
+    if (deal.is_booked) row.booked += 1;
+    const status = dealStatus(deal);
+    if (status === "sold") {
+      row.cohortSold += 1;
+      if (deal.price) row.revenue += deal.price;
+    }
+    if (deal.is_trash) row.trash += 1;
+    else if (status === "lost") row.lost += 1;
+  }
+  for (const deal of contract) if (dealStatus(deal) === "sold") touch(deal).contractSold += 1;
+  return [...rows.values()]
+    .map(({ platforms, ...row }) => ({
+      ...row,
+      platform: channelLabel([...platforms.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown"),
+      leadToBooked: ratio(row.booked, row.leads),
+      bookedToSold: ratio(row.cohortSold, row.booked),
+      leadToSold: ratio(row.cohortSold, row.leads),
+      lostShare: ratio(row.lost + row.trash, row.leads),
+    }))
+    .sort((a, b) => Number(a.none) - Number(b.none) || b.leads - a.leads || b.contractSold - a.contractSold || a.name.localeCompare(b.name, "ka"));
+}

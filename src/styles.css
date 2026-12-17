@@ -796,6 +796,8 @@ table.t tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border
 .mkt-month .month-picker-trigger { width: 100%; max-width: 280px; }
 .mkt-open-note { display: block; margin-top: 4px; max-width: 280px; color: var(--text-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 .mkt-deals-title { margin: 18px 0 4px; }
+.mkt-tech { margin-top: 18px; }
+.mkt-tech > summary { cursor: pointer; font-weight: 700; display: list-item; }
 .mkt-pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .mkt-alert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .mkt-retry {
