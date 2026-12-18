@@ -24,6 +24,7 @@ import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals
 import { demoContactDeals } from "./contactDealsDemo";
 import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLeadsReport } from "./coldLeads";
 import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./financePayments";
+import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -318,6 +319,15 @@ export const api = {
     if (error) throw new Error(error.message);
     const out = (data ?? {}) as Partial<FinancePayload>;
     return { year: Number(out.year ?? year), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
+  },
+
+  /** ფინანსები: ვადაგადაცილებული პირველი ტრანშები (სია 18 + სია 19). RPC ამოწმებს has_module('finance') + has_report('finance_overdue_tranches'). */
+  async financeOverdueTranches(asOf?: string | null): Promise<OverduePayload> {
+    if (isDemo) return demoOverduePayload(asOf || new Date().toISOString().slice(0, 10));
+    const { data, error } = await sb().rpc("finance_overdue_tranches", { p_as_of: asOf || null });
+    if (error) throw new Error(error.message);
+    const out = (data ?? {}) as Partial<OverduePayload>;
+    return { as_of: String(out.as_of ?? asOf ?? ""), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
   },
 
   invalidate() { cache = null; void idbClear(); },

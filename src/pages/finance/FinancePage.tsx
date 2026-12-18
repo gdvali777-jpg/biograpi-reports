@@ -6,14 +6,18 @@ import { canSeeReport, type ReportKey } from "../../lib/domain";
 import { api } from "../../lib/api";
 import { go } from "../../router";
 import { ChartTip, SERIES, axisProps } from "../sales/common";
+import { OverdueTranchesReport } from "./OverdueTranches";
 import {
   BANK_LABEL, DEFAULT_FILTERS, FINANCE_YEAR, MONTHS_KA, MONTHS_SHORT_KA, amountOf, bList, buildReport, dateKa, lastDataMonth, money,
   amount2, count, currentFinanceMonth, monthLabel, parseRows, pct, pctText, prepare, round2,
   type BSort, type BankFilter, type Currency, type Filters, type Prepared,
 } from "../../lib/financePayments";
 
-type Tab = "payments";
-const TABS: [Tab, string, ReportKey][] = [["payments", "ჩარიცხვები: დილი დანიშნულებაში", "finance_payments"]];
+type Tab = "payments" | "overdue";
+const TABS: [Tab, string, ReportKey][] = [
+  ["payments", "ჩარიცხვები: დილი დანიშნულებაში", "finance_payments"],
+  ["overdue", "ვადაგადაცილებული პირველი ტრანშები", "finance_overdue_tranches"],
+];
 
 export function FinancePage({ tab }: { tab: string }) {
   const { profile } = useAuth();
@@ -33,6 +37,7 @@ export function FinancePage({ tab }: { tab: string }) {
         </>
       )}
       {t === "payments" && allowed.has("payments") && <PaymentsReport />}
+      {t === "overdue" && allowed.has("overdue") && <OverdueTranchesReport />}
     </>
   );
 }

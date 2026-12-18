@@ -13,7 +13,7 @@ const sql = readFileSync(new URL("../../supabase/migrations/20261213180000_marke
 
 describe("marketing_analytics უფლება", () => {
   it("მეათე რეპორტია და მარკეტინგის მოდულზე ზის", () => {
-    expect(REPORT_KEYS).toHaveLength(13);
+    expect(REPORT_KEYS).toHaveLength(14);
     expect(REPORT_KEYS).toContain("marketing_analytics");
     expect(REPORT_MODULE.marketing_analytics).toBe("marketing");
     expect(REPORT_LABEL.marketing_analytics).toBe("მარკეტინგის ანალიტიკა");
