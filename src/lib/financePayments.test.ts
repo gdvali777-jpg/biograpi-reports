@@ -43,6 +43,19 @@ describe("deal numbers in purpose", () => {
     expect(nums("ROC 445566")).toEqual([]);
   });
 
+  it("keeps deals next to comma lists, blanked amounts and glued amounts", () => {
+    expect(nums("ხელშეკრულება 86230,1500აშშ")).toEqual([86230]);
+    expect(nums("86230,84632")).toEqual([84632, 86230]);
+    expect(nums("საფასური კოდით 86230   1500.50$ ექვ.")).toEqual([86230]);
+    expect(nums("ბინის შესაძენად 86230 1500.50 დოლარი")).toEqual([86230]);
+    expect(nums("ხელშ#86230.1500 დოლარი")).toEqual([86230]);
+    expect(nums("ხელშ#862301500, 1500$")).toEqual([86230]);
+    expect(nums("ხელშ x 86230.999.99 აშშ დოლარის")).toEqual([86230]);
+    expect(nums("კურსით 2.7065")).toEqual([]);
+    expect(nums("5,000 $ და 12 500.50 ლარი")).toEqual([]);
+    expect(nums("123456789")).toEqual([]); // 9 digits, no known prefix
+  });
+
   it("keeps an amount-looking number when a contract prefix leads it", () => {
     expect(nums("ხელშ. 5064 $")).toEqual([5064]);
   });
@@ -60,6 +73,9 @@ describe("classes and exclusions", () => {
     expect(exclusionReason(row({ refund: true }))).toBe("refund");
     expect(exclusionReason(row({ dealId: 81338 }))).toBe("placeholder");
     expect(exclusionReason(row({ payer: "test 555555555" }))).toBe("test");
+    expect(exclusionReason(row({ payer: "555555555 test" }))).toBe("test");
+    expect(exclusionReason(row({ payer: "ტესტერაძე გიორგი" }))).toBeNull();
+    expect(exclusionReason(row({ payer: "Contest LLC" }))).toBeNull();
     expect(exclusionReason(row({ outflow: 10 }))).toBe("outflow");
     expect(exclusionReason(row({}))).toBeNull();
   });
@@ -101,6 +117,9 @@ describe("classes and exclusions", () => {
     expect(cKind("გადარიცხვა")).toBe("generic");
     expect(cKind("თანხის გადარიცხვა.")).toBe("generic");
     expect(cKind("SHAY KADOSH PAYMENT /RFB/")).toBe("system");
+    expect(cKind("/BNF/ref 99")).toBe("system");
+    expect(cKind("Payment for my flat")).toBe("other_text");
+    expect(cKind("12345")).toBe("other_text");
     expect(cKind("ბინის საფასური")).toBe("other_text");
   });
 });
@@ -211,6 +230,9 @@ describe("access and migration", () => {
     expect(body).toContain("revoke all on function public.finance_payments_report(integer) from public, anon;");
     expect(body).not.toMatch(/personal|birth|პირადი/i);
     expect(body).toMatch(/update public\.modules\s+set enabled = true\s+where key = 'finance'/);
+    const fix = readFileSync(new URL("../../supabase/migrations/20261218170000_finance_test_payer.sql", import.meta.url), "utf8");
+    expect(fix).toContain("v_new constant text := $q$when p.payer ~* '(^|\\s)test(\\s|$)' then 'test'$q$;");
+    expect(fix).toContain("not found exactly once");
     const rb = readFileSync(new URL("../../supabase/rollback/20261218160000_rollback.sql", import.meta.url), "utf8");
     expect(rb).toContain("drop table if exists public.bx_payments;");
     expect(rb).toContain("drop function if exists public.finance_payments_report(integer);");
