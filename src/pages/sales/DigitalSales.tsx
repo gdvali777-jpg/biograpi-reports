@@ -43,6 +43,8 @@ import {
 import { downloadCsv, fmtDateTime, fmtDay, fmtNum, fmtPct } from "../../lib/format";
 import { EARLIEST_DATA_MONTH, buildMonthGroups } from "../../lib/monthPicker";
 import { axisProps, ChartTip, SERIES } from "./common";
+import { BRAND } from "../../lib/brand";
+import { SPLIT_STAGE_LABEL, digitalShare, projectSplit, splitInsight, splitTotals, type DigitalMode as SplitMode, type ProjectSplitRow, type SplitCounts, type SplitStage } from "../../lib/digitalSales";
 
 const STAGE_COLOR = ["#d98a80", "#c9594d", "#b63a32", "#7d241f", "#1a1120"];
 const QUALITY_COLOR: Record<(typeof QUALITY_KEYS)[number], string> = {
@@ -236,6 +238,7 @@ function DigitalSalesBody() {
 
       <MetricBlock title="წყარო" nameHeader="წყარო" sub="ციფრული წყაროები ცალკე, მათ შორის უკუკავშირი. D% = D/C, F% H% J% = მაჩვენებელი/D." rows={sourceRows} file="digital-sources" exportOn={exportOn} />
       <MetricBlock title="რა არხით გაიგო" nameHeader="რა არხით გაიგო" sub="არხის ჭრილი წყაროსგან დამოუკიდებელია. ცარიელი არხი — „უცნობი“." rows={channelRows} file="digital-channels" exportOn={exportOn} />
+      <ProjectSplitCard deals={filtered} mode={mode} modeName={modeName} />
       <JunkBlock rows={junkRows} exportOn={exportOn} dig={dig} />
 
       <div className="digi-charts">
@@ -533,5 +536,100 @@ function DeltaEditor({ row, canEdit, onSaved }: { row: DeltaRow; canEdit: boolea
       <button className="btn sm primary" type="submit" disabled={busy}>შენახვა</button>
       {err && <span className="small">{err}</span>}
     </form>
+  );
+}
+
+// ------------------------------------------------------------------ პროექტები: დიჯიტალი / არა-დიჯიტალი
+
+const SPLIT_COLOR = { digital: BRAND.red, nonDigital: BRAND.black, other: "#d9d1b8" } as const;
+
+function ProjectSplitCard({ deals, mode, modeName }: { deals: Parameters<typeof projectSplit>[0]; mode: SplitMode; modeName: string }) {
+  const [stage, setStage] = useState<SplitStage>("j");
+  const rows = useMemo(() => projectSplit(deals, mode, stage), [deals, mode, stage]);
+  const totals = splitTotals(rows);
+  const stageWord = stage === "c" ? "ლიდების" : stage === "h" ? "ჯავშნების" : "გაყიდვების";
+  return (
+    <div className="card">
+      <h3>პროექტები: დიჯიტალი და არა-დიჯიტალი</h3>
+      <div className="sub">თითო პროექტში რა წილი მოდის დიჯიტალიდან — წყაროს და „რა არხით გაიგო“ ჭრილით · {modeName}. წილი ითვლება ცნობილ კლასიფიკაციაში (უცნობი მნიშვნელში არ შედის).</div>
+      <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="seg" role="tablist" aria-label="ეტაპი">
+          {(["c", "h", "j"] as SplitStage[]).map((key) => <button key={key} type="button" className={stage === key ? "on" : ""} onClick={() => setStage(key)}>{SPLIT_STAGE_LABEL[key]}</button>)}
+        </div>
+        <div className="legend" style={{ margin: 0 }}>
+          <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: SPLIT_COLOR.digital, marginRight: 4 }} />დიჯიტალი</span>
+          <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: SPLIT_COLOR.nonDigital, marginRight: 4 }} />არა-დიჯიტალი</span>
+          <span><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: SPLIT_COLOR.other, marginRight: 4 }} />უცნობი / გამორიცხული</span>
+        </div>
+      </div>
+      {!rows.length ? <p className="muted" style={{ marginTop: 12 }}>ამ ეტაპზე გარიგება არ არის.</p> : (
+        <>
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            <SplitBars title="წყაროს მიხედვით" rows={rows} cut="source" stageWord={stageWord} />
+            <SplitBars title="„რა არხით გაიგო“-ს მიხედვით" rows={rows} cut="info" stageWord={stageWord} />
+          </div>
+          <div className="table-wrap" style={{ marginTop: 14 }}>
+            <table className="t">
+              <thead>
+                <tr><th rowSpan={2}>პროექტი</th><th className="r" rowSpan={2}>სულ</th><th colSpan={4} style={{ textAlign: "center" }}>წყარო</th><th colSpan={4} style={{ textAlign: "center" }}>არხი</th></tr>
+                <tr><th className="r">დიჯ.</th><th className="r">არა-დიჯ.</th><th className="r">უცნ.</th><th className="r">დიჯ. %</th><th className="r">დიჯ.</th><th className="r">არა-დიჯ.</th><th className="r">უცნ.</th><th className="r">დიჯ. %</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => <SplitTr key={row.project} name={row.project} total={row.total} source={row.source} info={row.info} muted={row.generic} />)}
+                <SplitTr name="სულ" total={totals.total} source={totals.source} info={totals.info} strong />
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SplitBars({ title, rows, cut, stageWord }: { title: string; rows: ProjectSplitRow[]; cut: "source" | "info"; stageWord: string }) {
+  const ins = splitInsight(rows, cut);
+  const totals = splitTotals(rows)[cut];
+  const all = totals.digital + totals.nonDigital + totals.other;
+  return (
+    <div>
+      <h4 style={{ margin: "0 0 4px" }}>{title}</h4>
+      <p className="small" style={{ margin: "0 0 10px" }}>
+        {ins.share === null ? "კლასიფიცირებული გარიგება არ არის." : <>{stageWord} <b>{fmtPct(ins.share)}</b> დიჯიტალია.</>}
+        {ins.top && <> უმაღლესი — {ins.top.project} {fmtPct(ins.top.share)}</>}
+        {ins.bottom && <>, დაბალი — {ins.bottom.project} {fmtPct(ins.bottom.share)}</>}
+        {(ins.top || ins.bottom) && "."}
+        {totals.other > 0 && <span className="muted"> უცნობი / გამორიცხული: {totals.other} ({fmtPct(all ? totals.other / all : null)}).</span>}
+      </p>
+      <div role="list">
+        {rows.map((row) => {
+          const c = row[cut];
+          const n = c.digital + c.nonDigital + c.other;
+          const share = digitalShare(c);
+          return (
+            <div key={row.project} role="listitem" title={`${row.project}: დიჯიტალი ${c.digital} · არა-დიჯიტალი ${c.nonDigital} · უცნობი ${c.other}`}
+              style={{ display: "grid", gridTemplateColumns: "minmax(90px, 150px) 1fr 92px", gap: 10, alignItems: "center", padding: "4px 0", opacity: row.generic ? 0.55 : 1 }}>
+              <span className="small" style={{ fontWeight: row.generic ? 400 : 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.project}</span>
+              <span style={{ display: "flex", height: 16, borderRadius: 4, overflow: "hidden", background: "var(--bl-warm-200)" }}>
+                {(["digital", "nonDigital", "other"] as const).map((k) => c[k] > 0 && (
+                  <span key={k} style={{ width: `${(c[k] / n) * 100}%`, background: SPLIT_COLOR[k], borderRight: "2px solid var(--surface)" }} />
+                ))}
+              </span>
+              <span className="small num" style={{ textAlign: "right", whiteSpace: "nowrap" }}><b style={{ color: SPLIT_COLOR.digital }}>{share === null ? "—" : fmtPct(share)}</b> <span className="muted">· {n}</span></span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SplitTr({ name, total, source, info, muted, strong }: { name: string; total: number; source: SplitCounts; info: SplitCounts; muted?: boolean; strong?: boolean }) {
+  const style = strong ? { fontWeight: 700 } : muted ? { color: "var(--text-2)" } : undefined;
+  return (
+    <tr style={style}>
+      <td>{name}</td><td className="r">{total}</td>
+      <td className="r">{source.digital}</td><td className="r">{source.nonDigital}</td><td className="r">{source.other}</td><td className="r">{fmtPct(digitalShare(source))}</td>
+      <td className="r">{info.digital}</td><td className="r">{info.nonDigital}</td><td className="r">{info.other}</td><td className="r">{fmtPct(digitalShare(info))}</td>
+    </tr>
   );
 }
