@@ -8,7 +8,7 @@ import { go } from "../../router";
 import { ChartTip, SERIES, axisProps } from "../sales/common";
 import {
   BANK_LABEL, DEFAULT_FILTERS, FINANCE_YEAR, MONTHS_KA, MONTHS_SHORT_KA, amountOf, bList, buildReport, dateKa, lastDataMonth, money,
-  monthLabel, parseRows, pct, pctText, prepare, round2,
+  amount2, count, currentFinanceMonth, monthLabel, parseRows, pct, pctText, prepare, round2,
   type BSort, type BankFilter, type Currency, type Filters, type Prepared,
 } from "../../lib/financePayments";
 
@@ -78,8 +78,11 @@ function PaymentsReport() {
 }
 
 function PaymentsBody({ p }: { p: Prepared }) {
-  const last = lastDataMonth(p);
-  const [f, setF] = useState<Filters>({ ...DEFAULT_FILTERS, to: last });
+  // თვიდან / თვემდე — ნაგულისხმევად მიმდინარე თვე (GD 18.12.2026); სიაში ბოლო მონაცემის თვემდე, მინიმუმ მიმდინარემდე.
+  const current = currentFinanceMonth();
+  const last = Math.max(lastDataMonth(p), current);
+  const defaults: Filters = { ...DEFAULT_FILTERS, from: current, to: current };
+  const [f, setF] = useState<Filters>(defaults);
   const set = (patch: Partial<Filters>) => setF((cur) => {
     const next = { ...cur, ...patch };
     if (next.from > next.to) { if (patch.from !== undefined) next.to = next.from; else next.from = next.to; }
@@ -120,19 +123,19 @@ function PaymentsBody({ p }: { p: Prepared }) {
               {Array.from({ length: last }, (_, i) => <option key={i + 1} value={i + 1}>{monthLabel(i + 1, p.lastDate)}</option>)}
             </select>
           </label>
-          <button className="btn sm" onClick={() => setF({ ...DEFAULT_FILTERS, to: last })}>გაწმენდა</button>
+          <button className="btn sm" onClick={() => setF(defaults)}>გაწმენდა</button>
         </div>
         <p className="muted small">არჩეული: {c === "usd" ? "USD" : "GEL"} · {BANKS.find(([k]) => k === f.bank)?.[1]} · {periodText}</p>
       </div>
 
       <p>
-        ფილტრების შემდეგ {T.tx} ტრანზაქციიდან {T.c} ({pctText(pct(T.c, T.tx))}) ამონაწერის დანიშნულებაში დილის ნომერს არ შეიცავს — ეს {fmt(T.cAmount)}-ია ({pctText(pct(T.cAmount, T.amount))}).
+        ფილტრების შემდეგ {count(T.tx)} ტრანზაქციიდან {count(T.c)} ({pctText(pct(T.c, T.tx))}) ამონაწერის დანიშნულებაში დილის ნომერს არ შეიცავს — ეს {fmt(T.cAmount)}-ია ({pctText(pct(T.cAmount, T.amount))}).
       </p>
 
       <div className="grid g4">
-        <Kpi label="ტრანზაქცია" value={T.tx} foot={`A: ${T.a} · B: ${T.b} · C: ${T.c}`} />
+        <Kpi label="ტრანზაქცია" value={count(T.tx)} foot={`A: ${count(T.a)} · B: ${count(T.b)} · C: ${count(T.c)}`} />
         <Kpi label="ჯამური თანხა" value={<Amount text={fmt(T.amount)} />} foot={periodText} />
-        <Kpi label="დილი არ არის მითითებული (C)" value={<Amount text={`${T.c} · ${pctText(pct(T.c, T.tx))}`} />} foot="ტრანზაქციების წილი" tone="accent" />
+        <Kpi label="დილი არ არის მითითებული (C)" value={<Amount text={`${count(T.c)} · ${pctText(pct(T.c, T.tx))}`} />} foot="ტრანზაქციების წილი" tone="accent" />
         <Kpi label="C-ს თანხა" value={<Amount text={fmt(T.cAmount)} />} foot={`${pctText(pct(T.cAmount, T.amount))} ჯამიდან`} />
       </div>
 
@@ -146,10 +149,10 @@ function PaymentsBody({ p }: { p: Prepared }) {
               <BarChart data={chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="18%">
                 <CartesianGrid stroke="#eee7cf" vertical={false} />
                 <XAxis dataKey="label" {...axisProps} interval={0} />
-                <YAxis {...axisProps} allowDecimals={false} width={40} />
-                <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
-                <Bar dataKey="c" stackId="s" name="C — დილი არ არის მითითებული" isAnimationActive={false} fill={SERIES.accent} />
-                <Bar dataKey="ab" stackId="s" name="A+B — ნომერი დანიშნულებაში" isAnimationActive={false} fill={SERIES.primary} radius={[4, 4, 0, 0]} />
+                <YAxis {...axisProps} allowDecimals={false} width={44} tickFormatter={(v: number) => count(v)} />
+                <Tooltip content={<ChartTip fmt={(v: number) => count(v)} />} cursor={{ fill: "rgba(26,17,32,.05)" }} />
+                <Bar dataKey="c" stackId="s" name="C — დილი არ არის მითითებული" isAnimationActive={false} maxBarSize={48} fill={SERIES.accent} />
+                <Bar dataKey="ab" stackId="s" name="A+B — ნომერი დანიშნულებაში" isAnimationActive={false} maxBarSize={48} fill={SERIES.primary} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -191,8 +194,8 @@ function PaymentsBody({ p }: { p: Prepared }) {
           <tbody>
             {r.banks.map((b) => (
               <tr key={b.bank}>
-                <td>{BANK_LABEL[b.bank]}</td><td className="r num">{b.bucket.tx}</td><td className="r num">{fmt(b.bucket.amount)}</td>
-                <td className="r num">{b.bucket.c}</td><td className="r num">{pctText(pct(b.bucket.c, b.bucket.tx))}</td>
+                <td>{BANK_LABEL[b.bank]}</td><td className="r num">{count(b.bucket.tx)}</td><td className="r num">{fmt(b.bucket.amount)}</td>
+                <td className="r num">{count(b.bucket.c)}</td><td className="r num">{pctText(pct(b.bucket.c, b.bucket.tx))}</td>
                 <td className="r num">{fmt(b.bucket.cAmount)}</td><td className="r num">{pctText(pct(b.bucket.cAmount, b.bucket.amount))}</td>
               </tr>
             ))}
@@ -211,7 +214,7 @@ function PaymentsBody({ p }: { p: Prepared }) {
               <span style={{ height: 6, borderRadius: 3, background: "var(--bl-warm-200)", position: "relative", overflow: "hidden" }}>
                 <span style={{ position: "absolute", inset: 0, width: `${(x.amount / max) * 100}%`, background: i === 0 ? SERIES.accent : "#e7b9b4", borderRadius: 3 }} />
               </span>
-              <span className="num" style={{ textAlign: "right" }}>{fmt(x.amount)} <span className="muted small">· {x.tx} ტრანზაქცია</span></span>
+              <span className="num" style={{ textAlign: "right" }}>{fmt(x.amount)} <span className="muted small">· {count(x.tx)} ტრანზაქცია</span></span>
             </div>
           );
         })}
@@ -233,8 +236,8 @@ function BucketRow({ label, b, fmt, strong }: { label: string; b: ReturnType<typ
   const s = strong ? { fontWeight: 700 } : undefined;
   return (
     <tr style={s}>
-      <td>{label}</td><td className="r num">{b.tx}</td><td className="r num">{fmt(b.amount)}</td><td className="r num">{b.a}</td><td className="r num">{b.b}</td>
-      <td className="r num" style={{ fontWeight: 700 }}>{b.c}</td><td className="r num">{pctText(pct(b.c, b.tx))}</td>
+      <td>{label}</td><td className="r num">{count(b.tx)}</td><td className="r num">{fmt(b.amount)}</td><td className="r num">{count(b.a)}</td><td className="r num">{count(b.b)}</td>
+      <td className="r num" style={{ fontWeight: 700 }}>{count(b.c)}</td><td className="r num">{pctText(pct(b.c, b.tx))}</td>
       <td className="r num">{fmt(b.cAmount)}</td><td className="r num">{pctText(pct(b.cAmount, b.amount))}</td>
     </tr>
   );
@@ -249,10 +252,10 @@ function TopPayers({ rows, fmt }: { rows: { payer: string; tx: number; amount: n
       <div className="card table-wrap">
         <table className="t">
           <thead><tr><th className="r" style={{ width: 48 }}>#</th><th>გადამხდელი</th><th className="r">ტრანზაქცია</th><th className="r">თანხა</th></tr></thead>
-          <tbody>{list.map((x, i) => <tr key={`${x.payer}-${i}`}><td className="r num">{i + 1}</td><td>{x.payer}</td><td className="r num">{x.tx}</td><td className="r num">{fmt(x.amount)}</td></tr>)}</tbody>
+          <tbody>{list.map((x, i) => <tr key={`${x.payer}-${i}`}><td className="r num">{i + 1}</td><td>{x.payer}</td><td className="r num">{count(x.tx)}</td><td className="r num">{fmt(x.amount)}</td></tr>)}</tbody>
         </table>
         <p className="muted small">
-          მხოლოდ დილის გარეშე ჩარიცხვები; ცხრილი ეყრდნობა C-ს {rows.length} უდიდეს გადამხდელს არჩეული ფილტრებით
+          მხოლოდ დილის გარეშე ჩარიცხვები; ცხრილი ეყრდნობა C-ს {count(rows.length)} უდიდეს გადამხდელს არჩეული ფილტრებით
           {rows.length > 10 && <> · <button className="btn sm" onClick={() => setAll((x) => !x)}>{all ? "პირველი 10" : `ყველას ჩვენება (${rows.length})`}</button></>}
         </p>
       </div>
@@ -280,9 +283,9 @@ function BList({ report, c, fmt }: { report: ReturnType<typeof buildReport>; c: 
         </div>
         <p className="muted small">
           {all || q.trim()
-            ? `ნაჩვენებია ${list.length} B ტრანზაქცია; სულ B — ${report.b.length}.`
-            : `ნაჩვენებია ${top.length} უდიდესი B ტრანზაქცია (B თანხის ${pctText(pct(topAmount, report.bAmount))}); სულ B — ${report.b.length} ტრანზაქცია.`}
-          {q.trim() ? ` ნაპოვნი: ${list.length}` : ""}
+            ? `ნაჩვენებია ${count(list.length)} B ტრანზაქცია; სულ B — ${count(report.b.length)}.`
+            : `ნაჩვენებია ${count(top.length)} უდიდესი B ტრანზაქცია (B თანხის ${pctText(pct(topAmount, report.bAmount))}); სულ B — ${count(report.b.length)} ტრანზაქცია.`}
+          {q.trim() ? ` ნაპოვნი: ${count(list.length)}` : ""}
         </p>
         <div className="table-wrap">
           <table className="t">
@@ -291,7 +294,7 @@ function BList({ report, c, fmt }: { report: ReturnType<typeof buildReport>; c: 
               {list.map((t) => (
                 <tr key={t.key}>
                   <td className="num">{dateKa(t.date)}</td><td>{t.payer || "—"}</td><td style={{ maxWidth: 260 }}>{t.purpose}</td>
-                  <td className="num">{t.numbers.join(",")}</td><td className="num">{t.linked.length ? t.linked.join(",") : "—"}</td>
+                  <td className="num">{t.numbers.join(", ")}</td><td className="num">{t.linked.length ? t.linked.join(", ") : "—"}</td>
                   <td>{t.bank === "unknown" ? "—" : t.bank}</td><td className="r num">{fmt(amountOf(t, c))}</td>
                 </tr>
               ))}
@@ -299,7 +302,7 @@ function BList({ report, c, fmt }: { report: ReturnType<typeof buildReport>; c: 
           </table>
         </div>
         {!q.trim() && report.b.length > top.length && (
-          <button className="btn sm" onClick={() => setAll((x) => !x)}>{all ? `უდიდესი ${top.length}` : `ყველას ჩვენება (${report.b.length})`}</button>
+          <button className="btn sm" onClick={() => setAll((x) => !x)}>{all ? `უდიდესი ${top.length}` : `ყველას ჩვენება (${count(report.b.length)})`}</button>
         )}
       </div>
     </>
@@ -308,7 +311,7 @@ function BList({ report, c, fmt }: { report: ReturnType<typeof buildReport>; c: 
 
 function Rules({ p }: { p: Prepared }) {
   const e = p.excluded;
-  const line = (rows: number, usd: number, gel: number) => `${rows} სტრიქონი, ${round2(usd).toFixed(2)} USD / ${round2(gel).toFixed(2)} GEL`;
+  const line = (rows: number, usd: number, gel: number) => `${count(rows)} სტრიქონი, ${amount2(usd)} USD / ${amount2(gel)} GEL`;
   const kept = p.txs.length;
   const keptUsd = p.txs.reduce((s, t) => s + t.usd, 0);
   const keptGel = p.txs.reduce((s, t) => s + t.gel, 0);
@@ -317,7 +320,7 @@ function Rules({ p }: { p: Prepared }) {
       <summary><h3 style={{ display: "inline" }}>წესები და დაშვებები</h3></summary>
       <h4>1. მონაცემები და განსაზღვრებები</h4>
       <ol>
-        <li>წყარო: Bitrix24 CRM (crm.biograpi.ge), სია 19 „ჩარიცხვები“, {FINANCE_YEAR} წელი — ჩარიცხვის თარიღით. სინქრონიზაცია დღეში ერთხელ, მხოლოდ კითხვით. სულ {p.totalRows} სტრიქონი; ბოლო ჩარიცხვა {p.lastDate ? dateKa(p.lastDate) : "—"}.</li>
+        <li>წყარო: Bitrix24 CRM (crm.biograpi.ge), სია 19 „ჩარიცხვები“, {FINANCE_YEAR} წელი — ჩარიცხვის თარიღით. სინქრონიზაცია დღეში ერთხელ, მხოლოდ კითხვით. სულ {count(p.totalRows)} სტრიქონი; ბოლო ჩარიცხვა {p.lastDate ? dateKa(p.lastDate) : "—"}.</li>
         <li>ტრანზაქცია = უნიკალური საბანკო ჩარიცხვა (bank_payment_id). თუ ცარიელია, ტრანზაქცია = CRM სტრიქონის ID. რამდენიმე დილზე გაყოფილი ჩარიცხვა ერთხელ ითვლება, მისი ყველა სტრიქონის თანხა ჯამდება.</li>
         <li>თვე = ჩარიცხვის თარიღი. ბანკი = BANK_TYPE (BOG / TBC); თუ ცარიელია, „ბანკი უცნობია“ (ძირითადად ხელით შეყვანილი ჩარიცხვები).</li>
         <li>მიმდინარე თვე ნაწილობრივია (ბოლო ჩარიცხვის თარიღამდე), ამიტომ სრულ თვეებს პირდაპირ ვერ შევადარებთ.</li>
@@ -328,7 +331,7 @@ function Rules({ p }: { p: Prepared }) {
         <li>დილზე #81338 („ვერ ნაპოვნი“) გატარებული სტრიქონები: {line(e.placeholder.rows, e.placeholder.usd, e.placeholder.gel)}. გაყოფილი ტრანზაქციიდან მხოლოდ ეს სტრიქონები გამოირიცხება.</li>
         <li>ტესტური სტრიქონები (გადამხდელი „test …“): {line(e.test.rows, e.test.usd, e.test.gel)}.</li>
         <li>გამავალი თანხები (სვეტი „თანხის გასვლა“): {line(e.outflow.rows, e.outflow.usd, e.outflow.gel)}.</li>
-        <li>დარჩა {kept} ტრანზაქცია ({p.keptRows} სტრიქონი): {round2(keptUsd).toFixed(2)} USD / {round2(keptGel).toFixed(2)} GEL.</li>
+        <li>დარჩა {count(kept)} ტრანზაქცია ({count(p.keptRows)} სტრიქონი): {amount2(keptUsd)} USD / {amount2(keptGel)} GEL.</li>
       </ol>
       <h4>3. კლასები A / B / C — მხოლოდ საბანკო ამონაწერის დანიშნულების ტექსტით</h4>
       <ol>
@@ -342,7 +345,7 @@ function Rules({ p }: { p: Prepared }) {
       <h4>4. ვალუტა</h4>
       <ol>
         <li>USD და GEL ცალ-ცალკე ჯამდება CRM-ში ჩაწერილი მნიშვნელობებით; GEL USD-დან არ არის გადათვლილი, ამიტომ GEL/USD თანაფარდობა ჩარიცხვის დღის კურსს ასახავს.</li>
-        <li>თანხები 2 ათწილადით, ათასების გამყოფის გარეშე.</li>
+        <li>თანხები 2 ათწილადით, ათასები მძიმით გამოყოფილი (66,893,385.86). დილის ნომერი ID-ა და მძიმით არ გამოიყოფა.</li>
       </ol>
       <h4>5. შეზღუდვები</h4>
       <ol>

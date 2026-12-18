@@ -296,6 +296,15 @@ export function monthLabel(month: number, lastDate: string | null, year = FINANC
   return `${name} (1–${String(lastDay).padStart(2, "0")}.${String(month).padStart(2, "0")})`;
 }
 
+/** ნაგულისხმევი თვე ფილტრში (თვიდან = თვემდე): მიმდინარე თვე თბილისის დროით; წლის შემდეგ — დეკემბერი, წლამდე — იანვარი. */
+export function currentFinanceMonth(now = new Date(), year = FINANCE_YEAR): number {
+  const tbilisi = new Date(now.getTime() + 4 * 3600_000);
+  const y = tbilisi.getUTCFullYear();
+  if (y > year) return 12;
+  if (y < year) return 1;
+  return tbilisi.getUTCMonth() + 1;
+}
+
 /** ბოლო თვე, რომელშიც მონაცემი არსებობს (თვეების სიისა და გრაფიკის ზედა ზღვარი). */
 export function lastDataMonth(p: Prepared): number {
   return p.lastDate ? Number(p.lastDate.slice(5, 7)) : 12;
@@ -384,9 +393,14 @@ export function bList(b: Tx[], c: Currency, sort: BSort, query: string): Tx[] {
   return list;
 }
 
-/** 2 ათწილადი, ათასების გამყოფის გარეშე — როგორც ნიმუშში. */
+const INT_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const DEC2_FMT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** რაოდენობა, ათასები მძიმით: 12,372 (GD 18.12.2026). დილის ნომერი ID-ა და ამით არ ფორმატდება. */
+export const count = (x: number) => INT_FMT.format(Math.round(x));
+/** თანხა 2 ათწილადით, ათასები მძიმით: 66,893,385.86 */
+export const amount2 = (x: number) => DEC2_FMT.format(round2(x));
 export function money(x: number, c: Currency): string {
-  return `${round2(x).toFixed(2)} ${c === "usd" ? "$" : "₾"}`;
+  return `${amount2(x)} ${c === "usd" ? "$" : "₾"}`;
 }
 export const pctText = (x: number) => `${x.toFixed(2)}%`;
 

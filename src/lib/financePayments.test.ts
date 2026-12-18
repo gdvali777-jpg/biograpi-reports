@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  buildReport, bList, cKind, dealNumbersInPurpose, DEFAULT_FILTERS, exclusionReason, monthLabel, parseRows, prepare,
+  amount2, buildReport, bList, cKind, count, currentFinanceMonth, money, dealNumbersInPurpose, DEFAULT_FILTERS, exclusionReason, monthLabel, parseRows, prepare,
   type PayRow,
 } from "./financePayments";
 import { listDate, listDealId, listValue, paymentRow, paymentsDue, paymentsYearFilter } from "../../supabase/functions/_shared/payments";
@@ -236,5 +236,23 @@ describe("access and migration", () => {
     const rb = readFileSync(new URL("../../supabase/rollback/20261218160000_rollback.sql", import.meta.url), "utf8");
     expect(rb).toContain("drop table if exists public.bx_payments;");
     expect(rb).toContain("drop function if exists public.finance_payments_report(integer);");
+  });
+});
+
+describe("ფორმატი და ნაგულისხმევი თვე", () => {
+  it("thousands with commas, 2 decimals for amounts", () => {
+    expect(count(12372)).toBe("12,372");
+    expect(count(0)).toBe("0");
+    expect(amount2(66893385.856)).toBe("66,893,385.86");
+    expect(money(18114446.93, "usd")).toBe("18,114,446.93 $");
+    expect(money(1500, "gel")).toBe("1,500.00 ₾");
+    expect(money(-2500.5, "usd")).toBe("-2,500.50 $");
+  });
+
+  it("current month in Tbilisi time, clamped to the report year", () => {
+    expect(currentFinanceMonth(new Date("2026-12-18T15:00:00Z"))).toBe(12);
+    expect(currentFinanceMonth(new Date("2026-03-31T21:30:00Z"))).toBe(4); // already 1 April in Tbilisi
+    expect(currentFinanceMonth(new Date("2027-02-01T10:00:00Z"))).toBe(12);
+    expect(currentFinanceMonth(new Date("2025-11-01T10:00:00Z"))).toBe(1);
   });
 });
