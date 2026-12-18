@@ -3,6 +3,7 @@ import { normalizeProject } from "./brand";
 import { displayChannelLabel, excelPrice } from "./domain";
 import { sourceKey } from "./sourceFilter";
 import { Deal, Group, GROUP_RANK, HistoryRow, ProductRow, SalesData, Stage } from "./types";
+import { isTrashStage } from "./trash";
 
 export type Segment = { stage_id: string; stage: string; grp: Group; from: number; to: number; minutes: number; open: boolean };
 
@@ -179,8 +180,10 @@ export type FunnelCounts = { leads: number; active: number; booked: number; cont
 export function funnel(deals: EnrichedDeal[]): FunnelCounts {
   let active = 0, booked = 0, contracted = 0;
   for (const d of deals) {
-    if (d.maxRank >= 2) active++;
-    if (d.maxRank >= 3) booked++;
+    // Trash (21): ლიდად ითვლება, აქტიურად / დაჯავშნილად — არა (GD 18.12.2026).
+    const trash = isTrashStage(d.stage_id);
+    if (d.maxRank >= 2 && !trash) active++;
+    if (d.maxRank >= 3 && !trash) booked++;
     if (d.maxRank >= 4) contracted++;
   }
   return { leads: deals.length, active, booked, contracted };

@@ -5,7 +5,7 @@ import { SalesData } from "../../lib/types";
 
 export type SalesCtx = {
   data: SalesData; cal: Calendar; all: EnrichedDeal[]; base: EnrichedDeal[];
-  deals: EnrichedDeal[]; sales: EnrichedDeal[]; booked: EnrichedDeal[]; cancels: EnrichedDeal[]; changes: EnrichedDeal[];
+  deals: EnrichedDeal[]; sales: EnrichedDeal[]; booked: EnrichedDeal[]; /** ჯავშნის თარიღით პერიოდში, მაგრამ ახლა Trash-შია — დაჯავშნილში არ ითვლება. */ bookedTrash?: number; cancels: EnrichedDeal[]; changes: EnrichedDeal[];
   from: string; to: string; openDeal: (id: number) => void;
 };
 export const SalesContext = createContext<SalesCtx>(null as any);

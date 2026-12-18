@@ -44,7 +44,7 @@ import { downloadCsv, fmtDateTime, fmtDay, fmtNum, fmtPct } from "../../lib/form
 import { EARLIEST_DATA_MONTH, buildMonthGroups } from "../../lib/monthPicker";
 import { axisProps, ChartTip, SERIES } from "./common";
 import { BRAND } from "../../lib/brand";
-import { SPLIT_STAGE_LABEL, digitalShare, projectSplit, splitInsight, splitTotals, type DigitalMode as SplitMode, type ProjectSplitRow, type SplitCounts, type SplitStage } from "../../lib/digitalSales";
+import { SPLIT_STAGE_LABEL, digitalShare, projectSplit, trashDropped, splitInsight, splitTotals, type DigitalMode as SplitMode, type ProjectSplitRow, type SplitCounts, type SplitStage } from "../../lib/digitalSales";
 
 const STAGE_COLOR = ["#d98a80", "#c9594d", "#b63a32", "#7d241f", "#1a1120"];
 const QUALITY_COLOR: Record<(typeof QUALITY_KEYS)[number], string> = {
@@ -123,6 +123,7 @@ function DigitalSalesBody() {
   const options = useMemo(() => filterOptions(deals), [deals]);
   const filtered = useMemo(() => applyDigitalFilters(deals, { project, sources, channel }), [deals, project, sources, channel]);
   const summary = useMemo(() => buildKpis(filtered, mode, scope), [filtered, mode, scope]);
+  const trash = useMemo(() => trashDropped(filtered, mode, scope), [filtered, mode, scope]);
   const sourceRows = useMemo(() => buildSourceBlock(filtered, mode), [filtered, mode]);
   const channelRows = useMemo(() => buildChannelBlock(filtered, mode), [filtered, mode]);
   const junkRows = useMemo(() => buildJunkBlock(filtered, stageNames.data, scope), [filtered, stageNames.data, scope]);
@@ -235,6 +236,10 @@ function DigitalSalesBody() {
         <Kpi label="დაჯავშნა (H)" value={fmtNum(summary.h)} foot={`${fmtPct(summary.hOfF)} შეხვედრებიდან (H/F) · ${fmtPct(summary.hOfC)} ლიდებიდან (H/C)`} />
         <Kpi tone="dark" label="ხელშეკრულება (J)" value={fmtNum(summary.jDig)} foot={`${fmtPct(summary.jOfH)} ჯავშნებიდან (J/H) · ${fmtPct(summary.jOfC)} ლიდებიდან (J/C) · ${dig ? `წილი ${fmtPct(summary.jShare)} (J დიჯიტალი / J სულ)` : `მათ შორის დიჯიტალი ${fmtNum(summary.jDigital)} (${fmtPct(summary.jShare)})`}`} />
       </div>
+
+      {(trash.d > 0 || trash.f > 0 || trash.h > 0) && (
+        <p className="small muted digi-note">Trash-ის გამო არ ჩაითვალა: დაინტერესებული (D) {fmtNum(trash.d)} · აქტიური (F) {fmtNum(trash.f)} · დაჯავშნა (H) {fmtNum(trash.h)}. ეს გარიგებები ახლა Trash-შია (გაყინულ თვეში — გაყინვის მომენტში), ამიტომ ლიდებში (C) და ჯანქის ბლოკში რჩება, ძაბრის შემდეგ ეტაპებზე კი არა.</p>
+      )}
 
       <MetricBlock title="წყარო" nameHeader="წყარო" sub="ციფრული წყაროები ცალკე, მათ შორის უკუკავშირი. D% = D/C, F% H% J% = მაჩვენებელი/D." rows={sourceRows} file="digital-sources" exportOn={exportOn} />
       <MetricBlock title="რა არხით გაიგო" nameHeader="რა არხით გაიგო" sub="არხის ჭრილი წყაროსგან დამოუკიდებელია. ცარიელი არხი — „უცნობი“." rows={channelRows} file="digital-channels" exportOn={exportOn} />
