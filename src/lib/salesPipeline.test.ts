@@ -115,7 +115,9 @@ describe("ნოემბერი 2026 და გაუქმება ამ �
     expect(aggregate).toContain('if (dealStatus(deal) === "sold" && deal.price) out.revenue += deal.price');
     expect(aggregate).not.toContain("createdSalesDeals");
     const marketingPage = read("../pages/marketing/MarketingAnalytics.tsx");
-    expect(marketingPage).toContain("countStatus(contract).revenue");
+    // ხელშეკრულების თარიღით: იგივე წესი, რაც გაყიდვებში (4 ეტაპი ან შემდეგ გაუქმებული)
+    expect(marketingPage).toContain("contractRevenue(contract)");
+    expect(marketingPage).toContain("contractSoldCount(contract)");
     expect(marketingPage).not.toContain("createdSalesDeals");
     const salesPage = read("../pages/sales/SalesPage.tsx");
     expect(salesPage).toContain("createdSalesDeals(base, from, to, grp)");
@@ -125,7 +127,7 @@ describe("ნოემბერი 2026 და გაუქმება ამ �
     expect(reports).toContain("cancelDeals(base, from, to)");
     // ხელშეკრულებების რეპორტი = იგივე გაყიდვები, რაც მიმოხილვაში (7-ის დახურვა, გაუქმება არ აკლებს)
     expect(reports).toContain("filterSalesStage(periodSales, mode)");
-    expect(reports).toContain("isSaleAtClose(deal as EnrichedDeal)");
+    expect(reports).toContain("isContractSale(deal)");
     expect(reports).not.toContain("createdSalesDeals");
     const overview = read("../pages/sales/Overview.tsx");
     const funnelView = read("../pages/sales/FunnelView.tsx");

@@ -6,6 +6,8 @@ import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
   buildCampaigns,
+  contractRevenue,
+  contractSoldCount,
   contractSoldSplit,
   buildChannels,
   type CampaignLevel,
@@ -475,9 +477,9 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   const { created, contract, prevCreated, prevContract } = pack;
   const totals = useMemo(() => countStatus(created), [created]);
   const prevTotals = useMemo(() => countStatus(prevCreated), [prevCreated]);
-  const contractSold = useMemo(() => countStatus(contract).sold, [contract]);
-  const prevContractSold = useMemo(() => countStatus(prevContract).sold, [prevContract]);
-  const contractRevenue = useMemo(() => countStatus(contract).revenue, [contract]);
+  const contractSold = useMemo(() => contractSoldCount(contract), [contract]);
+  const prevContractSold = useMemo(() => contractSoldCount(prevContract), [prevContract]);
+  const contractRevenueSum = useMemo(() => contractRevenue(contract), [contract]);
   const contractSplit = useMemo(() => contractSoldSplit(contract, pack.from, pack.to), [contract, pack.from, pack.to]);
   const channels = useMemo(() => buildChannels(created, contract), [created, contract]);
   const channelSum = useMemo(() => sumChannelLines(channels), [channels]);
@@ -513,7 +515,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
           {cards.map((card, index) => <Kpi key={card.label} {...card} tone={KPI_TONE[index % KPI_TONE.length]} />)}
         </div>
         <div className="mkt-kpis mkt-kpis-2">
-          <Kpi label="შემოსავალი (კოჰორტა)" value={fmtMoney(totals.revenue, "USD")} tone="#2e7d5e" foot={<>ხელშეკრულების თარიღით {fmtMoney(contractRevenue, "USD")} · USD</>} />
+          <Kpi label="შემოსავალი (კოჰორტა)" value={fmtMoney(totals.revenue, "USD")} tone="#2e7d5e" foot={<>ხელშეკრულების თარიღით {fmtMoney(contractRevenueSum, "USD")} · USD</>} />
           <Kpi label="ციფრული ლიდი" value={fmtNum(totals.digital)} tone="#058a9c" foot={`Solo (გამორიცხული) ${fmtNum(totals.excluded)} · არხის ჯამს არ ცვლის`} />
         </div>
         <div className="mkt-split">

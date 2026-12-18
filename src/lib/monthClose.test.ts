@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { enrich } from "./metrics";
-import { isSaleAtClose, monthCloseCutoff, openCloseDate } from "./monthClose";
+import { isContractSale, monthCloseCutoff, openCloseDate } from "./monthClose";
 import { makeCalendar } from "./worktime";
 import { SalesData, Stage } from "./types";
 
@@ -47,42 +47,23 @@ describe("თვის დახურვა (7 რიცხვი)", () => {
   });
 
   const now = Date.parse(t("2026-12-17T12:00:00"));
-  const run = (stage: string, contract: string, hist: ReturnType<typeof h>[]) =>
-    enrich({ ...base, deals: [deal(9, stage, "2026-11-01T12:00:00", contract)], history: hist }, makeCalendar(), now)[0];
+  const one = (stage: string, contract: string | null) =>
+    enrich({ ...base, deals: [deal(9, stage, "2026-11-01T12:00:00", contract)], history: [] }, makeCalendar(), now)[0];
 
-  it("7-მდე გაყიდვის ეტაპზე გადასული — წინა თვის გაყიდვაა", () => {
-    const d = run("UC_TDFF5K", "2026-11-28", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-12-05T15:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(true);
+  it("ერთი წესი: ხელშეკრულების თარიღი + 4 გაყიდვის ეტაპიდან ერთ-ერთი", () => {
+    expect(isContractSale(one("UC_TDFF5K", "2026-11-28"))).toBe(true);
+    expect(isContractSale(one("WON", "2026-11-28"))).toBe(true);
+    expect(isContractSale(one("UC_CJOUU6", "2026-11-28"))).toBe(false);
+    expect(isContractSale(one("UC_TDFF5K", null))).toBe(false);
   });
 
-  it("8 რიცხვის შემდეგ გადასული — დახურულ თვეში აღარ ითვლება", () => {
-    const d = run("UC_TDFF5K", "2026-11-28", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-12-08T10:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(false);
+  it("გაუქმებული გაყიდვად რჩება, ბინის ცვლილება — არა (ახალი გარიგებაა გაყიდვა)", () => {
+    expect(isContractSale(one("30", "2026-12-03"))).toBe(true);
+    expect(isContractSale(one("31", "2026-12-03"))).toBe(false);
+    expect(isContractSale(one("LOSE", "2026-12-03"))).toBe(false);
   });
 
-  it("დახურვის შემდეგ წაგებული — დახურულ თვეში რჩება", () => {
-    const d = run("LOSE", "2026-11-20", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-11-20T12:00:00"), h(3, 9, "LOSE", "2026-12-10T12:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(true);
-  });
-
-  it("7-მდე გაუქმებული — ხელშეკრულების თვეში გაყიდვად რჩება (გაუქმება გაყიდვას არ აკლებს)", () => {
-    const d = run("30", "2026-11-28", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-11-28T12:00:00"), h(3, 9, "30", "2026-12-03T12:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(true);
-  });
-
-  it("იმავე, ჯერ დაუხურავ თვეში გაუქმებული — გაყიდვად რჩება", () => {
-    const d = run("30", "2026-12-03", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-12-03T12:00:00"), h(3, 9, "30", "2026-12-10T12:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(true);
-  });
-
-  it("ისტორიის გარეშე ძველი გარიგება — ამჟამინდელი ეტაპით", () => {
-    const d = run("WON", "2026-03-10", []);
-    expect(isSaleAtClose(d, now)).toBe(true);
-  });
-
-  it("დაუხურავი თვე — ამჟამინდელი ეტაპით", () => {
-    const d = run("UC_TDFF5K", "2026-12-10", [h(1, 9, "NEW", "2026-11-01T12:00:00"), h(2, 9, "UC_TDFF5K", "2026-12-11T12:00:00")]);
-    expect(isSaleAtClose(d, now)).toBe(true);
+  it("დაუხურავი თვის თარიღი", () => {
     expect(openCloseDate("2026-12-31", now)).toBe("2027-01-07");
     expect(openCloseDate("2026-11-30", now)).toBeNull();
   });
