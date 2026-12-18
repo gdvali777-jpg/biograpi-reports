@@ -7,7 +7,7 @@ import { canExport, displayPersonName, displayPersonalId, filterSalesStage, prod
 import { downloadCsv, downloadExcel, fmtDay, fmtMoney, fmtNum, fmtPct } from "../../lib/format";
 import { EnrichedDeal } from "../../lib/metrics";
 import { cancelDeals, changeDay, changeDeals, dealArea, dealValue, monthLabel, monthlyCancellationStats, projectStats, salesReportSheet } from "../../lib/reports";
-import { isSaleAtClose } from "../../lib/monthClose";
+import { isContractSale } from "../../lib/monthClose";
 import { axisProps, ChartTip, useSales } from "./common";
 
 const PAGE = 50;
@@ -162,7 +162,7 @@ export function CancellationsReport() {
   const [sort, setSort] = useState<SortState>({ key: "contract_cancel_date", dir: -1 });
   const [page, setPage] = useState(0);
   useEffect(() => { setPage(0); }, [base, from, to, q]);
-  const months = useMemo(() => monthlyCancellationStats(base, from, to, (deal) => isSaleAtClose(deal as EnrichedDeal)), [base, from, to]);
+  const months = useMemo(() => monthlyCancellationStats(base, from, to, (deal) => isContractSale(deal)), [base, from, to]);
   const list = useMemo(() => cancelDeals(base, from, to) as EnrichedDeal[], [base, from, to]);
   const byProject = useMemo(() => projectStats(list), [list]);
   const rows = useMemo(() => {

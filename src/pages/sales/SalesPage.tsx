@@ -23,7 +23,7 @@ import { ColdLeads } from "./ColdLeads";
 import { go } from "../../router";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { createdSalesDeals, isSalesPipelineDeal } from "../../lib/salesPipeline";
-import { isSaleAtClose, openCloseDate } from "../../lib/monthClose";
+import { isContractSale, openCloseDate } from "../../lib/monthClose";
 import { localDay } from "../../lib/format";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
 
@@ -108,7 +108,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
   const deals = useMemo(() => createdSalesDeals(base, from, to, grp), [base, from, to, grp]);
   // გაყიდვა = ოთხი აქტიური ხელშეკრულების ეტაპი. გაუქმება და ბინის ცვლილება ჯამში არ შედის.
   // თვის დახურვა (17.12.2026): ხელშეკრულების თარიღის თვე M ითვლება ეტაპით M+1-ის 7 რიცხვის ბოლოს; მიმდინარე თვე — ამჟამინდელით.
-  const sales = useMemo(() => base.filter((d) => inRange(d.contract_date) && isSaleAtClose(d)), [base, from, to]);
+  const sales = useMemo(() => base.filter((d) => inRange(d.contract_date) && isContractSale(d)), [base, from, to]);
   // დაჯავშნილი — დაჯავშნის (ბეს შეთანხმება და შემდეგ) პირველი თარიღით, შექმნის თარიღისგან დამოუკიდებლად.
   const booked = useMemo(() => base.filter((d) => isSalesPipelineDeal(d) && d.bookedAt !== null && inRange(localDay(d.bookedAt))), [base, from, to]);
   const closeOpen = openCloseDate(to);

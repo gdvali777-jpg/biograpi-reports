@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCampaigns, contractSoldSplit, NO_CAMPAIGN } from "./marketingAggregate";
+import { buildCampaigns, contractRevenue, contractSoldCount, contractSoldSplit, NO_CAMPAIGN } from "./marketingAggregate";
 import { emptyMarketingDeal } from "./marketingDeals";
 
 const d = emptyMarketingDeal;
@@ -50,5 +50,16 @@ describe("კამპანიის ძაბრი", () => {
       d(4, { is_lost: true, date_create_tbilisi: "2026-12-05" }),
     ];
     expect(contractSoldSplit(rows, "2026-12-01", "2026-12-31")).toEqual({ fresh: 1, older: 2 });
+  });
+
+  it("ხელშეკრულებით გაყიდული: გაუქმებული ითვლება, ბინის ცვლილება — არა", () => {
+    const rows = [
+      d(1, { is_sold: true, price: 100 }),
+      d(2, { stage_id: "30", is_cancelled: true, price: 50 }),
+      d(3, { stage_id: "31", is_cancelled: true, price: 70 }),
+      d(4, { is_lost: true }),
+    ];
+    expect(contractSoldCount(rows)).toBe(2);
+    expect(contractRevenue(rows)).toBe(150);
   });
 });

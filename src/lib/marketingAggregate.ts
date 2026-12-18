@@ -33,6 +33,21 @@ export function soldCount(deals: readonly MarketingDeal[]): number {
   return deals.reduce((sum, deal) => sum + (dealStatus(deal) === "sold" ? 1 : 0), 0);
 }
 
+/** ხელშეკრულების თარიღით გაყიდვა — ერთი წესი მთელ პორტალში (GD 18.12.2026):
+ *  4 გაყიდვის ეტაპიდან ერთ-ერთი, ან შემდეგ გაუქმებული (30). გაუქმება გაყიდვას არ აკლებს.
+ *  ბინის ცვლილება (31) არ ითვლება — ახალი გარიგებაა გაყიდვა (ორმაგი დათვლა რომ არ მოხდეს). */
+export function isContractSold(deal: Pick<MarketingDeal, "is_sold" | "is_lost" | "is_waitlist" | "is_cancelled" | "stage_id">): boolean {
+  return dealStatus(deal) === "sold" || deal.stage_id === "30";
+}
+
+export function contractSoldCount(deals: readonly MarketingDeal[]): number {
+  return deals.reduce((sum, deal) => sum + (isContractSold(deal) ? 1 : 0), 0);
+}
+
+export function contractRevenue(deals: readonly MarketingDeal[]): number {
+  return deals.reduce((sum, deal) => sum + (isContractSold(deal) && deal.price ? deal.price : 0), 0);
+}
+
 export function statusPartitionSums(deals: readonly MarketingDeal[]): boolean {
   const totals = countStatus(deals);
   return totals.sold + totals.lost + totals.waitlist + totals.cancelled + totals.open === totals.leads;
@@ -130,7 +145,7 @@ export function buildChannels(created: readonly MarketingDeal[], contract: reado
     if (!isMarketingCallback(deal)) return;
     if ((deal.attr_platform || "unknown") !== "website") callbackOutside = true;
     if (kind === "contract") {
-      if (dealStatus(deal) === "sold") callback.contractSold += 1;
+      if (isContractSold(deal)) callback.contractSold += 1;
       return;
     }
     callback.leads += 1;
@@ -153,7 +168,7 @@ export function buildChannels(created: readonly MarketingDeal[], contract: reado
   }
   for (const deal of contract) {
     const key = deal.attr_platform || "unknown";
-    if (dealStatus(deal) === "sold") touch(key).contractSold += 1;
+    if (isContractSold(deal)) touch(key).contractSold += 1;
     noteCallback(deal, "contract");
   }
   const ordered = [
@@ -219,7 +234,7 @@ export function buildFunnel(created: readonly MarketingDeal[], contract: readonl
     leads: totals.leads,
     booked: totals.booked,
     cohortSold,
-    contractSold: soldCount(contract),
+    contractSold: contractSoldCount(contract),
     leadToBooked: ratio(totals.booked, totals.leads),
     leadToSold: ratio(cohortSold, totals.leads),
     bookedToSold: ratio(cohortSold, totals.booked),
@@ -263,7 +278,7 @@ export function buildProducts(created: readonly MarketingDeal[], contract: reado
     }
   }
   for (const deal of contract) {
-    if (dealStatus(deal) !== "sold") continue;
+    if (!isContractSold(deal)) continue;
     touch(normalizeProject(deal.project_raw)).contractSold += 1;
   }
   return [...map.values()]
@@ -560,7 +575,7 @@ export function buildCampaigns(created: readonly MarketingDeal[], contract: read
     if (deal.is_trash) row.trash += 1;
     else if (status === "lost") row.lost += 1;
   }
-  for (const deal of contract) if (dealStatus(deal) === "sold") touch(deal).contractSold += 1;
+  for (const deal of contract) if (isContractSold(deal)) touch(deal).contractSold += 1;
   return [...rows.values()]
     .map(({ platforms, ...row }) => ({
       ...row,
@@ -579,7 +594,7 @@ export function contractSoldSplit(contract: readonly MarketingDeal[], from: stri
   let fresh = 0;
   let older = 0;
   for (const deal of contract) {
-    if (dealStatus(deal) !== "sold") continue;
+    if (!isContractSold(deal)) continue;
     const day = deal.date_create_tbilisi;
     if (day && day >= from && day <= to) fresh += 1;
     else older += 1;
