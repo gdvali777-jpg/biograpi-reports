@@ -244,11 +244,12 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   const toggle = (list: string[], set: (v: string[]) => void, key: string, on: boolean) => set(on ? [...list, key] : list.filter((item) => item !== key));
   const setModule = (key: string, on: boolean) => {
     toggle(mods, setMods, key, on);
-    if (!on && key === "marketing") setReports(reports.filter((item) => REPORT_MODULE[item as ReportKey] !== "marketing"));
+    if (!on && (key === "marketing" || key === "finance")) setReports(reports.filter((item) => REPORT_MODULE[item as ReportKey] !== key));
   };
   const setReport = (key: ReportKey, on: boolean) => {
     setReports(on ? [...reports, key] : reports.filter((item) => item !== key));
-    if (on && REPORT_MODULE[key] === "marketing" && !mods.includes("marketing")) setMods([...mods, "marketing"]);
+    const module = REPORT_MODULE[key];
+    if (on && (module === "marketing" || module === "finance") && !mods.includes(module)) setMods([...mods, module]);
   };
   const save = async () => {
     setBusy(true); setErr(null);
@@ -325,7 +326,7 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
             ))}
           </div>
           <h4>რეპორტები</h4>
-          {(["sales", "marketing"] as const).map((moduleKey) => {
+          {(["sales", "marketing", "finance"] as const).map((moduleKey) => {
             const keys = REPORT_KEYS.filter((key) => REPORT_MODULE[key] === moduleKey);
             if (!keys.length) return null;
             return (

@@ -23,6 +23,7 @@ import { demographicsFromDeals, parseMarketingDemographics, type MarketingDemogr
 import { parseContactDealsReport, type ContactDealsReport } from "./contactDeals";
 import { demoContactDeals } from "./contactDealsDemo";
 import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLeadsReport } from "./coldLeads";
+import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./financePayments";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -308,6 +309,15 @@ export const api = {
     });
     if (error) throw new Error(error.message);
     return parseColdLeadsReport(data);
+  },
+
+  /** ფინანსები: Bitrix-ის სია 19 „ჩარიცხვები“ (bx_payments), ერთი წელი. RPC ამოწმებს has_module('finance') + has_report('finance_payments'). */
+  async financePayments(year = FINANCE_YEAR): Promise<FinancePayload> {
+    if (isDemo) return demoFinancePayload(year);
+    const { data, error } = await sb().rpc("finance_payments_report", { p_year: year });
+    if (error) throw new Error(error.message);
+    const out = (data ?? {}) as Partial<FinancePayload>;
+    return { year: Number(out.year ?? year), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
   },
 
   invalidate() { cache = null; void idbClear(); },

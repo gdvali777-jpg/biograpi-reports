@@ -24,6 +24,7 @@ export const REPORT_KEYS = [
   "marketing_analytics",
   "contact_deals",
   "cold_leads",
+  "finance_payments",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -59,6 +60,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   marketing_analytics: "მარკეტინგის ანალიტიკა",
   contact_deals: "კონტაქტის გარიგებები",
   cold_leads: "Cold Leads",
+  finance_payments: "ჩარიცხვები: დილი დანიშნულებაში",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -83,6 +85,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   marketing_analytics: "marketing",
   contact_deals: "sales",
   cold_leads: "sales",
+  finance_payments: "finance",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;
@@ -564,8 +567,9 @@ export function canSeeModule(profile: AccessProfile | null | undefined, module: 
 export function canSeeReport(profile: AccessProfile | null | undefined, report: string): boolean {
   const access = effectiveAccess(profile);
   if (!access || !access.reports.includes(report)) return false;
-  if ((REPORT_KEYS as readonly string[]).includes(report) && REPORT_MODULE[report as ReportKey] === "marketing" && !access.modules.includes("marketing")) {
-    return false;
+  if ((REPORT_KEYS as readonly string[]).includes(report)) {
+    const module = REPORT_MODULE[report as ReportKey];
+    if ((module === "marketing" || module === "finance") && !access.modules.includes(module)) return false;
   }
   return true;
 }
