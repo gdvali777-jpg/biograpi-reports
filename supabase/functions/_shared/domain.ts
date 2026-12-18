@@ -26,6 +26,7 @@ export const REPORT_KEYS = [
   "cold_leads",
   "finance_payments",
   "finance_overdue_tranches",
+  "finance_price_check",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -63,6 +64,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   cold_leads: "Cold Leads",
   finance_payments: "ჩარიცხვები: დილი დანიშნულებაში",
   finance_overdue_tranches: "ვადაგადაცილებული პირველი ტრანშები",
+  finance_price_check: "ფასების გადამოწმება",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -89,6 +91,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   cold_leads: "sales",
   finance_payments: "finance",
   finance_overdue_tranches: "finance",
+  finance_price_check: "finance",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;

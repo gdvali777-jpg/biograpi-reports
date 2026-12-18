@@ -52,3 +52,70 @@ describe("price check — site catalogue", () => {
     expect(priceCheckDue("2026-12-17T22:00:00Z", now)).toBe(true);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { bitrixBedrooms, blockCell, demoPriceCheckPayload, parsePriceCheck, priceCheckSummary } from "./priceCheck";
+import { REPORT_KEYS, REPORT_MODULE } from "./domain";
+
+const row = (over: Partial<Record<number, unknown>> = {}) => {
+  const r: unknown[] = ["HISNI", 3418, 54200, "block-hisni-apartments/4-318-1", "1", "თაბორი", "თავისუფალი", "თავისუფალი",
+    "HISNI1", "HISNI1", "6", "6", 233244, 233244.4, 2200, 2200, 106.02, 106.02, 2, 2, null];
+  for (const [k, v] of Object.entries(over)) r[Number(k)] = v;
+  return r;
+};
+
+describe("price check — OK / DIFF rules", () => {
+  it("all fields equal → OK, no diffs", () => {
+    const [r] = parsePriceCheck({ synced_at: null, blocks: { HISNI: 3 }, rows: [row()] });
+    expect(r.diffs).toBe(0);
+    expect(Object.values(r.cells).every((c) => c.verdict === "OK")).toBe(true);
+  });
+  it("price over $1, floor, status and area differences → DIFF", () => {
+    const [r] = parsePriceCheck({ synced_at: null, blocks: { HISNI: 3 }, rows: [row({ 13: 233300, 11: "7", 7: "დაჯავშნილი", 17: 106.2 })] });
+    expect(r.cells.price.verdict).toBe("DIFF");
+    expect(r.cells.floor.verdict).toBe("DIFF");
+    expect(r.cells.status.verdict).toBe("DIFF");
+    expect(r.cells.area.verdict).toBe("DIFF");
+    expect(r.cells.ppm.verdict).toBe("OK");
+    expect(r.diffs).toBe(4);
+  });
+  it("empty Bitrix block is OK only in single-block projects", () => {
+    expect(blockCell("SAKENI", "SAKENI", null, 1).verdict).toBe("OK");
+    expect(blockCell("HISNI", "HISNI1", null, 3).verdict).toBe("DIFF");
+    expect(blockCell("HISNI", "hisni2", "HISNI2", 3).verdict).toBe("OK");
+  });
+  it("bedrooms: PROPERTY_180 first, else rooms − 1 (Libretto: rooms as-is)", () => {
+    expect(bitrixBedrooms("HISNI", 2, 3)).toBe(2);
+    expect(bitrixBedrooms("MATIANI", null, 3)).toBe(2);
+    expect(bitrixBedrooms("LIBRETTO", null, 1)).toBe(1);
+    expect(bitrixBedrooms("GARDANI", null, null)).toBeNull();
+    const [r] = parsePriceCheck({ synced_at: null, blocks: {}, rows: [row({ 0: "GARDANI", 8: "GARDANI", 9: "GARDANI", 18: null, 19: null, 20: null })] });
+    expect(r.cells.rooms.verdict).toBe("NA");
+  });
+  it("one-sided rows are DIFF on every field", () => {
+    const [r] = parsePriceCheck({ synced_at: null, blocks: {}, rows: [row({ 2: null })] });
+    expect(r.kind).toBe("site_only");
+    expect(r.diffs).toBe(7);
+  });
+  it("summary counts per field and project", () => {
+    const rows = parsePriceCheck(demoPriceCheckPayload());
+    const s = priceCheckSummary(rows);
+    expect(s.apartments).toBe(13);
+    expect(s.bitrixOnly).toBe(1);
+    expect(s.byField.price.diff).toBeGreaterThanOrEqual(2);
+    expect(s.byProject.reduce((a, p) => a + p.apartments, 0)).toBe(13);
+  });
+});
+
+describe("price check — report key and RPC gates", () => {
+  it("is a finance report", () => {
+    expect(REPORT_KEYS).toContain("finance_price_check");
+    expect(REPORT_MODULE.finance_price_check).toBe("finance");
+  });
+  it("RPC checks module, report and project scope; no anon", () => {
+    const sql = readFileSync(new URL("../../supabase/migrations/20261218240000_finance_price_check.sql", import.meta.url), "utf8");
+    expect(sql).toContain("(select public.has_module('finance')) and (select public.has_report('finance_price_check'))");
+    expect(sql).toContain("public.project_allowed(r.project)");
+    expect(sql).toContain("revoke all on function public.finance_price_check() from public, anon;");
+  });
+});
