@@ -64,15 +64,16 @@ export type ExclusionReason = "refund" | "placeholder" | "test" | "outflow";
 export function exclusionReason(row: PayRow): ExclusionReason | null {
   if (row.refund) return "refund";
   if (row.dealId === PLACEHOLDER_DEAL_ID || row.dealAlt === PLACEHOLDER_DEAL_ID) return "placeholder";
-  if (/^test\b/i.test(row.payer)) return "test";
+  // „test 555…“ ან „555… test“ — სახელი და გვარი სხვადასხვა ველშია
+  if (/(^|\s)test(\s|$)/i.test(row.payer)) return "test";
   if (row.outflow > 0) return "outflow";
   return null;
 }
 
 // ------------------------------------------------------------------ deal numbers in purpose text
 
-const DEAL_PREFIX = /(?:#|№|\bN|\bn|ხელშ\S*|contract|agr\S*|ხელშეკრულ\S*|დილ\S*|deal)\s*[:.#№-]?\s*$/i;
-const CURRENCY_AFTER = /^\s*(?:\$|usd\b|us\s*d|დოლ\S*|ლარ\S*|gel\b|₾|eur\b|€|ევრო)/i;
+const DEAL_PREFIX = /(?:#|№|\bN|\bn|ხელშ[^\s\d]*|contract|agr[^\s\d]*|დილ[^\s\d]*|deal)\s*[:.#№-]?\s*$/i;
+const CURRENCY_AFTER = /^\s*(?:\$|usd\b|us\s*d|აშშ|დოლ\S*|ლარ\S*|gel\b|₾|eur\b|€|ევრო)/i;
 
 /** ტექსტიდან ის ნაწილები, სადაც რიცხვი დილი ვერ იქნება, ჰარით იცვლება (პოზიციები ინახება). */
 function blankNonDeal(text: string): string {
@@ -84,8 +85,12 @@ function blankNonDeal(text: string): string {
     // თარიღები
     .replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, blank)
     .replace(/\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/g, blank)
-    // ათწილადები (თანხა, კურსი 1 USD = 2.59)
-    .replace(/\d+[.,]\d+/g, blank)
+    // თანხა ათასების გამყოფით (5,000 · 1 500.50)
+    .replace(/\b\d{1,3}(?:[ ,]\d{3})+(?:[.,]\d{1,2})?(?!\d)/g, blank)
+    // კურსი (2.59, 2.7065)
+    .replace(/(?<!\d)\d[.,]\d{2,4}(?!\d)/g, blank)
+    // თანხა თეთრით / ცენტით (18222.28, 93774.6). „86230,86231“ და „86230,1500“ არ იშლება.
+    .replace(/\d+[.,]\d{1,2}(?!\d)/g, blank)
     // სისტემური კოდები
     .replace(/(?:\bROC|\bRFB|\bPMI|document_id|doc_id|ბარათ\S*|card)\s*[:#/=-]?\s*[\w/-]*\d[\w/-]*/gi, blank)
     // ტელეფონი +995 ...
@@ -113,12 +118,19 @@ export function dealNumbersInPurpose(purpose: string, known: ReadonlySet<number>
     const at = m.index ?? 0;
     if (digits.startsWith("0")) continue;
     const before = text.slice(Math.max(0, at - 16), at);
-    const after = text.slice(at + digits.length, at + digits.length + 12);
+    // ვალუტა მოწმდება ორიგინალ ტექსტში: გაქრობილი თანხის შემდეგ დარჩენილი „$“ დილს თანხად არ აქცევს.
+    const after = purpose.slice(at + digits.length, at + digits.length + 12);
     const prefixed = DEAL_PREFIX.test(before);
     if (digits.length >= 4 && digits.length <= 6) {
       if (!prefixed && CURRENCY_AFTER.test(after)) continue;
       const x = Number(digits);
       if (inRange(x)) out.add(x);
+    } else if (digits.length >= 7 && digits.length <= 9) {
+      // თანხასთან მიწებებული დილი („ხელშ#862301500“): პირველი 5–6 ციფრი ცნობილი დილია.
+      for (const len of [6, 5]) {
+        const x = Number(digits.slice(0, len));
+        if (known.has(x) && inRange(x)) { out.add(x); break; }
+      }
     } else if (digits.length === 10 || digits.length === 12) {
       const half = digits.length / 2;
       const a = Number(digits.slice(0, half));
@@ -163,11 +175,17 @@ export type Tx = {
 
 export function cKind(purpose: string): CKind {
   const t = purpose.trim();
-  if (!t || !/[\p{L}]/u.test(t)) return "empty";
+  // ცარიელი ან მხოლოდ სასვენი ნიშნები. მხოლოდ ციფრები — „სხვა ტექსტი“.
+  if (!t || !/[\p{L}\d]/u.test(t)) return "empty";
   if (/სესხ/i.test(t)) return "loan";
   const plain = t.toLowerCase().replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
   if (/^(?:პირადი |თანხის |სხვადასხვა )?(?:გადა|გადმო|ჩა)?რიცხვა(?: თანხის)?$/.test(plain) || /^(?:transfer|payment|money transfer)$/.test(plain)) return "generic";
-  if (!/[\u10D0-\u10FF]/.test(t)) return "system";
+  // ქართული ასოს გარეშე და კოდირებული (/RFB/, /BNF/) ან ძირითადად დიდი ლათინური ასოებით — საერთაშორისო/სისტემური.
+  if (!/[\u10D0-\u10FF]/.test(t)) {
+    const upper = (t.match(/[A-Z]/g) ?? []).length;
+    const lower = (t.match(/[a-z]/g) ?? []).length;
+    if (t.includes("/") || upper > lower) return "system";
+  }
   return "other_text";
 }
 
