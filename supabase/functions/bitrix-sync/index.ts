@@ -9,10 +9,12 @@
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
-//   finish  → ტასკები; სია 19 „ჩარიცხვები“ (2025–2026) → bx_payments; სია 18 „განვადება“ (პირველი ტრანშის ტიპები) → bx_tranches
+//   finish  → ტასკები; სია 19 „ჩარიცხვები“ (2025–2026) → bx_payments; სია 18 „განვადება“ (პირველი ტრანშის ტიპები) → bx_tranches;
+//             პროდუქტების კატალოგი → bx_catalog და biograpi.ge-ის ბინების სია → site_apartments (ფასების გადამოწმება)
 //            (დღეში ერთხელ, მხოლოდ კითხვა)
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { CATALOG_SELECT, PRICE_PROJECTS, SITE_BACKEND, SITE_ORIGIN, catalogRow, pageFloorsAndBlocks, priceCheckDue, siteRows, type SiteBlock, type SiteFloor } from "../_shared/priceCheck.ts";
 import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
@@ -166,6 +168,10 @@ Deno.serve(async (req) => {
     if (action === "tranches") {
       const t0 = Date.now();
       return json(await syncTranches(db, () => Date.now() - t0 > BUDGET_MS, true));
+    }
+    if (action === "prices") {
+      const t0 = Date.now();
+      return json(await syncPriceCheck(db, () => Date.now() - t0 > BUDGET_MS, true));
     }
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
@@ -574,6 +580,10 @@ async function runSync(db: any, trigger: string, force: boolean) {
       const tr = await syncTranches(db, outOfTime, false);
       if (tr.count) st.stats.tranches = (st.stats.tranches ?? 0) + tr.count;
       if (!tr.done) { await save("partial", "განვადების გრაფიკი გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
+      // ფასების გადამოწმება: Bitrix-ის კატალოგი + biograpi.ge-ის ბინების სია — იგივე წესით (დღეში ერთხელ, შეცდომა არ აჩერებს).
+      const pc = await syncPriceCheck(db, outOfTime, false);
+      if (pc.count) st.stats.price_check = (st.stats.price_check ?? 0) + pc.count;
+      if (!pc.done) { await save("partial", "ფასების გადამოწმება გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
       // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
       persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
       // კვირაში ერთხელ: Bitrix-ში წაშლილი გარიგებების შემოწმება (იხ. phaseReconcile).
@@ -836,6 +846,109 @@ async function syncTranches(db: any, outOfTime: () => boolean, force: boolean): 
     ts.done_at = new Date().toISOString();
     await setState(db, "tranches", ts);
     return { done: true, count, error: ts.error };
+  }
+}
+
+/**
+ * ფასების გადამოწმება: 1) Bitrix-ის პროდუქტების კატალოგი → public.bx_catalog; 2) biograpi.ge-ის საჯარო ბინების სია
+ * (/api/apartment-catalogue) + სართულები/ბლოკები პროექტების გვერდებიდან → public.site_apartments.
+ * მხოლოდ კითხვა (Bitrix-იც და საიტიც); დღეში ერთხელ; კურსორი — sync_state 'price_check'.
+ * შეცდომა ინახება 'price_check'.error-ში და { done: true } ბრუნდება — სხვა სინქრონიზაცია არ ჩერდება.
+ */
+async function siteJson(url: string, init?: RequestInit): Promise<any> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "BiograpiReports/1.0 (+https://reports.biograpi.ge)" },
+  });
+  const t = await res.text();
+  if (!res.ok) throw new Error(`biograpi.ge ${res.status}: ${url.split("?")[0]}`);
+  try { return JSON.parse(t); } catch { throw new Error(`biograpi.ge: არავალიდური პასუხი ${url.split("?")[0]}`); }
+}
+const sitePage = (slug: string, include: string[] = []) =>
+  siteJson(`${SITE_BACKEND}/pages/show?slug=${encodeURIComponent(`{${slug}}`)}`, { method: "POST", body: JSON.stringify(include.length ? { include } : {}) });
+
+async function syncPriceCheck(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; count: number; skipped?: boolean; error?: string }> {
+  const ps = await getState(db, "price_check", { done_at: null, cursor: null, error: null, rows: null });
+  let count = 0;
+  try {
+    if (!ps.cursor) {
+      if (!force && !priceCheckDue(ps.done_at)) return { done: true, count: 0, skipped: true };
+      ps.cursor = { stage: "bitrix", start: 0, run_at: new Date().toISOString(), seen: 0 };
+    }
+    const cur = ps.cursor;
+    while (cur.stage === "bitrix") {
+      if (outOfTime()) { await setState(db, "price_check", ps); return { done: false, count }; }
+      const cmds: Record<string, string> = {};
+      for (let i = 0; i < 25; i++) cmds[`p${i}`] = cmd("crm.product.list", { order: { ID: "ASC" }, select: [...CATALOG_SELECT], start: cur.start + i * 50 });
+      const res = await bxBatch(cmds);
+      const rows: any[] = [];
+      let finished = false;
+      for (let i = 0; i < 25; i++) {
+        const page: any[] = Array.isArray(res[`p${i}`]) ? res[`p${i}`] : [];
+        for (const p of page) { const row = catalogRow(p, cur.run_at); if (row.id) rows.push(row); }
+        if (page.length < 50) { finished = true; break; }
+      }
+      const unique = dedupeBy(rows, (row) => row.id);
+      if (unique.length) await upsert(db, "bx_catalog", unique);
+      count += unique.length;
+      cur.seen += unique.length;
+      cur.start += 25 * 50;
+      if (finished) {
+        if (cur.seen > 0) {
+          const { error } = await db.from("bx_catalog").delete().lt("synced_at", cur.run_at);
+          if (error) throw new Error(`bx_catalog: ${error.message}`);
+        }
+        cur.bitrix_rows = cur.seen;
+        cur.stage = "site";
+      }
+      await setState(db, "price_check", ps);
+    }
+    if (cur.stage === "site") {
+      const catalogue = await siteJson(`${SITE_ORIGIN}/api/apartment-catalogue?all=1&locale=ka`);
+      const floors = new Map<number, SiteFloor>();
+      const blocks = new Map<number, SiteBlock>();
+      for (const p of Object.values(PRICE_PROJECTS)) {
+        if (!p.slug) continue;
+        const page = await sitePage(`${p.slug}/apartments`);
+        const fb = pageFloorsAndBlocks(page?.data ?? page);
+        for (const f of fb.floors) floors.set(f.id, f);
+        for (const b of fb.blocks) blocks.set(b.id, b);
+      }
+      // სართული, რომელიც პროექტის გვერდზე არ არის (მაგ. მოზაიკას grid გვერდი არ აქვს): თავისუფალი ბინის საკუთარი გვერდიდან.
+      const missing = (catalogue.apartments ?? []).filter((a: any) => a.status_id === 17 && a.floor_id != null && !floors.has(Number(a.floor_id)) && a.page_path);
+      const seenFloor = new Set<number>();
+      for (const a of missing.slice(0, 120)) {
+        if (seenFloor.has(Number(a.floor_id)) || outOfTime()) continue;
+        seenFloor.add(Number(a.floor_id));
+        try {
+          const page = await sitePage(a.page_path, ["floor", "floor.block"]);
+          const fl = (page?.data ?? page)?.resource?.floor;
+          if (fl?.id) {
+            floors.set(Number(fl.id), { id: Number(fl.id), block_id: Number(fl.block_id), number: fl.number == null ? null : String(fl.number) });
+            const bl = fl.block;
+            if (bl?.id && !blocks.has(Number(bl.id))) blocks.set(Number(bl.id), { id: Number(bl.id), project_id: Number(bl.project_id), code: bl.code ?? null, name: bl.name ?? null });
+          }
+        } catch (_) { /* ერთი გვერდის შეცდომა სხვას არ აჩერებს */ }
+      }
+      const rows = dedupeBy(siteRows(catalogue, floors, blocks, cur.run_at), (row) => row.id);
+      if (!rows.length) throw new Error("biograpi.ge: ბინების სია ცარიელია");
+      await upsert(db, "site_apartments", rows);
+      const { error } = await db.from("site_apartments").delete().lt("synced_at", cur.run_at);
+      if (error) throw new Error(`site_apartments: ${error.message}`);
+      count += rows.length;
+      ps.rows = { bitrix: cur.bitrix_rows ?? null, site: rows.length };
+    }
+    ps.done_at = new Date().toISOString();
+    ps.cursor = null;
+    ps.error = null;
+    await setState(db, "price_check", ps);
+    return { done: true, count };
+  } catch (e) {
+    ps.error = safeMsg(e);
+    ps.cursor = null;
+    ps.done_at = new Date().toISOString();
+    await setState(db, "price_check", ps);
+    return { done: true, count, error: ps.error };
   }
 }
 
