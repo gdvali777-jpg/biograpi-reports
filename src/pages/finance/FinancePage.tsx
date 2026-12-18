@@ -7,16 +7,18 @@ import { api } from "../../lib/api";
 import { go } from "../../router";
 import { ChartTip, SERIES, axisProps } from "../sales/common";
 import { OverdueTranchesReport } from "./OverdueTranches";
+import { PriceCheckReport } from "./PriceCheck";
 import {
   BANK_LABEL, DEFAULT_FILTERS, FINANCE_YEAR, MONTHS_KA, MONTHS_SHORT_KA, amountOf, bList, buildReport, dateKa, lastDataMonth, money,
   amount2, count, currentFinanceMonth, monthLabel, parseRows, pct, pctText, prepare, round2,
   type BSort, type BankFilter, type Currency, type Filters, type Prepared,
 } from "../../lib/financePayments";
 
-type Tab = "payments" | "overdue";
+type Tab = "payments" | "overdue" | "prices";
 const TABS: [Tab, string, ReportKey][] = [
   ["payments", "ჩარიცხვები: დილი დანიშნულებაში", "finance_payments"],
   ["overdue", "ვადაგადაცილებული პირველი ტრანშები", "finance_overdue_tranches"],
+  ["prices", "ფასების გადამოწმება", "finance_price_check"],
 ];
 
 export function FinancePage({ tab }: { tab: string }) {
@@ -38,6 +40,7 @@ export function FinancePage({ tab }: { tab: string }) {
       )}
       {t === "payments" && allowed.has("payments") && <PaymentsReport />}
       {t === "overdue" && allowed.has("overdue") && <OverdueTranchesReport />}
+      {t === "prices" && allowed.has("prices") && <PriceCheckReport />}
     </>
   );
 }

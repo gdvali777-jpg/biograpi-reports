@@ -25,6 +25,7 @@ import { demoContactDeals } from "./contactDealsDemo";
 import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLeadsReport } from "./coldLeads";
 import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./financePayments";
 import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
+import { demoPriceCheckPayload, type PriceCheckPayload } from "./priceCheck";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -330,6 +331,15 @@ export const api = {
     return { as_of: String(out.as_of ?? asOf ?? ""), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
   },
 
+  /** ფინანსები: ფასების გადამოწმება (biograpi.ge ↔ Bitrix-ის კატალოგი). RPC ამოწმებს has_module('finance') + has_report('finance_price_check'). */
+  async financePriceCheck(): Promise<PriceCheckPayload> {
+    if (isDemo) return demoPriceCheckPayload();
+    const { data, error } = await sb().rpc("finance_price_check");
+    if (error) throw new Error(error.message);
+    const out = (data ?? {}) as Partial<PriceCheckPayload>;
+    return { synced_at: out.synced_at ?? null, blocks: out.blocks ?? {}, rows: Array.isArray(out.rows) ? out.rows : [] };
+  },
+
   invalidate() { cache = null; void idbClear(); },
 
   /** ბოლო წარმატებული სინქრონიზაციის დრო (ყველა აქტიური მომხმარებლისთვის). RPC თუ ჯერ არ არის — null. */
@@ -386,7 +396,7 @@ export const api = {
   deleteUser: (user_id: string) => (isDemo ? demoOk() : fn("admin-users", { action: "delete", user_id })),
 
   // ---------------- sync (admin)
-  sync: (action: "run" | "reset" | "remap" | "test" | "schedule", extra: Record<string, unknown> = {}) => {
+  sync: (action: "run" | "reset" | "remap" | "test" | "schedule" | "prices", extra: Record<string, unknown> = {}) => {
     cache = null;
     if (action === "run" || action === "reset" || action === "remap") api.invalidate();
     return isDemo ? demoOk({ done: true, stats: { deals: 0 } }) : fn("bitrix-sync", { action, ...extra });
