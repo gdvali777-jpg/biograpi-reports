@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCampaigns, NO_CAMPAIGN } from "./marketingAggregate";
+import { buildCampaigns, contractSoldSplit, NO_CAMPAIGN } from "./marketingAggregate";
 import { emptyMarketingDeal } from "./marketingDeals";
 
 const d = emptyMarketingDeal;
@@ -32,5 +32,23 @@ describe("კამპანიის ძაბრი", () => {
   it("ადსეტის და რეკლამის დონე", () => {
     expect(buildCampaigns(created, [], "adset").filter((r) => !r.none).map((r) => `${r.campaign}/${r.name}:${r.leads}`).sort()).toEqual(["Hisni Dec/Broad:1", "Hisni Dec/Lookalike:2", "google-brand/(ადსეტი უცნობია):1"].sort());
     expect(buildCampaigns(created, [], "ad").filter((r) => r.campaign === "Hisni Dec")).toHaveLength(3);
+  });
+
+  it("„აქტიური“: უცნობია — null; ცნობილია — ითვლება და ლიდი→აქტიური", () => {
+    expect(buildCampaigns(created, contract)[0].active).toBeNull();
+    const withActive = created.map((deal) => ({ ...deal, is_active: deal.deal_id <= 3 }));
+    const hisni = buildCampaigns(withActive, contract)[0];
+    expect(hisni.active).toBe(3);
+    expect(hisni.leadToActive).toBe(1);
+  });
+
+  it("ხელშეკრულებით გაყიდული: ამ პერიოდის ლიდებიდან და ძველიდან", () => {
+    const rows = [
+      d(1, { is_sold: true, date_create_tbilisi: "2026-12-03" }),
+      d(2, { is_sold: true, date_create_tbilisi: "2026-10-20" }),
+      d(3, { is_sold: true, date_create_tbilisi: null }),
+      d(4, { is_lost: true, date_create_tbilisi: "2026-12-05" }),
+    ];
+    expect(contractSoldSplit(rows, "2026-12-01", "2026-12-31")).toEqual({ fresh: 1, older: 2 });
   });
 });

@@ -6,6 +6,7 @@ import { Alert, sortRows, type SortState } from "../../components/ui";
 import { api } from "../../lib/api";
 import {
   buildCampaigns,
+  contractSoldSplit,
   buildChannels,
   type CampaignLevel,
   type CampaignLine,
@@ -98,7 +99,9 @@ function AnalyticsBody() {
       api.marketingDeals(prev.from, prev.to, "created"),
       api.marketingDeals(prev.from, prev.to, "contract"),
       api.marketingDemographics(range.from, range.to, "created"),
-    ]).then(([created, contract, prevCreated, prevContract, demographics]) => {
+      api.marketingEverActive(range.from, range.to),
+    ]).then(([createdRaw, contract, prevCreated, prevContract, demographics, everActive]) => {
+      const created = everActive ? createdRaw.map((deal) => ({ ...deal, is_active: everActive.has(deal.deal_id) })) : createdRaw;
       if (id !== request.current) return;
       setPack({
         loading: false,
@@ -309,14 +312,18 @@ function CampaignFunnel({ created, contract }: { created: readonly MarketingDeal
   const campaigns = lines.filter((line) => !line.none);
   const none = lines.find((line) => line.none);
   const rows = sortRows(campaigns, sort, (row, key) => row[key as keyof CampaignLine]);
-  const total = lines.reduce((sum, line) => ({ leads: sum.leads + line.leads, booked: sum.booked + line.booked, cohortSold: sum.cohortSold + line.cohortSold, contractSold: sum.contractSold + line.contractSold }), { leads: 0, booked: 0, cohortSold: 0, contractSold: 0 });
+  const total = lines.reduce((sum, line) => ({ leads: sum.leads + line.leads, active: sum.active + (line.active ?? 0), booked: sum.booked + line.booked, cohortSold: sum.cohortSold + line.cohortSold, contractSold: sum.contractSold + line.contractSold }), { leads: 0, active: 0, booked: 0, cohortSold: 0, contractSold: 0 });
+  const showActive = lines.some((line) => line.active !== null);
+  const cols = showActive ? 13 : 11;
   const row = (line: CampaignLine) => (
     <tr key={line.key} className={line.none ? "mkt-sub" : ""}>
       <td title={line.name}>{line.name}{level !== "campaign" && !line.none && <div className="small muted">{line.campaign}</div>}</td>
       <td>{line.none ? "—" : line.platform}</td>
       <td className="r">{fmtNum(line.leads)}</td>
+      {showActive && <td className="r">{line.active === null ? "—" : fmtNum(line.active)}</td>}
       <td className="r">{fmtNum(line.booked)}</td>
       <td className="r">{fmtNum(line.cohortSold)}</td>
+      {showActive && <td className="r">{fmtPct(line.leadToActive)}</td>}
       <td className="r">{fmtPct(line.leadToBooked)}</td>
       <td className="r">{fmtPct(line.bookedToSold)}</td>
       <td className="r"><b>{fmtPct(line.leadToSold)}</b></td>
@@ -335,7 +342,7 @@ function CampaignFunnel({ created, contract }: { created: readonly MarketingDeal
           ))}
         </div>
       </div>
-      <p className="sub">ლიდი, ჯავშანი და გაყიდვა — ამ პერიოდში შექმნილი ლიდებიდან (კოჰორტა). „ხელშეკრულებით“ — ხელშეკრულების თარიღით, ლიდებზე არ იყოფა. როგორ წავიკითხოთ: დაბალი ლიდი→ჯავშანი და მაღალი წაგება/Trash — არასწორი აუდიტორია; კარგი ლიდი→ჯავშანი, მაგრამ დაბალი ჯავშანი→გაყიდვა — შეთავაზება ან დამუშავება; ცოტა ლიდი და მაღალი ლიდი→გაყიდვა — ბიუჯეტის გაზრდის კანდიდატი.</p>
+      <p className="sub">ლიდი, ჯავშანი და გაყიდვა — ამ პერიოდში შექმნილი ლიდებიდან (კოჰორტა). „ხელშეკრულებით“ — ხელშეკრულების თარიღით, ლიდებზე არ იყოფა. „ოდესმე აქტიური“ — მიაღწია „აქტიურ მოლაპარაკებას“ ან შემდეგ ეტაპს. როგორ წავიკითხოთ: დაბალი ლიდი→აქტიური ან ლიდი→ჯავშანი და მაღალი წაგება/Trash — არასწორი აუდიტორია; კარგი ლიდი→ჯავშანი, მაგრამ დაბალი ჯავშანი→გაყიდვა — შეთავაზება ან დამუშავება; ცოტა ლიდი და მაღალი ლიდი→გაყიდვა — ბიუჯეტის გაზრდის კანდიდატი.</p>
       <ScrollTable label="კამპანიის ძაბრი, ჰორიზონტალურად იწევა">
         <table className="t mkt-table">
           <thead>
@@ -343,8 +350,10 @@ function CampaignFunnel({ created, contract }: { created: readonly MarketingDeal
               <MktSortTh k="name" label={CAMPAIGN_LEVELS.find(([key]) => key === level)?.[1] ?? "კამპანია"} sort={sort} setSort={setSort} />
               <MktSortTh k="platform" label="არხი" sort={sort} setSort={setSort} />
               <MktSortTh k="leads" label="ლიდი" sort={sort} setSort={setSort} right />
+              {showActive && <MktSortTh k="active" label="ოდესმე აქტიური" sort={sort} setSort={setSort} right />}
               <MktSortTh k="booked" label="ოდესმე დაჯავშნილი" sort={sort} setSort={setSort} right />
               <MktSortTh k="cohortSold" label="გაყიდული (კოჰორტა)" sort={sort} setSort={setSort} right />
+              {showActive && <MktSortTh k="leadToActive" label="ლიდი→აქტიური" sort={sort} setSort={setSort} right />}
               <MktSortTh k="leadToBooked" label="ლიდი→ჯავშანი" sort={sort} setSort={setSort} right />
               <MktSortTh k="bookedToSold" label="ჯავშანი→გაყიდვა" sort={sort} setSort={setSort} right />
               <MktSortTh k="leadToSold" label="ლიდი→გაყიდვა" sort={sort} setSort={setSort} right />
@@ -356,15 +365,17 @@ function CampaignFunnel({ created, contract }: { created: readonly MarketingDeal
           <tbody>
             {rows.map(row)}
             {none && row(none)}
-            {!lines.length && <tr><td colSpan={11} className="empty">ამ პერიოდში ლიდი არ არის</td></tr>}
+            {!lines.length && <tr><td colSpan={cols} className="empty">ამ პერიოდში ლიდი არ არის</td></tr>}
           </tbody>
           {lines.length > 0 && (
             <tfoot>
               <tr>
                 <td><b>ჯამი</b></td><td />
                 <td className="r"><b>{fmtNum(total.leads)}</b></td>
+                {showActive && <td className="r"><b>{fmtNum(total.active)}</b></td>}
                 <td className="r"><b>{fmtNum(total.booked)}</b></td>
                 <td className="r"><b>{fmtNum(total.cohortSold)}</b></td>
+                {showActive && <td className="r">{fmtPct(total.leads ? total.active / total.leads : null)}</td>}
                 <td className="r">{fmtPct(total.leads ? total.booked / total.leads : null)}</td>
                 <td className="r">{fmtPct(total.booked ? total.cohortSold / total.booked : null)}</td>
                 <td className="r"><b>{fmtPct(total.leads ? total.cohortSold / total.leads : null)}</b></td>
@@ -467,6 +478,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   const contractSold = useMemo(() => countStatus(contract).sold, [contract]);
   const prevContractSold = useMemo(() => countStatus(prevContract).sold, [prevContract]);
   const contractRevenue = useMemo(() => countStatus(contract).revenue, [contract]);
+  const contractSplit = useMemo(() => contractSoldSplit(contract, pack.from, pack.to), [contract, pack.from, pack.to]);
   const channels = useMemo(() => buildChannels(created, contract), [created, contract]);
   const channelSum = useMemo(() => sumChannelLines(channels), [channels]);
   const funnel = useMemo(() => buildFunnel(created, contract), [created, contract]);
@@ -487,7 +499,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
       { label: "ლიდი", value: fmtNum(totals.leads), foot: <Foot parts={[compare ? <span className="muted">წინა {fmtNum(prevTotals.leads)}</span> : null, delta(totals.leads, prevTotals.leads, compare)]} /> },
       { label: "ოდესმე დაჯავშნილი", value: fmtNum(totals.booked), foot: <Foot parts={[<>ახლა ჯავშანზე {fmtNum(totals.currentlyBooked)}</>, delta(totals.booked, prevTotals.booked, compare)]} /> },
       { label: "გაყიდული (კოჰორტა)", value: fmtNum(totals.sold), foot: <Foot parts={[<>ლიდი→გაყიდვა {fmtPct(leadToSold)}</>, delta(totals.sold, prevTotals.sold, compare)]} /> },
-      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <Foot parts={[delta(contractSold, prevContractSold, compare), "ლიდებზე არ იყოფა"]} /> },
+      { label: "გაყიდული ხელშეკრულებით", value: fmtNum(contractSold), foot: <Foot parts={[delta(contractSold, prevContractSold, compare), `მათ შორის ამ პერიოდის ლიდებიდან ${fmtNum(contractSplit.fresh)}, ძველიდან ${fmtNum(contractSplit.older)}`]} /> },
       { label: "ლიდი → ჯავშანი", value: fmtPct(totals.leads ? totals.booked / totals.leads : null), foot: "კოჰორტა, შექმნის თარიღი" },
       { label: "წაგებული", value: fmtNum(totals.lost), foot: <>მომლოდინის გარეშე · ნაგავი {fmtNum(totals.trash)}</> },
       { label: "მომლოდინე", value: fmtNum(totals.waitlist), foot: "ცალკე სტატუსი, წაგებულში არ შედის" },
@@ -642,7 +654,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
             ))}
           </div>
           <p className="mkt-note">ყველაზე დიდი ვარდნა: {funnel.dropToBooked >= funnel.dropToSold ? `ლიდი → ოდესმე დაჯავშნილი, ${fmtNum(funnel.dropToBooked)} გარიგება` : `ოდესმე დაჯავშნილი → გაყიდული, ${fmtNum(funnel.dropToSold)} გარიგება`}.</p>
-          <p className="mkt-note">ხელშეკრულების თარიღით გაყიდული: {fmtNum(funnel.contractSold)}. ეს სხვა პოპულაციაა და {fmtNum(funnel.leads)} ლიდზე არ იყოფა.</p>
+          <p className="mkt-note">ხელშეკრულების თარიღით გაყიდული: {fmtNum(funnel.contractSold)} (მათ შორის ამ პერიოდის ლიდებიდან {fmtNum(contractSplit.fresh)}, ძველი ლიდებიდან {fmtNum(contractSplit.older)}). ძაბრი მხოლოდ ამ პერიოდში შექმნილ ლიდებს ითვლის, ამიტომ აქ {fmtNum(funnel.cohortSold)} ჩანს.</p>
         </section>
         <section className="card">
           <h3>სტატუსები</h3>
