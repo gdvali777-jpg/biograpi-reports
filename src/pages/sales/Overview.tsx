@@ -38,7 +38,7 @@ function SortHead<K extends string>({ k, label, sort, defaults, onSort, right }:
 }
 
 export function Overview() {
-  const { deals, sales, booked, cancels, cal } = useSales();
+  const { deals, sales, booked, bookedTrash, cancels, cal } = useSales();
   const [sourceSort, setSourceSort] = useState(DEFAULT_SOURCE_SORT);
   const [respSort, setRespSort] = useState(DEFAULT_RESP_SORT);
   const f = funnel(deals);
@@ -81,7 +81,7 @@ export function Overview() {
       <div className="grid g4">
         <Kpi label="ახალი გარიგებები (ლიდები)" value={fmtNum(f.leads)} foot="შექმნილი შერჩეულ პერიოდში" />
         <Kpi label="აქტიურ ეტაპამდე მისული" value={fmtNum(f.active)} foot={`${fmtPct(pct(f.active, f.leads))} ამ ლიდებიდან`} />
-        <Kpi label="დაჯავშნილი" value={fmtNum(booked.length)} foot={`დაჯავშნის თარიღით (ბეს შეთანხმება და შემდეგ) · გაყიდვა/ლიდი ${fmtPct(pct(sales.length, f.leads))}`} />
+        <Kpi label="დაჯავშნილი" value={fmtNum(booked.length)} foot={`დაჯავშნის თარიღით (ბეს შეთანხმება და შემდეგ) · გაყიდვა/ლიდი ${fmtPct(pct(sales.length, f.leads))}${bookedTrash ? ` · Trash-ის გამო არ ჩაითვალა: ${bookedTrash}` : ""}`} />
         <Kpi label="გაუქმებული ხელშეკრულებები" value={fmtNum(cancels.length)} foot="გაუქმების თარიღით შერჩეულ პერიოდში" />
       </div>
 

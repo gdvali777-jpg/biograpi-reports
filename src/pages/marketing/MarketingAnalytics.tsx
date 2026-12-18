@@ -103,7 +103,8 @@ function AnalyticsBody() {
       api.marketingDemographics(range.from, range.to, "created"),
       api.marketingEverActive(range.from, range.to),
     ]).then(([createdRaw, contract, prevCreated, prevContract, demographics, everActive]) => {
-      const created = everActive ? createdRaw.map((deal) => ({ ...deal, is_active: everActive.has(deal.deal_id) })) : createdRaw;
+      // Trash-ში მყოფი „ოდესმე აქტიურად“ არ ითვლება (GD 18.12.2026).
+      const created = everActive ? createdRaw.map((deal) => ({ ...deal, is_active: everActive.has(deal.deal_id) && !deal.is_trash })) : createdRaw;
       if (id !== request.current) return;
       setPack({
         loading: false,
@@ -484,6 +485,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
   const channels = useMemo(() => buildChannels(created, contract), [created, contract]);
   const channelSum = useMemo(() => sumChannelLines(channels), [channels]);
   const funnel = useMemo(() => buildFunnel(created, contract), [created, contract]);
+  const trashBooked = useMemo(() => created.filter((deal) => deal.trash_was_booked).length, [created]);
   const products = useMemo(() => buildProducts(created, contract), [created, contract]);
   const refusal = useMemo(() => buildRefusal(created, stages), [created, stages]);
   const life = useMemo(() => buildLifecycle(created), [created]);
@@ -655,6 +657,7 @@ function AnalyticsTabs({ tab, pack, stages, grain, compare }: { tab: AnalyticsTa
               </div>
             ))}
           </div>
+          {trashBooked > 0 && <p className="mkt-note">Trash-ის გამო არ ჩაითვალა „ოდესმე დაჯავშნილში“: {fmtNum(trashBooked)} გარიგება (ახლა Trash-შია, ლიდებში რჩება).</p>}
           <p className="mkt-note">ყველაზე დიდი ვარდნა: {funnel.dropToBooked >= funnel.dropToSold ? `ლიდი → ოდესმე დაჯავშნილი, ${fmtNum(funnel.dropToBooked)} გარიგება` : `ოდესმე დაჯავშნილი → გაყიდული, ${fmtNum(funnel.dropToSold)} გარიგება`}.</p>
           <p className="mkt-note">ხელშეკრულების თარიღით გაყიდული: {fmtNum(funnel.contractSold)} (მათ შორის ამ პერიოდის ლიდებიდან {fmtNum(contractSplit.fresh)}, ძველი ლიდებიდან {fmtNum(contractSplit.older)}). ძაბრი მხოლოდ ამ პერიოდში შექმნილ ლიდებს ითვლის, ამიტომ აქ {fmtNum(funnel.cohortSold)} ჩანს.</p>
         </section>

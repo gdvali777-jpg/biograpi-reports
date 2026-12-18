@@ -39,8 +39,11 @@ export type MarketingDeal = {
   /** ოდესმე „აქტიურ მოლაპარაკებაზე“ ან შემდეგ (marketing_ever_active). `undefined` — ჯერ არ ვიცით. */
   is_active?: boolean;
   is_sold: boolean;
+  /** ოდესმე დაჯავშნილი. Trash-ში მყოფისთვის false (GD 18.12.2026) — იხ. trash_was_booked. */
   is_booked: boolean;
   is_currently_booked: boolean;
+  /** ახლა Trash-შია, მაგრამ ოდესმე დაჯავშნილი იყო — „Trash-ის გამო არ ჩაითვალა“ ქვეხაზისთვის. */
+  trash_was_booked?: boolean;
   booked_at: string | null;
   is_lost: boolean;
   /** `undefined` — ძველი RPC ამ სვეტს არ აბრუნებს. */
@@ -126,7 +129,8 @@ export function normalizeMarketingDeal(row: Record<string, unknown>): MarketingD
     meta_adset_name: text(row.meta_adset_name),
     meta_ad_name: text(row.meta_ad_name),
     is_sold: flag(row.is_sold),
-    is_booked: flag(row.is_booked),
+    is_booked: flag(row.is_booked) && !flag(row.is_trash),
+    trash_was_booked: flag(row.is_booked) && flag(row.is_trash),
     is_currently_booked: flag(row.is_currently_booked),
     booked_at: text(row.booked_at),
     is_lost: flag(row.is_lost),

@@ -26,6 +26,7 @@ import { createdSalesDeals, isSalesPipelineDeal } from "../../lib/salesPipeline"
 import { isContractSale, openCloseDate } from "../../lib/monthClose";
 import { localDay } from "../../lib/format";
 import { SourceMultiSelect } from "../../components/SourceMultiSelect";
+import { isTrashStage } from "../../lib/trash";
 
 const SALES_PERIOD_EXTRAS = [
   { value: "month", label: "მიმდინარე თვე" },
@@ -110,7 +111,10 @@ function SalesWorkspace({ tab }: { tab: string }) {
   // თვის დახურვა (17.12.2026): ხელშეკრულების თარიღის თვე M ითვლება ეტაპით M+1-ის 7 რიცხვის ბოლოს; მიმდინარე თვე — ამჟამინდელით.
   const sales = useMemo(() => base.filter((d) => inRange(d.contract_date) && isContractSale(d)), [base, from, to]);
   // დაჯავშნილი — დაჯავშნის (ბეს შეთანხმება და შემდეგ) პირველი თარიღით, შექმნის თარიღისგან დამოუკიდებლად.
-  const booked = useMemo(() => base.filter((d) => isSalesPipelineDeal(d) && d.bookedAt !== null && inRange(localDay(d.bookedAt))), [base, from, to]);
+  // დაჯავშნილი — ჯავშნის თარიღით; Trash-ში მყოფი არ ითვლება (bookedTrash — ქვეხაზისთვის).
+  const bookedAll = useMemo(() => base.filter((d) => isSalesPipelineDeal(d) && d.bookedAt !== null && inRange(localDay(d.bookedAt))), [base, from, to]);
+  const booked = useMemo(() => bookedAll.filter((d) => !isTrashStage(d.stage_id)), [bookedAll]);
+  const bookedTrash = bookedAll.length - booked.length;
   const closeOpen = openCloseDate(to);
   const cancels = useMemo(() => base.filter((d) => isCancelDeal(d) && inRange(d.contract_cancel_date)), [base, from, to]);
   const changes = useMemo(() => base.filter((d) => isChangeDeal(d) && inRange(d.change_date || d.contract_date)), [base, from, to]);
@@ -158,7 +162,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
   const anyFilter = project || resp || sources.length > 0 || channel || grp;
 
   return (
-    <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, booked, cancels, changes, from, to, openDeal: setDealId }}>
+    <SalesContext.Provider value={{ data: loaded, cal, all: scoped, base, deals, sales, booked, bookedTrash, cancels, changes, from, to, openDeal: setDealId }}>
       <div className="page-head">
         <div>
           <h1>გაყიდვები</h1>

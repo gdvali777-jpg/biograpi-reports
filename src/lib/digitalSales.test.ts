@@ -98,11 +98,12 @@ describe("რეჟიმი A / B და KPI", () => {
     const b = buildKpis(sample, "B");
     expect(a.cDig).toBe(5);
     expect(a.cTotal).toBe(8);
+    // deal 2 Trash-შია (21): C-ში რჩება, D/F/H-დან ამოვარდა (GD 18.12.2026)
     expect(a.f).toBe(2);
-    expect(b.f).toBe(2);
+    expect(b.f).toBe(1);
     expect(a.h).toBe(2);
     expect(b.h).toBe(1);
-    expect(a.d).toBe(4);
+    expect(a.d).toBe(3);
     expect(b.d).toBe(1);
     expect(a.jDig).toBe(1);
     expect(a.jTotal).toBe(2);
@@ -116,7 +117,7 @@ describe("რეჟიმი A / B და KPI", () => {
     expect(all.jDig).toBe(2);
     expect(all.jDigital).toBe(1);
     expect(all.jShare).toBeCloseTo(0.5);
-    expect(all.d).toBe(4);
+    expect(all.d).toBe(3); // Trash (deal 2) D-ში აღარ ითვლება
     expect(buildKpis(sample, "A", "digital")).toEqual(buildKpis(sample, "A"));
     expect(funnelChart(sample, "A", "source", "all")[0].value).toBe(8);
     expect(funnelChart(sample, "A", "source", "digital")[0].value).toBe(5);
@@ -211,9 +212,9 @@ describe("ცხრილის ბლოკები", () => {
 describe("ოთხი ჩარტი", () => {
   it("ძაბრი ცარიელ და ნულოვან წინა საფეხურზე არ იყოფა", () => {
     const steps = funnelChart(sample, "A", "source");
-    expect(steps.map((step) => step.value)).toEqual([5, 4, 2, 2, 1]);
+    expect(steps.map((step) => step.value)).toEqual([5, 3, 2, 2, 1]); // Trash (deal 2) D-დან ამოვარდა
     expect(steps[0].pctOfPrev).toBeNull();
-    expect(steps[1].pctOfPrev).toBeCloseTo(4 / 5);
+    expect(steps[1].pctOfPrev).toBeCloseTo(3 / 5);
     const empty = funnelChart([], "B");
     expect(empty.every((step) => step.value === 0)).toBe(true);
     expect(empty[1].pctOfPrev).toBeNull();

@@ -4,6 +4,7 @@
 
 import { canSeeModule, canSeeReport, isProtectedSuperAdmin, normalizeRole, REPORT_MODULE, type AccessProfile } from "./domain";
 import { MULTI_PROJECT, NO_PROJECT, normalizeProject } from "./brand";
+import { isTrashStage } from "./trash";
 import { EARLIEST_DATA_MONTH, currentMonthKey, georgianMonthLabel, listMonthKeys } from "./monthPicker";
 
 export const DIGITAL_SALES_REPORT = "digital_sales" as const;
@@ -722,9 +723,32 @@ function emptyCounts(): Counts {
   return { c: 0, d: 0, f: 0, h: 0, j: 0 };
 }
 
-function modeOn(deal: DigitalDeal, mode: DigitalMode): { d: boolean; f: boolean; h: boolean } {
+/** Trash-ში მყოფი გარიგება (გაყინვის / მიმდინარე ეტაპით) D / F / H-ში არ ითვლება; C-ში და ჯანქის ბლოკში რჩება. */
+export function isTrashDeal(deal: DigitalDeal): boolean {
+  return isTrashStage(deal.junk_stage) || isTrashStage(deal.stage_id_at_cutoff);
+}
+
+function rawModeOn(deal: DigitalDeal, mode: DigitalMode): { d: boolean; f: boolean; h: boolean } {
   if (mode === "B") return { d: deal.in_d_b, f: deal.in_f_b, h: deal.in_h_b };
   return { d: deal.in_d_a, f: deal.in_f_a, h: deal.in_h_a };
+}
+
+function modeOn(deal: DigitalDeal, mode: DigitalMode): { d: boolean; f: boolean; h: boolean } {
+  if (isTrashDeal(deal)) return { d: false, f: false, h: false };
+  return rawModeOn(deal, mode);
+}
+
+/** რამდენი Trash გარიგება ამოვარდა D / F / H-დან (ქვეხაზისთვის „Trash-ის გამო არ ჩაითვალა“). */
+export function trashDropped(deals: readonly DigitalDeal[], mode: DigitalMode, scope: DigitalScope = "all"): { d: number; f: number; h: number } {
+  const out = { d: 0, f: 0, h: 0 };
+  for (const deal of deals) {
+    if (!isTrashDeal(deal) || !inScope(deal, scope)) continue;
+    const on = rawModeOn(deal, mode);
+    if (on.d) out.d += 1;
+    if (on.f) out.f += 1;
+    if (on.h) out.h += 1;
+  }
+  return out;
 }
 
 function addCounts(target: Counts, deal: DigitalDeal, mode: DigitalMode) {
