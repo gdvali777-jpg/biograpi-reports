@@ -3,6 +3,7 @@
 // თუ გარიგებას class_source / class_info უკვე აქვს (RPC), ის სჭარბობს.
 
 import { canSeeModule, canSeeReport, isProtectedSuperAdmin, normalizeRole, REPORT_MODULE, type AccessProfile } from "./domain";
+import { MULTI_PROJECT, NO_PROJECT, normalizeProject } from "./brand";
 import { EARLIEST_DATA_MONTH, currentMonthKey, georgianMonthLabel, listMonthKeys } from "./monthPicker";
 
 export const DIGITAL_SALES_REPORT = "digital_sales" as const;
@@ -838,6 +839,89 @@ function buildCut(deals: readonly DigitalDeal[], mode: DigitalMode, cut: Cut, su
     ...other.map((group) => metricRow(`o:${group.name}`, group.name, "row", "other", group.counts)),
     metricRow("total", "სრული ჯამი", "total", "all", totalCounts),
   ];
+}
+
+// ------------------------------------------------------------------ პროექტები: დიჯიტალი / არა-დიჯიტალი
+
+export type SplitStage = "c" | "h" | "j";
+export const SPLIT_STAGE_LABEL: Record<SplitStage, string> = { c: "ლიდები (C)", h: "ჯავშანი (H)", j: "ხელშეკრულება (J)" };
+export const ALL_PROJECT_LABEL = "All project (ყველა პროექტი)";
+export type SplitCounts = { digital: number; nonDigital: number; other: number };
+export type ProjectSplitRow = {
+  project: string;
+  /** „All project“, პროექტის გარეშე ან რამდენიმე პროექტი — ცხრილის ბოლოში, ნაცრისფრად. */
+  generic: boolean;
+  total: number;
+  source: SplitCounts;
+  info: SplitCounts;
+};
+
+/** პროექტი ჭრილისთვის: brand.ts-ის ნორმალიზება; „ALL PROJECT“ ცალკე ჯგუფია, არა „პროექტის გარეშე“. */
+export function splitProjectOf(deal: DigitalDeal): { project: string; generic: boolean } {
+  const project = normalizeProject(deal.project_raw);
+  if (project === NO_PROJECT && /\bALL\s+PROJECTS?\b/i.test(deal.project_raw ?? "")) return { project: ALL_PROJECT_LABEL, generic: true };
+  return { project, generic: project === NO_PROJECT || project === MULTI_PROJECT };
+}
+
+function stageOn(deal: DigitalDeal, mode: DigitalMode, stage: SplitStage): boolean {
+  if (stage === "c") return deal.in_c;
+  if (stage === "j") return deal.in_j;
+  return modeOn(deal, mode).h;
+}
+
+function addSplit(target: SplitCounts, cls: DigitalClass) {
+  if (cls === "digital") target.digital += 1;
+  else if (cls === "non_digital") target.nonDigital += 1;
+  else target.other += 1;
+}
+
+/**
+ * თითო პროექტზე: რამდენი გარიგება (არჩეულ ეტაპზე) არის დიჯიტალი / არა-დიჯიტალი წყაროთი და არხით.
+ * other = გამორიცხული ან უცნობი (არხის ჭრილში — ძირითადად ცარიელი „რა არხით გაიგო“).
+ * დალაგება: ჯერ ნამდვილი პროექტები რაოდენობით, ბოლოს All project / პროექტის გარეშე / რამდენიმე პროექტი.
+ */
+export function projectSplit(deals: readonly DigitalDeal[], mode: DigitalMode, stage: SplitStage): ProjectSplitRow[] {
+  const map = new Map<string, ProjectSplitRow>();
+  for (const deal of deals) {
+    if (!stageOn(deal, mode, stage)) continue;
+    const { project, generic } = splitProjectOf(deal);
+    let row = map.get(project);
+    if (!row) {
+      row = { project, generic, total: 0, source: { digital: 0, nonDigital: 0, other: 0 }, info: { digital: 0, nonDigital: 0, other: 0 } };
+      map.set(project, row);
+    }
+    row.total += 1;
+    addSplit(row.source, classSourceOf(deal));
+    addSplit(row.info, classInfoOf(deal));
+  }
+  const rank = (row: ProjectSplitRow) => (!row.generic ? 0 : row.project === ALL_PROJECT_LABEL ? 1 : row.project === MULTI_PROJECT ? 2 : 3);
+  return [...map.values()].sort((a, b) => rank(a) - rank(b) || b.total - a.total || a.project.localeCompare(b.project, "ka"));
+}
+
+/** დიჯიტალის წილი ცნობილ კლასიფიკაციაში: digital / (digital + nonDigital). უცნობი მნიშვნელში არ შედის. */
+export function digitalShare(c: SplitCounts): number | null {
+  return ratio(c.digital, c.digital + c.nonDigital);
+}
+
+export function splitTotals(rows: readonly ProjectSplitRow[]): { total: number; source: SplitCounts; info: SplitCounts } {
+  const sum = (key: "source" | "info") => rows.reduce((acc, row) => ({
+    digital: acc.digital + row[key].digital, nonDigital: acc.nonDigital + row[key].nonDigital, other: acc.other + row[key].other,
+  }), { digital: 0, nonDigital: 0, other: 0 });
+  return { total: rows.reduce((s, row) => s + row.total, 0), source: sum("source"), info: sum("info") };
+}
+
+/** მოკლე დასკვნა: საერთო წილი და ყველაზე მაღალი / დაბალი წილის პროექტი (მინიმუმ minN გარიგებით). */
+export function splitInsight(rows: readonly ProjectSplitRow[], cut: "source" | "info", minN = 5): { share: number | null; top: { project: string; share: number; n: number } | null; bottom: { project: string; share: number; n: number } | null } {
+  const totals = splitTotals(rows);
+  const ranked = rows
+    .filter((row) => !row.generic && row[cut].digital + row[cut].nonDigital >= minN)
+    .map((row) => ({ project: row.project, share: digitalShare(row[cut]) ?? 0, n: row[cut].digital + row[cut].nonDigital }))
+    .sort((a, b) => b.share - a.share || b.n - a.n);
+  return {
+    share: digitalShare(totals[cut]),
+    top: ranked[0] ?? null,
+    bottom: ranked.length > 1 ? ranked[ranked.length - 1] : null,
+  };
 }
 
 export function buildSourceBlock(deals: readonly DigitalDeal[], mode: DigitalMode): MetricRow[] {

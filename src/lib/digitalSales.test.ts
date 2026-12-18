@@ -34,8 +34,7 @@ import {
   weekdaySpan,
   withHistoryTimestamps,
   type DigitalDeal,
-  type MonthlyKpi,
-} from "./digitalSales";
+  type MonthlyKpi, ALL_PROJECT_LABEL, digitalShare, projectSplit, splitInsight } from "./digitalSales";
 
 function deal(partial: Partial<DigitalDeal> & { deal_id: number }): DigitalDeal {
   return makeDigitalDeal(partial);
@@ -478,5 +477,45 @@ describe("თვიური ტრენდი ყველა წყარო�
     expect(trendChart([row], "B", "all", all)[0]).toMatchObject({ d: 51, f: 31, h: 13 });
     expect(trendChart([row], "A", "all", null)[0]).toMatchObject({ c: 40, d: 20, j: 4 });
     expect(trendChart([row], "A", "digital", all)[0]).toMatchObject({ c: 40, d: 20, j: 4 });
+  });
+});
+
+describe("პროექტები: დიჯიტალი / არა-დიჯიტალი", () => {
+  const deal = (id: number, p: Partial<Parameters<typeof makeDigitalDeal>[0]>) => makeDigitalDeal({ deal_id: id, in_c: true, ...p });
+  const deals = [
+    deal(1, { project_raw: "HISNI", class_source: "digital", class_info: "digital", in_j: true, in_h_a: true }),
+    deal(2, { project_raw: "Hisni III", class_source: "non_digital", class_info: null, info_channel: null, in_j: true, in_h_a: true }),
+    deal(3, { project_raw: "HISNI", class_source: "non_digital", class_info: "non_digital", in_h_a: true }),
+    deal(4, { project_raw: "Sakeni", class_source: "digital", class_info: "digital", in_j: true }),
+    deal(5, { project_raw: "ALL PROJECT", class_source: "digital", class_info: "digital" }),
+    deal(6, { project_raw: null, class_source: "excluded", class_info: "unknown" }),
+    deal(7, { project_raw: "HISNI, SAKENI", class_source: "digital", class_info: "digital" }),
+  ];
+
+  it("groups by normalized project, keeps All project apart from no project, generic rows last", () => {
+    const rows = projectSplit(deals, "A", "c");
+    expect(rows.map((r) => [r.project, r.total, r.generic])).toEqual([
+      ["HISNI", 3, false], ["SAKENI", 1, false], [ALL_PROJECT_LABEL, 1, true], ["რამდენიმე პროექტი", 1, true], ["(არ არის მითითებული)", 1, true],
+    ]);
+    expect(rows[0].source).toEqual({ digital: 1, nonDigital: 2, other: 0 });
+  });
+
+  it("stage switch: J counts contracts, H follows the mode", () => {
+    const j = projectSplit(deals, "A", "j");
+    expect(j.map((r) => [r.project, r.total])).toEqual([["HISNI", 2], ["SAKENI", 1]]);
+    expect(projectSplit(deals, "B", "h")).toEqual([]);
+    expect(projectSplit(deals, "A", "h")[0].total).toBe(3);
+  });
+
+  it("share ignores unknown; insight picks top and bottom among real projects", () => {
+    const rows = projectSplit(deals, "A", "j");
+    expect(digitalShare(rows[0].source)).toBeCloseTo(0.5);
+    expect(rows[0].info).toEqual({ digital: 1, nonDigital: 0, other: 1 });
+    expect(digitalShare(rows[0].info)).toBe(1);
+    const ins = splitInsight(rows, "source", 1);
+    expect(ins.share).toBeCloseTo(2 / 3);
+    expect(ins.top).toMatchObject({ project: "SAKENI", share: 1 });
+    expect(ins.bottom).toMatchObject({ project: "HISNI", share: 0.5 });
+    expect(splitInsight(rows, "source", 5).top).toBeNull();
   });
 });
