@@ -6,12 +6,14 @@ import { canSeeReport, type ReportKey } from "../../lib/domain";
 import { go } from "../../router";
 import { DigitalSalesReport } from "../sales/DigitalSales";
 import { MarketingAnalytics } from "./MarketingAnalytics";
+import { Client360Report } from "./Client360";
 
-type Tab = "digital" | "analytics";
+type Tab = "digital" | "analytics" | "client360";
 
 const TABS: [Tab, string, ReportKey][] = [
   ["digital", "დიჯიტალ გაყიდვები", "digital_sales"],
   ["analytics", "მარკეტინგის ანალიტიკა", "marketing_analytics"],
+  ["client360", "Client 360 View", "marketing_client360"],
 ];
 
 export function MarketingPage({ tab }: { tab: string }) {
@@ -25,7 +27,9 @@ export function MarketingPage({ tab }: { tab: string }) {
   const t = (allowed.has(tab as Tab) ? tab : visibleTabs[0]?.[0] ?? "digital") as Tab;
   const head = t === "analytics"
     ? { title: "მარკეტინგის ანალიტიკა", sub: "ლიდი — შექმნის თარიღი. კოჰორტის გაყიდვა — იმავე ლიდების ხელშეკრულება. ხელშეკრულებით გაყიდვა — ხელშეკრულების თარიღი. USD" }
-    : { title: "მარკეტინგი", sub: "დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა" };
+    : t === "client360"
+      ? { title: "Client 360 View", sub: "გაყიდვის 4 ეტაპზე მყოფი გარიგებების კლიენტები (დახარვეზებული, გადასამოწმებელი, გადამოწმებული/პირველი ტრანში, დასრულება) · პერიოდი — ხელშეკრულების თარიღით · USD" }
+      : { title: "მარკეტინგი", sub: "დიჯიტალ გაყიდვები · კოჰორტა და თვის აქტივობა" };
 
   return (
     <>
@@ -40,6 +44,7 @@ export function MarketingPage({ tab }: { tab: string }) {
       {!visibleTabs.length && <div className="empty">ამ ანგარიშებზე წვდომა არ გაქვთ. სუპერ ადმინს შეუძლია რეპორტის ჩართვა.</div>}
       {t === "digital" && allowed.has("digital") && <DigitalSalesReport />}
       {t === "analytics" && allowed.has("analytics") && <MarketingAnalytics />}
+      {t === "client360" && allowed.has("client360") && <Client360Report />}
     </>
   );
 }

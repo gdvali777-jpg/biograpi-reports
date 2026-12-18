@@ -26,6 +26,7 @@ import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLead
 import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./financePayments";
 import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
+import { demoClient360Payload, type Client360Payload } from "./client360";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -340,6 +341,15 @@ export const api = {
     if (error) throw new Error(error.message);
     const out = (data ?? {}) as Partial<OverduePayload>;
     return { as_of: String(out.as_of ?? asOf ?? ""), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
+  },
+
+  /** მარკეტინგი: Client 360 View — გაყიდვის 4 ეტაპის გარიგებები. RPC ამოწმებს has_module('marketing') + has_report('marketing_client360'). */
+  async marketingClient360(): Promise<Client360Payload> {
+    if (isDemo) return demoClient360Payload();
+    const { data, error } = await sb().rpc("marketing_client360");
+    if (error) throw new Error(error.message);
+    const out = (data ?? {}) as Partial<Client360Payload>;
+    return { pii: !!out.pii, synced_at: out.synced_at ?? null, payments_synced_at: out.payments_synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
   },
 
   invalidate() { cache = null; void idbClear(); },
