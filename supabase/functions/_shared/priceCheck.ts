@@ -117,7 +117,7 @@ export function siteRows(
   const projectName = new Map<number, string>();
   for (const p of catalogue.projects ?? []) projectName.set(Number(p.id), String(p.name ?? ""));
 
-  const rows = [];
+  const rows: Record<string, unknown>[] = [];
   for (const a of catalogue.apartments ?? []) {
     const unit = a.property_type == null ? null : String(a.property_type);
     if (!unit || !(SITE_UNIT_TYPES as readonly string[]).includes(unit)) continue;
