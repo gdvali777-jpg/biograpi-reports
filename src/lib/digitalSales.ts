@@ -27,7 +27,9 @@ const DIG_SRC = new Set([
   "WEB_3D_TOUR", "21", "19", "20", "22", "17", "9", "10", "9|PACT_WHATSAPP_CONNECTOR_69345", "6", "CALLBACK",
   "24", // Web - 2027 Banner (GD 15.12.2026)
 ]);
-const DIG_IC = new Set(["FB", "Insta", "ვებ-გვერდი", "Website Chat Respond.io", "Respond.io", "ონლაინ მედია", "ვებ-გამომწერი", "Linkedin"]);
+const DIG_IC = new Set(["FB", "Insta", "ვებ-გვერდი", "Website Chat Respond.io", "Respond.io", "ონლაინ მედია", "ვებ-გამომწერი", "Linkedin",
+  "Web - 2027 Banner", // GD 18.12.2026: არხადაც დიჯიტალია (წყარო 24 უკვე დიჯიტალი იყო)
+]);
 const EXCL_IC = new Set(["Solo გადმომისამართება", "Solo", "გარე რეკლამა"]);
 const CALL_SRC = new Set(["CALL", "1"]);
 const EXCL_SRC = new Set(["14", "7"]);

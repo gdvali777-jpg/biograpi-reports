@@ -78,6 +78,10 @@ describe("კლასიფიკაცია და CALLBACK", () => {
   it("CALLBACK და ჰიბრიდული ზარი ციფრულია, Solo და ბროკერი+FB კი არა", () => {
     expect(classifySource("CALLBACK", null)).toBe("digital");
     expect(classifySource("CALL", "FB")).toBe("digital");
+    // GD 18.12.2026: Web - 2027 Banner — წყაროდაც და არხადაც დიჯიტალი
+    expect(classifySource("24", null)).toBe("digital");
+    expect(classifyInfo("Web - 2027 Banner")).toBe("digital");
+    expect(classifySource("CALL", "Web - 2027 Banner")).toBe("digital");
     expect(classifySource("CALL", "Solo")).toBe("excluded");
     expect(classifySource("14", "Solo")).toBe("excluded");
     expect(classifySource("", "FB")).toBe("unknown");
