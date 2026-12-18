@@ -15,6 +15,7 @@ import {
   normalizeDelta,
   normalizeMonthlyKpi,
   withHistoryTimestamps,
+  type MonthlyKpiAll,
   type StageHistoryEvent,
 } from "./digitalSales";
 import { demoMarketingDeals } from "./marketingDemo";
@@ -507,6 +508,18 @@ export const api = {
     return ((data ?? []) as Record<string, unknown>[]).map(normalizeMonthlyKpi);
   },
 
+  /** ყველა წყაროს თვიური D/F/H/J. null — ფუნქცია ჯერ არ არის ბაზაში; ტრენდი მაშინ დიჯიტალზე რჩება. */
+  async digitalMonthlyKpisAll(): Promise<MonthlyKpiAll[] | null> {
+    if (isDemo) return null;
+    const { data, error } = await sb().rpc("digital_sales_monthly_kpis_all", { p_from: "2026-01-01", p_to: null });
+    if (error) return null;
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      month: String(r.month).slice(0, 10),
+      c: Number(r.c_all ?? 0), dA: Number(r.d_a_all ?? 0), fA: Number(r.f_a_all ?? 0), hA: Number(r.h_a_all ?? 0),
+      dB: Number(r.d_b_all ?? 0), fB: Number(r.f_b_all ?? 0), hB: Number(r.h_b_all ?? 0), j: Number(r.j_all ?? 0),
+    }));
+  },
+
   async digitalMonth(month: string, live = false) {
     if (isDemo) return demoMonthPayload(month, live);
     const [rows, header] = await Promise.all([
@@ -580,6 +593,25 @@ export const api = {
       return rows;
     }
     return fetchMarketingDeals(from, to, dateMode);
+  },
+
+  /** ოდესმე „აქტიურ მოლაპარაკებაზე“ (ან შემდეგ) მისული გარიგებების id-ები, შექმნის თარიღით.
+   *  null — ფუნქცია ჯერ არ არის ბაზაში ან შეცდომაა; მაშინ „აქტიური“ სვეტი არ ჩანს. */
+  async marketingEverActive(from: string, to: string): Promise<Set<number> | null> {
+    if (isDemo) return new Set(demoMarketingDeals(from, to, "created").filter((d) => d.is_booked || d.is_sold || d.deal_id % 3 === 0).map((d) => d.deal_id));
+    try {
+      const out = new Set<number>();
+      for (let page = 0; page < 50; page += 1) {
+        const { data, error } = await sb().rpc("marketing_ever_active", { p_from: from, p_to: to }).range(page * 1000, page * 1000 + 999);
+        if (error) return null;
+        const rows = (data ?? []) as { deal_id: number | string }[];
+        for (const row of rows) out.add(Number(row.deal_id));
+        if (rows.length < 1000) return out;
+      }
+      return out;
+    } catch {
+      return null;
+    }
   },
 
   async marketingDemographics(from: string, to: string, dateMode: MarketingDateMode = "created") {

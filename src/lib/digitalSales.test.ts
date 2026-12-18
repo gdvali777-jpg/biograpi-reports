@@ -465,3 +465,14 @@ describe("მიგრაცია", () => {
     expect(sql).toContain("20:00 UTC");
   });
 });
+
+describe("თვიური ტრენდი ყველა წყაროთი", () => {
+  const row = { month: "2026-11-01", dataSource: "snapshot" as const, isReconstructed: false, deltaCount: 0, cTotal: 100, cDig: 40, dADig: 20, fADig: 10, hADig: 5, dBDig: 21, fBDig: 11, hBDig: 6, jTotal: 30, jDig: 4, hATotal: 12, junkDig: 1, trashDig: 1 };
+  const all = [{ month: "2026-11-01", c: 100, dA: 50, fA: 30, hA: 12, dB: 51, fB: 31, hB: 13, j: 30 }];
+  it("scope all + მონაცემი → ყველა წყარო; სხვა შემთხვევაში დიჯიტალი", () => {
+    expect(trendChart([row], "A", "all", all)[0]).toMatchObject({ c: 100, d: 50, f: 30, h: 12, j: 30 });
+    expect(trendChart([row], "B", "all", all)[0]).toMatchObject({ d: 51, f: 31, h: 13 });
+    expect(trendChart([row], "A", "all", null)[0]).toMatchObject({ c: 40, d: 20, j: 4 });
+    expect(trendChart([row], "A", "digital", all)[0]).toMatchObject({ c: 40, d: 20, j: 4 });
+  });
+});

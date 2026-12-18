@@ -36,6 +36,8 @@ export type MarketingDeal = {
   /** ადსეტის/რეკლამის სახელი (RPC აბრუნებს; ძველ პასუხში შეიძლება არ იყოს). */
   meta_adset_name?: string | null;
   meta_ad_name?: string | null;
+  /** ოდესმე „აქტიურ მოლაპარაკებაზე“ ან შემდეგ (marketing_ever_active). `undefined` — ჯერ არ ვიცით. */
+  is_active?: boolean;
   is_sold: boolean;
   is_booked: boolean;
   is_currently_booked: boolean;

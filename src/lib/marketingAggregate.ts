@@ -501,12 +501,15 @@ export type CampaignLine = {
   /** კამპანიის გარეშე დარჩენილი ლიდები (ზარი, ბროკერი და ა.შ.) — ცხრილის ბოლოს. */
   none: boolean;
   leads: number;
+  /** ოდესმე აქტიური; null — მონაცემი ჯერ არ არის. */
+  active: number | null;
   booked: number;
   cohortSold: number;
   contractSold: number;
   revenue: number;
   lost: number;
   trash: number;
+  leadToActive: number | null;
   leadToBooked: number | null;
   bookedToSold: number | null;
   leadToSold: number | null;
@@ -530,13 +533,14 @@ function levelKey(deal: MarketingDeal, level: CampaignLevel): { key: string; nam
 /** ლიდი, ჯავშანი და კოჰორტის გაყიდვა — შექმნის თარიღით (created);
  *  „გაყიდული ხელშეკრულებით“ — ხელშეკრულების თარიღით (contract), ლიდებზე არ იყოფა. */
 export function buildCampaigns(created: readonly MarketingDeal[], contract: readonly MarketingDeal[], level: CampaignLevel = "campaign"): CampaignLine[] {
-  type Row = Omit<CampaignLine, "leadToBooked" | "bookedToSold" | "leadToSold" | "lostShare"> & { platforms: Map<string, number> };
+  type Row = Omit<CampaignLine, "leadToActive" | "leadToBooked" | "bookedToSold" | "leadToSold" | "lostShare"> & { platforms: Map<string, number> };
+  const activeKnown = created.length > 0 && created.every((deal) => deal.is_active !== undefined);
   const rows = new Map<string, Row>();
   const touch = (deal: MarketingDeal) => {
     const k = levelKey(deal, level);
     let row = rows.get(k.key);
     if (!row) {
-      row = { key: k.key, name: k.name, campaign: k.campaign, none: k.none, platform: "", leads: 0, booked: 0, cohortSold: 0, contractSold: 0, revenue: 0, lost: 0, trash: 0, platforms: new Map() };
+      row = { key: k.key, name: k.name, campaign: k.campaign, none: k.none, platform: "", leads: 0, active: activeKnown ? 0 : null, booked: 0, cohortSold: 0, contractSold: 0, revenue: 0, lost: 0, trash: 0, platforms: new Map() };
       rows.set(k.key, row);
     }
     const platform = deal.attr_platform || "unknown";
@@ -546,6 +550,7 @@ export function buildCampaigns(created: readonly MarketingDeal[], contract: read
   for (const deal of created) {
     const row = touch(deal);
     row.leads += 1;
+    if (row.active !== null && deal.is_active) row.active += 1;
     if (deal.is_booked) row.booked += 1;
     const status = dealStatus(deal);
     if (status === "sold") {
@@ -560,10 +565,24 @@ export function buildCampaigns(created: readonly MarketingDeal[], contract: read
     .map(({ platforms, ...row }) => ({
       ...row,
       platform: channelLabel([...platforms.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "unknown"),
+      leadToActive: row.active === null ? null : ratio(row.active, row.leads),
       leadToBooked: ratio(row.booked, row.leads),
       bookedToSold: ratio(row.cohortSold, row.booked),
       leadToSold: ratio(row.cohortSold, row.leads),
       lostShare: ratio(row.lost + row.trash, row.leads),
     }))
     .sort((a, b) => Number(a.none) - Number(b.none) || b.leads - a.leads || b.contractSold - a.contractSold || a.name.localeCompare(b.name, "ka"));
+}
+
+/** „გაყიდული ხელშეკრულებით“ — რამდენი ამ პერიოდის ლიდიდან და რამდენი ძველიდან. */
+export function contractSoldSplit(contract: readonly MarketingDeal[], from: string, to: string): { fresh: number; older: number } {
+  let fresh = 0;
+  let older = 0;
+  for (const deal of contract) {
+    if (dealStatus(deal) !== "sold") continue;
+    const day = deal.date_create_tbilisi;
+    if (day && day >= from && day <= to) fresh += 1;
+    else older += 1;
+  }
+  return { fresh, older };
 }

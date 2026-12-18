@@ -82,6 +82,7 @@ vi.mock("../../lib/api", () => ({
   api: {
     marketingDeals: (...args: unknown[]) => h.deals(...args),
     marketingDemographics: (...args: unknown[]) => h.demographics(...args),
+    marketingEverActive: async () => null,
     digitalStageNames: async () => ({}),
   },
 }));

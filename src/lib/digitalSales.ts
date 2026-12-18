@@ -170,6 +170,9 @@ export type MonthlyKpi = {
   trashDig: number;
 };
 
+/** ყველა წყაროს თვიური მაჩვენებლები (digital_sales_monthly_kpis_all). */
+export type MonthlyKpiAll = { month: string; c: number; dA: number; fA: number; hA: number; dB: number; fB: number; hB: number; j: number };
+
 export type DeltaRow = {
   id: number;
   dealId: number;
@@ -917,18 +920,36 @@ export function funnelBreakdown(deals: readonly DigitalDeal[], mode: DigitalMode
   return rows.slice(0, limit).map((row) => ({ name: row.name, c: row.c, d: row.d, f: row.f, h: row.h, j: row.j }));
 }
 
-export function trendChart(rows: readonly MonthlyKpi[], mode: DigitalMode): TrendPoint[] {
-  return [...rows].sort((a, b) => a.month.localeCompare(b.month)).map((row) => ({
-    month: row.month,
-    label: monthShort(row.month, row.dataSource === "live"),
-    c: row.cDig,
-    d: mode === "B" ? row.dBDig : row.dADig,
-    f: mode === "B" ? row.fBDig : row.fADig,
-    h: mode === "B" ? row.hBDig : row.hADig,
-    j: row.jDig,
-    open: row.dataSource === "live",
-    delta: row.deltaCount,
-  }));
+/** scope „all“ + allRows → ყველა წყარო; სხვა შემთხვევაში დიჯიტალი (როგორც აქამდე). */
+export function trendChart(rows: readonly MonthlyKpi[], mode: DigitalMode, scope: DigitalScope = "digital", allRows: readonly MonthlyKpiAll[] | null = null): TrendPoint[] {
+  const allBy = scope === "all" && allRows ? new Map(allRows.map((row) => [row.month.slice(0, 10), row])) : null;
+  return [...rows].sort((a, b) => a.month.localeCompare(b.month)).map((row) => {
+    const all = allBy?.get(row.month.slice(0, 10));
+    if (all) {
+      return {
+        month: row.month,
+        label: monthShort(row.month, row.dataSource === "live"),
+        c: all.c,
+        d: mode === "B" ? all.dB : all.dA,
+        f: mode === "B" ? all.fB : all.fA,
+        h: mode === "B" ? all.hB : all.hA,
+        j: all.j,
+        open: row.dataSource === "live",
+        delta: row.deltaCount,
+      };
+    }
+    return {
+      month: row.month,
+      label: monthShort(row.month, row.dataSource === "live"),
+      c: row.cDig,
+      d: mode === "B" ? row.dBDig : row.dADig,
+      f: mode === "B" ? row.fBDig : row.fADig,
+      h: mode === "B" ? row.hBDig : row.hADig,
+      j: row.jDig,
+      open: row.dataSource === "live",
+      delta: row.deltaCount,
+    };
+  });
 }
 
 export function shareChart(rows: readonly MonthlyKpi[]): SharePoint[] {

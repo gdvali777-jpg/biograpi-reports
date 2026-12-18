@@ -93,6 +93,7 @@ export function DigitalSalesReport() {
 function DigitalSalesBody() {
   const { profile } = useAuth();
   const kpis = useAsync(() => api.digitalMonthlyKpis(), []);
+  const kpisAll = useAsync(() => api.digitalMonthlyKpisAll(), []);
   const stageNames = useAsync(() => api.digitalStageNames(), []);
   const [month, setMonth] = useState<string | null>(null);
   const [live, setLive] = useState(false);
@@ -126,7 +127,8 @@ function DigitalSalesBody() {
   const qLabels = useMemo(() => qualityLabels(stageNames.data), [stageNames.data]);
   const funnel = useMemo(() => funnelChart(filtered, mode, funnelView === "channel" ? "info" : "source", scope), [filtered, mode, funnelView, scope]);
   const breakdown = useMemo(() => funnelBreakdown(filtered, mode, funnelView === "channel" ? "info" : "source", 8, scope), [filtered, mode, funnelView, scope]);
-  const trend = useMemo(() => trendChart(kpis.data ?? [], mode), [kpis.data, mode]);
+  const trendAllReady = !!kpisAll.data;
+  const trend = useMemo(() => trendChart(kpis.data ?? [], mode, scope, kpisAll.data ?? null), [kpis.data, mode, scope, kpisAll.data]);
   const share = useMemo(() => shareChart(kpis.data ?? []).map((row) => ({ ...row, sharePct: row.share === null ? null : Math.round(row.share * 1000) / 10 })), [kpis.data]);
   const quality = useMemo(() => qualityChart(filtered, 8, scope), [filtered, scope]);
   const velocity = useMemo(() => velocityChart(filtered, velocityBy, scope), [filtered, velocityBy, scope]);
@@ -290,7 +292,7 @@ function DigitalSalesBody() {
             ) : <p className="muted">{dig ? "ამ ჭრილში დიჯიტალ სტრიქონი არ არის." : "ამ ჭრილში სტრიქონი არ არის."}</p>}
           </div>
           {funnelView === "funnel" && <div className="legend">{funnel.slice(1).map((step) => <span key={step.key}>{step.label}: {fmtPct(step.pctOfPrev)} წინადან</span>)}</div>}
-          {funnelView === "trend" && <div className="legend">{!dig && <span>თვიური ტრენდი მხოლოდ დიჯიტალ ლიდებს აჩვენებს (გაყინული თვიური KPI).</span>}<span>ღია თვე მონიშნულია „ღია“-თ. Δ ბეჯი ტრენდის წერტილზე ჩანს, თუ გაყინვის შემდეგ დელტაა.</span></div>}
+          {funnelView === "trend" && <div className="legend">{!dig && !trendAllReady && <span>თვიური ტრენდი ჯერ მხოლოდ დიჯიტალ ლიდებს აჩვენებს (გაყინული თვიური KPI).</span>}<span>ღია თვე მონიშნულია „ღია“-თ. Δ ბეჯი ტრენდის წერტილზე ჩანს, თუ გაყინვის შემდეგ დელტაა.</span></div>}
         </div>
 
         <div className="card">
