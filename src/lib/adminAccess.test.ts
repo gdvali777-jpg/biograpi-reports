@@ -55,7 +55,7 @@ describe("digital_sales მარკეტინგშია", () => {
     expect(REPORT_KEYS).toContain("digital_sales");
     expect(MODULE_KEYS).toContain("marketing");
     expect(MODULES.find((item) => item.key === "marketing")?.enabled).toBe(true);
-    expect(MODULES.find((item) => item.key === "finance")?.enabled).toBe(false);
+    expect(MODULES.find((item) => item.key === "finance")?.enabled).toBe(true); // 18.12.2026: ფინანსები — „ჩარიცხვები“
     expect(MODULES.find((item) => item.key === "operations")?.enabled).toBe(false);
   });
 });

@@ -17,6 +17,7 @@ import { LoginPage, NoAccessPage, ProfileErrorPage, SetPasswordPage } from "./pa
 import { AuthConfirmPage } from "./pages/AuthConfirm";
 // მოდულები ცალკე chunk-ებად: მთავარი გვერდი და შესვლა recharts-ს და სხვა მოდულების კოდს აღარ ტვირთავს.
 const MarketingPage = lazy(() => import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage })));
+const FinancePage = lazy(() => import("./pages/finance/FinancePage").then((m) => ({ default: m.FinancePage })));
 const SalesPage = lazy(() => import("./pages/sales/SalesPage").then((m) => ({ default: m.SalesPage })));
 const UsersAdmin = lazy(() => import("./pages/admin/Users").then((m) => ({ default: m.UsersAdmin })));
 const BitrixAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.BitrixAdmin })));
@@ -123,7 +124,8 @@ function Shell() {
   if (legacyDigital) page = canSee(profile, "marketing") ? <MarketingPage tab="digital" /> : <Home />;
   else if (top === "sales" && canSee(profile, "sales")) page = <SalesPage tab={seg[1] ?? "overview"} />;
   else if (top === "marketing" && canSee(profile, "marketing")) page = <MarketingPage tab={seg[1] ?? ""} />;
-  else if ((top === "finance" || top === "operations") && canSee(profile, top)) page = <SoonModule moduleKey={top} />;
+  else if (top === "finance" && canSee(profile, "finance")) page = <FinancePage tab={seg[1] ?? "payments"} />;
+  else if (top === "operations" && canSee(profile, "operations")) page = <SoonModule moduleKey={top} />;
   else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} manageUsers={managesUsers} />;
   else page = <Home />;
 

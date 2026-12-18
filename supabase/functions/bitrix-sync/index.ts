@@ -9,8 +9,10 @@
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
+//   finish  → ტასკები; სია 19 „ჩარიცხვები“ (2026, დღეში ერთხელ, მხოლოდ კითხვა) → bx_payments
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, paymentRow, paymentsDue, paymentsYearFilter, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -156,6 +158,10 @@ Deno.serve(async (req) => {
     }
     if (action === "remap") return json(await remapAll(db, Number(body.from_id ?? 0)));
     if (action === "contacts") return json(await backfillContacts(db, Number(body.from_id ?? 0)));
+    if (action === "payments") {
+      const t0 = Date.now();
+      return json(await syncPayments(db, () => Date.now() - t0 > BUDGET_MS, true));
+    }
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
     return json({ error: safeMsg(e) }, 500);
@@ -555,6 +561,10 @@ async function runSync(db: any, trigger: string, force: boolean) {
       } catch (e) {
         persist.tasks_error = safeMsg(e);
       }
+      // ჩარიცხვები (ფინანსები) — დღეში ერთხელ; შეცდომა მთავარ სინქრონიზაციას არ აჩერებს (sync_state 'payments'.error).
+      const pr = await syncPayments(db, outOfTime, false);
+      if (pr.count) st.stats.payments = (st.stats.payments ?? 0) + pr.count;
+      if (!pr.done) { await save("partial", "ჩარიცხვები გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
       // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
       persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
       // კვირაში ერთხელ: Bitrix-ში წაშლილი გარიგებების შემოწმება (იხ. phaseReconcile).
@@ -696,6 +706,70 @@ async function syncTasks(db: any, persist: any, outOfTime: () => boolean): Promi
   persist.tasks_from = cur.max;
   persist.tasks_cursor = null;
   return { done: true, count };
+}
+
+/**
+ * Bitrix-ის სია 19 „ჩარიცხვები“ → public.bx_payments (PAYMENTS_YEAR, სრული გადაკითხვა დღეში ერთხელ).
+ * მხოლოდ კითხვა (lists.field.get / lists.element.get). კურსორი — sync_state 'payments'.
+ * დასრულებისას იშლება მხოლოდ ამ წლის ის სტრიქონი, რომელიც ამ გავლაში აღარ მოვიდა (Bitrix-ში წაშლილი/სხვა თარიღზე გადატანილი).
+ * შეცდომა ინახება 'payments'.error-ში და { done: true } ბრუნდება — გარიგებების სინქრონიზაცია არ ჩერდება.
+ */
+async function syncPayments(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; count: number; skipped?: boolean; error?: string }> {
+  const ps = await getState(db, "payments", { done_at: null, cursor: null, error: null, rows: null });
+  let count = 0;
+  try {
+    if (!ps.cursor) {
+      if (!force && !paymentsDue(ps.done_at)) return { done: true, count: 0, skipped: true };
+      ps.cursor = { start: 0, run_at: new Date().toISOString(), seen: 0 };
+    }
+    const cur = ps.cursor;
+    const fields = (await bx("lists.field.get", { ...PAYMENTS_IBLOCK })).result ?? {};
+    const enums: EnumLabels = {};
+    for (const code of [PAYMENT_PROPS.refund, PAYMENT_PROPS.entrySource]) enums[code] = fields[code]?.DISPLAY_VALUES_FORM ?? {};
+    const filter = paymentsYearFilter(PAYMENTS_YEAR);
+    let finished = false;
+    while (!finished) {
+      if (outOfTime()) { await setState(db, "payments", ps); return { done: false, count }; }
+      const cmds: Record<string, string> = {};
+      for (let i = 0; i < 25; i++) {
+        cmds[`p${i}`] = cmd("lists.element.get", { ...PAYMENTS_IBLOCK, FILTER: filter, ELEMENT_ORDER: { ID: "ASC" }, start: cur.start + i * 50 });
+      }
+      const res = await bxBatch(cmds);
+      const rows: any[] = [];
+      for (let i = 0; i < 25; i++) {
+        const page: any[] = Array.isArray(res[`p${i}`]) ? res[`p${i}`] : [];
+        for (const el of page) {
+          const row = paymentRow(el, enums, cur.run_at);
+          if (row.id && row.pay_date) rows.push(row);
+        }
+        if (page.length < 50) { finished = true; break; }
+      }
+      const unique = dedupeBy(rows, (row) => row.id);
+      if (unique.length) await upsert(db, "bx_payments", unique);
+      count += unique.length;
+      cur.seen += unique.length;
+      cur.start += 25 * 50;
+      await setState(db, "payments", ps);
+    }
+    if (cur.seen > 0) {
+      const { error } = await db.from("bx_payments").delete()
+        .gte("pay_date", `${PAYMENTS_YEAR}-01-01`).lte("pay_date", `${PAYMENTS_YEAR}-12-31`)
+        .lt("synced_at", cur.run_at);
+      if (error) throw new Error(`bx_payments: ${error.message}`);
+    }
+    ps.done_at = new Date().toISOString();
+    ps.rows = cur.seen;
+    ps.cursor = null;
+    ps.error = null;
+    await setState(db, "payments", ps);
+    return { done: true, count };
+  } catch (e) {
+    ps.error = safeMsg(e);
+    ps.cursor = null;
+    ps.done_at = new Date().toISOString(); // ხელახლა ცდა — მომდევნო დღეს ან ხელით (action: payments)
+    await setState(db, "payments", ps);
+    return { done: true, count, error: ps.error };
+  }
 }
 
 const HISTORY_SELECT = ["ID", "TYPE_ID", "OWNER_ID", "CREATED_TIME", "CATEGORY_ID", "STAGE_SEMANTIC_ID", "STAGE_ID"];
