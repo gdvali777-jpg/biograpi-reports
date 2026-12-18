@@ -4,8 +4,10 @@
 import { parseBitrixNumber } from "./domain.ts";
 
 export const PAYMENTS_IBLOCK = { IBLOCK_TYPE_ID: "lists", IBLOCK_ID: 19 } as const;
-/** GD 18.12.2026: the report covers 2026 only. */
+/** GD 18.12.2026: the payments report covers 2026 only. */
 export const PAYMENTS_YEAR = 2026;
+/** Synced window: from 2025 so a 2026 first tranche also sees a deposit paid in 2025 (overdue tranches report). */
+export const PAYMENTS_FROM_YEAR = 2025;
 /** Full re-read at most once per this many hours (the list is ~14k rows a year). */
 export const PAYMENTS_EVERY_HOURS = 20;
 
@@ -29,7 +31,12 @@ export const PAYMENT_PROPS = {
 
 /** Bitrix list filter for one calendar year (portal date format dd/mm/yyyy). */
 export function paymentsYearFilter(year: number): Record<string, string> {
-  return { ">=PROPERTY_133": `01/01/${year}`, "<=PROPERTY_133": `31/12/${year}` };
+  return paymentsWindowFilter(year, year);
+}
+
+/** Bitrix list filter from 1 January of fromYear to 31 December of toYear. */
+export function paymentsWindowFilter(fromYear: number, toYear: number): Record<string, string> {
+  return { ">=PROPERTY_133": `01/01/${fromYear}`, "<=PROPERTY_133": `31/12/${toYear}` };
 }
 
 /** List property values come as { valueId: value } (or an array / plain value). First non-empty value. */
@@ -108,3 +115,26 @@ export function paymentsDue(lastDoneAt: string | null | undefined, now = Date.no
   const t = new Date(lastDoneAt).getTime();
   return !Number.isFinite(t) || now - t >= PAYMENTS_EVERY_HOURS * 3600_000;
 }
+
+// ------------------------------------------------------------------ list 18 "განვადება" (payment schedule)
+
+export const TRANCHES_IBLOCK = { IBLOCK_TYPE_ID: "lists", IBLOCK_ID: 18 } as const;
+/** Plan types that can form a deal's first tranche (see finance_overdue_tranches). ~5.5k rows of 66k. */
+export const FIRST_TRANCHE_PLAN_TYPES = ["პირველადი შენატანი", "პირველი გადახდა", "რესტრუქტურიზაცია", "1"] as const;
+
+export function trancheRow(el: Record<string, unknown>, syncedAt: string) {
+  const moneyRaw = listValue(el.PROPERTY_132);
+  const currency = moneyRaw && moneyRaw.includes("|") ? moneyRaw.split("|")[1].trim().toUpperCase() || null : null;
+  const amount = money(el.PROPERTY_132) ?? money(el.PROPERTY_124);
+  return {
+    id: Number(el.ID),
+    deal_id: listDealId(el.PROPERTY_122) ?? listDealId(el.PROPERTY_127),
+    due_date: listDate(el.PROPERTY_125),
+    amount,
+    currency,
+    plan_type: listValue(el.PROPERTY_128),
+    synced_at: syncedAt,
+  };
+}
+
+export type TrancheRow = ReturnType<typeof trancheRow>;

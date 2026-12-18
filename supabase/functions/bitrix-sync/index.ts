@@ -9,10 +9,11 @@
 //   details → პროდუქტები (ბინის მონაცემები/ფასები), კონტაქტის სახელები
 //   history → ეტაპების ისტორია (crm.stagehistory.list) Lead/Cycle Time-სთვის
 //   booked_history → აქტიური ჯავშნის და UC_JZUOYF-ის სრული ისტორია, CREATED_TIME-ის გარეშე
-//   finish  → ტასკები; სია 19 „ჩარიცხვები“ (2026, დღეში ერთხელ, მხოლოდ კითხვა) → bx_payments
+//   finish  → ტასკები; სია 19 „ჩარიცხვები“ (2025–2026) → bx_payments; სია 18 „განვადება“ (პირველი ტრანშის ტიპები) → bx_tranches
+//            (დღეში ერთხელ, მხოლოდ კითხვა)
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
-import { PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, paymentRow, paymentsDue, paymentsYearFilter, type EnumLabels } from "../_shared/payments.ts";
+import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
 const BUDGET_MS = SYNC_BUDGET_MS;
@@ -161,6 +162,10 @@ Deno.serve(async (req) => {
     if (action === "payments") {
       const t0 = Date.now();
       return json(await syncPayments(db, () => Date.now() - t0 > BUDGET_MS, true));
+    }
+    if (action === "tranches") {
+      const t0 = Date.now();
+      return json(await syncTranches(db, () => Date.now() - t0 > BUDGET_MS, true));
     }
     return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
   } catch (e) {
@@ -565,6 +570,10 @@ async function runSync(db: any, trigger: string, force: boolean) {
       const pr = await syncPayments(db, outOfTime, false);
       if (pr.count) st.stats.payments = (st.stats.payments ?? 0) + pr.count;
       if (!pr.done) { await save("partial", "ჩარიცხვები გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
+      // განვადების გრაფიკი (ვადაგადაცილებული პირველი ტრანშები) — იგივე წესით.
+      const tr = await syncTranches(db, outOfTime, false);
+      if (tr.count) st.stats.tranches = (st.stats.tranches ?? 0) + tr.count;
+      if (!tr.done) { await save("partial", "განვადების გრაფიკი გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
       // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
       persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
       // კვირაში ერთხელ: Bitrix-ში წაშლილი გარიგებების შემოწმება (იხ. phaseReconcile).
@@ -726,7 +735,7 @@ async function syncPayments(db: any, outOfTime: () => boolean, force: boolean): 
     const fields = (await bx("lists.field.get", { ...PAYMENTS_IBLOCK })).result ?? {};
     const enums: EnumLabels = {};
     for (const code of [PAYMENT_PROPS.refund, PAYMENT_PROPS.entrySource]) enums[code] = fields[code]?.DISPLAY_VALUES_FORM ?? {};
-    const filter = paymentsYearFilter(PAYMENTS_YEAR);
+    const filter = paymentsWindowFilter(PAYMENTS_FROM_YEAR, PAYMENTS_YEAR);
     let finished = false;
     while (!finished) {
       if (outOfTime()) { await setState(db, "payments", ps); return { done: false, count }; }
@@ -753,7 +762,7 @@ async function syncPayments(db: any, outOfTime: () => boolean, force: boolean): 
     }
     if (cur.seen > 0) {
       const { error } = await db.from("bx_payments").delete()
-        .gte("pay_date", `${PAYMENTS_YEAR}-01-01`).lte("pay_date", `${PAYMENTS_YEAR}-12-31`)
+        .gte("pay_date", `${PAYMENTS_FROM_YEAR}-01-01`).lte("pay_date", `${PAYMENTS_YEAR}-12-31`)
         .lt("synced_at", cur.run_at);
       if (error) throw new Error(`bx_payments: ${error.message}`);
     }
@@ -769,6 +778,64 @@ async function syncPayments(db: any, outOfTime: () => boolean, force: boolean): 
     ps.done_at = new Date().toISOString(); // ხელახლა ცდა — მომდევნო დღეს ან ხელით (action: payments)
     await setState(db, "payments", ps);
     return { done: true, count, error: ps.error };
+  }
+}
+
+/**
+ * Bitrix-ის სია 18 „განვადება“ → public.bx_tranches: მხოლოდ პირველი ტრანშის ტიპები (FIRST_TRANCHE_PLAN_TYPES), ყველა თარიღი.
+ * მხოლოდ კითხვა; დღეში ერთხელ; კურსორი — sync_state 'tranches'. დასრულებისას იშლება ის, რაც ამ გავლაში აღარ მოვიდა.
+ * შეცდომა ინახება 'tranches'.error-ში და { done: true } ბრუნდება — სხვა სინქრონიზაცია არ ჩერდება.
+ */
+async function syncTranches(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; count: number; skipped?: boolean; error?: string }> {
+  const ts = await getState(db, "tranches", { done_at: null, cursor: null, error: null, rows: null });
+  let count = 0;
+  try {
+    if (!ts.cursor) {
+      if (!force && !paymentsDue(ts.done_at)) return { done: true, count: 0, skipped: true };
+      ts.cursor = { start: 0, run_at: new Date().toISOString(), seen: 0 };
+    }
+    const cur = ts.cursor;
+    const filter = { PROPERTY_128: [...FIRST_TRANCHE_PLAN_TYPES] };
+    let finished = false;
+    while (!finished) {
+      if (outOfTime()) { await setState(db, "tranches", ts); return { done: false, count }; }
+      const cmds: Record<string, string> = {};
+      for (let i = 0; i < 25; i++) {
+        cmds[`t${i}`] = cmd("lists.element.get", { ...TRANCHES_IBLOCK, FILTER: filter, ELEMENT_ORDER: { ID: "ASC" }, start: cur.start + i * 50 });
+      }
+      const res = await bxBatch(cmds);
+      const rows: any[] = [];
+      for (let i = 0; i < 25; i++) {
+        const page: any[] = Array.isArray(res[`t${i}`]) ? res[`t${i}`] : [];
+        for (const el of page) {
+          const row = trancheRow(el, cur.run_at);
+          if (row.id) rows.push(row);
+        }
+        if (page.length < 50) { finished = true; break; }
+      }
+      const unique = dedupeBy(rows, (row) => row.id);
+      if (unique.length) await upsert(db, "bx_tranches", unique);
+      count += unique.length;
+      cur.seen += unique.length;
+      cur.start += 25 * 50;
+      await setState(db, "tranches", ts);
+    }
+    if (cur.seen > 0) {
+      const { error } = await db.from("bx_tranches").delete().lt("synced_at", cur.run_at);
+      if (error) throw new Error(`bx_tranches: ${error.message}`);
+    }
+    ts.done_at = new Date().toISOString();
+    ts.rows = cur.seen;
+    ts.cursor = null;
+    ts.error = null;
+    await setState(db, "tranches", ts);
+    return { done: true, count };
+  } catch (e) {
+    ts.error = safeMsg(e);
+    ts.cursor = null;
+    ts.done_at = new Date().toISOString();
+    await setState(db, "tranches", ts);
+    return { done: true, count, error: ts.error };
   }
 }
 
