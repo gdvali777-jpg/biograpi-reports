@@ -15,7 +15,7 @@
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 import { CATALOG_SELECT, PRICE_PROJECTS, SITE_BACKEND, SITE_ORIGIN, catalogRow, pageFloorsAndBlocks, priceCheckDue, siteRows, type SiteBlock, type SiteFloor } from "../_shared/priceCheck.ts";
-import { CONTACT_PERSONAL_NO, DEAL_PROJECT_FIELD, QUALITY_BATCH, QUALITY_ID_STEP, cardSections, dealProject, enumTexts, filledOrds, findDuplicates, isDueQuality, nameKey, normEmail, normPersonalNo, normPhone, qualityDay, qualityFields, type BxFieldDef, type QualityField } from "../_shared/crmQuality.ts";
+import { CONTACT_PERSONAL_NO, DEAL_PROJECT_FIELD, QUALITY_BATCH, QUALITY_BATCHES_PER_CALL, QUALITY_ID_STEP, cardSections, dealProject, enumTexts, filledOrds, findDuplicates, isDueQuality, nameKey, normEmail, normPersonalNo, normPhone, qualityDay, qualityFields, type BxFieldDef, type QualityField } from "../_shared/crmQuality.ts";
 import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
@@ -1232,11 +1232,13 @@ async function qualityMeta(db: any, cur: QualityCursor) {
   return errors;
 }
 
-async function qualityDeals(db: any, cur: QualityCursor, outOfTime: () => boolean): Promise<boolean> {
+async function qualityDeals(db: any, cur: QualityCursor, outOfTime: () => boolean, save: () => Promise<void>): Promise<boolean> {
+  let batches = 0;
   const fields = (await loadQualityFields(db, "D")).filter((f) => f.active);
   const meta = await getState(db, "crm_quality_meta", {});
   while (cur.deal_next <= cur.deal_max) {
-    if (outOfTime()) return false;
+    if (outOfTime() || batches >= QUALITY_BATCHES_PER_CALL) return false;
+    batches++;
     const cmds: Record<string, string> = {};
     for (let i = 0; i < QUALITY_BATCH; i++) {
       const a = cur.deal_next + i * QUALITY_ID_STEP;
@@ -1260,14 +1262,18 @@ async function qualityDeals(db: any, cur: QualityCursor, outOfTime: () => boolea
     if (rows.length) await upsert(db, "crm_quality_deals", dedupeBy(rows, (r) => r.id));
     cur.deals += rows.length;
     cur.deal_next += QUALITY_BATCH * QUALITY_ID_STEP;
+    // ყოველი batch-ის შემდეგ: თუ ფუნქცია შუაში შეწყდება, შემდეგი გამოძახება აქედან გააგრძელებს.
+    await save();
   }
   return true;
 }
 
-async function qualityContacts(db: any, cur: QualityCursor, outOfTime: () => boolean): Promise<boolean> {
+async function qualityContacts(db: any, cur: QualityCursor, outOfTime: () => boolean, save: () => Promise<void>): Promise<boolean> {
+  let batches = 0;
   const fields = (await loadQualityFields(db, "C")).filter((f) => f.active);
   while (cur.contact_next <= cur.contact_max) {
-    if (outOfTime()) return false;
+    if (outOfTime() || batches >= QUALITY_BATCHES_PER_CALL) return false;
+    batches++;
     const cmds: Record<string, string> = {};
     for (let i = 0; i < QUALITY_BATCH; i++) {
       const a = cur.contact_next + i * QUALITY_ID_STEP;
@@ -1297,6 +1303,7 @@ async function qualityContacts(db: any, cur: QualityCursor, outOfTime: () => boo
     if (rows.length) await upsert(db, "crm_quality_contacts", dedupeBy(rows, (r) => r.id));
     cur.contacts += rows.length;
     cur.contact_next += QUALITY_BATCH * QUALITY_ID_STEP;
+    await save();
   }
   return true;
 }
@@ -1327,7 +1334,7 @@ async function syncCrmQuality(db: any, outOfTime: () => boolean, force: boolean)
   // ორი პარალელური გამოძახება (cron + ღილაკი) ერთსა და იმავე კურსორს არ უნდა აწვალებდეს.
   const lock = await getState(db, "crm_quality_lock", { until: null });
   if (lock.until && Date.parse(lock.until) > Date.now()) return { done: false, stage: "busy" };
-  await setState(db, "crm_quality_lock", { until: new Date(Date.now() + 90_000).toISOString() });
+  await setState(db, "crm_quality_lock", { until: new Date(Date.now() + 45_000).toISOString() });
   try { return await syncCrmQualityStep(db, outOfTime, force); } finally { await setState(db, "crm_quality_lock", { until: null }); }
 }
 
@@ -1342,7 +1349,8 @@ async function syncCrmQualityStep(db: any, outOfTime: () => boolean, force: bool
     }
     const cur = qs.cursor as QualityCursor;
     const progress = () => ({ stage: cur.stage, deals: cur.deals, contacts: cur.contacts, deal_next: cur.deal_next, deal_max: cur.deal_max, contact_next: cur.contact_next, contact_max: cur.contact_max });
-    const pause = async () => { await setState(db, "crm_quality", qs); return { done: false, stage: cur.stage, progress: progress() }; };
+    const save = async () => { await setState(db, "crm_quality", qs); };
+    const pause = async () => { await save(); return { done: false, stage: cur.stage, progress: progress() }; };
     if (cur.stage === "meta") {
       const notes = await qualityMeta(db, cur);
       qs.notes = notes.length ? notes : null;
@@ -1350,12 +1358,12 @@ async function syncCrmQualityStep(db: any, outOfTime: () => boolean, force: bool
       await setState(db, "crm_quality", qs);
     }
     if (cur.stage === "deals") {
-      if (!(await qualityDeals(db, cur, outOfTime))) return await pause();
+      if (!(await qualityDeals(db, cur, outOfTime, save))) return await pause();
       cur.stage = "contacts";
       await setState(db, "crm_quality", qs);
     }
     if (cur.stage === "contacts") {
-      if (!(await qualityContacts(db, cur, outOfTime))) return await pause();
+      if (!(await qualityContacts(db, cur, outOfTime, save))) return await pause();
       cur.stage = "dups";
       // დუბლიკატების ეტაპი ახალ გამოძახებაზე იწყება, სრული დროით.
       return await pause();
