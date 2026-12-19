@@ -18,11 +18,13 @@ drop trigger if exists deals_moved_time on public.deals;
 create trigger deals_moved_time before insert or update of raw on public.deals
   for each row execute function public.deals_set_moved_time();
 
--- ერთჯერადი შევსება. raw არ იცვლება, ამიტომ `update of raw` ტრიგერები (ახალი) არ ეშვება; deals_contract_dates ეშვება და იგივე მნიშვნელობებს წერს.
+-- ერთჯერადი შევსება (მხოლოდ ცარიელი სტრიქონები). raw არ იცვლება, ამიტომ ახალი `update of raw` ტრიგერი არ ეშვება;
+-- deals_contract_dates ეშვება და იგივე მნიშვნელობებს წერს. წარმოებაში შევსება ცალკე, ბლოკებად გაეშვა ამ ფაილამდე,
+-- რომ ALTER TABLE-ის ჩაკეტვა ერთი წუთი არ გაგრძელებულიყო; აქ დარჩენილი ცარიელები ივსება.
 update public.deals
    set moved_time = public.bx_timestamptz(raw->>'MOVED_TIME')
- where raw ? 'MOVED_TIME'
-   and moved_time is distinct from public.bx_timestamptz(raw->>'MOVED_TIME');
+ where moved_time is null
+   and raw ? 'MOVED_TIME';
 
 create or replace view public.deals_safe as
 select
