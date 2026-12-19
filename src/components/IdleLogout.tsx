@@ -5,7 +5,7 @@ import { idleState, readLastActivity, writeLastActivity, type IdleState } from "
 
 const EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel"] as const;
 
-/** 5 წუთი უმოქმედობის შემდეგ მომხმარებელი ავტომატურად გადის; ბოლო წუთზე ჩანს გაფრთხილება. */
+/** 20 წუთი უმოქმედობის შემდეგ მომხმარებელი ავტომატურად გადის; ბოლო წუთზე ჩანს გაფრთხილება. */
 export function IdleLogout() {
   const { session, signOut } = useAuth();
   if (isDemo || !session) return null;

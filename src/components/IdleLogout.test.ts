@@ -19,10 +19,11 @@ import { IdleTimer } from "./IdleLogout";
 import { IDLE_KEY, idleState } from "../lib/idle";
 
 describe("idleState", () => {
-  it("is active, then warns in the last minute, then expires at 5 minutes", () => {
-    expect(idleState(4 * 60_000 - 1, 0).kind).toBe("active");
-    expect(idleState(4 * 60_000 + 30_000, 0)).toEqual({ kind: "warn", secondsLeft: 30 });
-    expect(idleState(5 * 60_000, 0).kind).toBe("expired");
+  it("is active, then warns in the last minute, then expires at 20 minutes", () => {
+    expect(idleState(19 * 60_000 - 1, 0).kind).toBe("active");
+    expect(idleState(19 * 60_000 + 30_000, 0)).toEqual({ kind: "warn", secondsLeft: 30 });
+    expect(idleState(20 * 60_000, 0).kind).toBe("expired");
+    expect(idleState(5 * 60_000, 0).kind).toBe("active");
   });
 });
 
@@ -30,10 +31,10 @@ describe("IdleTimer", () => {
   beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
   afterEach(() => { act(() => root?.unmount()); host.remove(); vi.useRealTimers(); });
 
-  it("warns at 4 minutes and signs out at 5 minutes without activity", () => {
+  it("warns at 19 minutes and signs out at 20 minutes without activity", () => {
     const onExpire = vi.fn();
     render(onExpire);
-    act(() => { vi.advanceTimersByTime(4 * 60_000 + 1000); });
+    act(() => { vi.advanceTimersByTime(19 * 60_000 + 1000); });
     expect(dialog()).toBeTruthy();
     expect(onExpire).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(60_000); });
@@ -45,7 +46,7 @@ describe("IdleTimer", () => {
     render(onExpire);
     act(() => { vi.advanceTimersByTime(3 * 60_000); });
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })); });
-    act(() => { vi.advanceTimersByTime(4 * 60_000 + 1000); });
+    act(() => { vi.advanceTimersByTime(19 * 60_000 + 1000); });
     act(() => { button("დარჩენა").click(); });
     expect(dialog()).toBeNull();
     act(() => { vi.advanceTimersByTime(3 * 60_000); });
@@ -55,9 +56,9 @@ describe("IdleTimer", () => {
   it("activity in another tab (shared storage) keeps this tab signed in", () => {
     const onExpire = vi.fn();
     render(onExpire);
-    act(() => { vi.advanceTimersByTime(4 * 60_000); });
+    act(() => { vi.advanceTimersByTime(15 * 60_000); });
     localStorage.setItem(IDLE_KEY, String(Date.now()));
-    act(() => { vi.advanceTimersByTime(4 * 60_000); });
+    act(() => { vi.advanceTimersByTime(15 * 60_000); });
     expect(onExpire).not.toHaveBeenCalled();
   });
 });

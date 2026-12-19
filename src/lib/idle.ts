@@ -1,5 +1,5 @@
 // ავტომატური გასვლა უმოქმედობისას: დრო ყველა გახსნილ ტაბს შორის საერთოა (localStorage).
-export const IDLE_LIMIT_MS = 5 * 60 * 1000;
+export const IDLE_LIMIT_MS = 20 * 60 * 1000;
 export const IDLE_WARN_MS = 60 * 1000;
 export const IDLE_KEY = "idle-last-activity";
 
