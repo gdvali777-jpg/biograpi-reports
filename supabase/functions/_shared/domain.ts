@@ -1138,6 +1138,23 @@ export function redactSyncSecrets(text: string, secrets: (string | null | undefi
   return out;
 }
 
+/**
+ * საათობრივი (სამუშაო საათების) გაშვება: მხოლოდ შეცვლილი გარიგებები, ისტორია და ტასკები.
+ * დღიური ნაწილები (ჩარიცხვები, განვადება, ფასები, წაშლილების შემოწმება) მხოლოდ ღამის სრულ ციკლში რჩება.
+ * ღია ციკლის გაგრძელებისას სრული მოთხოვნა „მსუბუქს“ სრულად აქცევს, მსუბუქი კი სრულს არ ამსუბუქებს.
+ */
+export function syncCycleLight(openLight: boolean | null | undefined, isNewCycle: boolean, requestedLight: boolean): boolean {
+  if (isNewCycle) return requestedLight;
+  return !!openLight && requestedLight;
+}
+
+/** sync_runs.trigger → ადმინის ცხრილის ტექსტი. */
+export function syncTriggerLabel(trigger: string | null | undefined): string {
+  if (trigger === "hourly") return "საათობრივი";
+  if (trigger === "cron") return "ავტომატური";
+  return "ხელით";
+}
+
 /** წაშლილი გარიგებების კვირეული შემოწმება: ბოლო შემოწმებიდან 7 დღე გავიდა (ან არასდროს ყოფილა). */
 export const RECONCILE_EVERY_DAYS = 7;
 export function reconcileDue(lastAt: string | null | undefined, nowMs: number = Date.now()): boolean {
