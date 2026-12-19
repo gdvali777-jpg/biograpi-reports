@@ -9,7 +9,7 @@ import { go } from "../../router";
 import { ChartTip, axisProps } from "../sales/common";
 import {
   CRM_QUALITY_REPORT_KEY, EMPTY_QUALITY_FILTERS, QUALITY_PROJECT_OPTIONS, bandTone, dupShare, fieldRowsForExport, fieldStats, fmtInt, fmtPct,
-  qualityBands, qualityKpi, sectionFields, sectionStats, sortFieldRows,
+  qualityBands, qualityKpi, sectionFields, sectionStats, setQualityFilter, sortFieldRows,
   type Decision, type FieldStat, type QualityFilters, type QualityPayload, type SectionField, type SectionStat,
 } from "../../lib/crmQuality";
 
@@ -52,7 +52,7 @@ function CrmQualityReport({ tab }: { tab: Tab }) {
   const res = useAsync(() => api.crmQuality(f), [f.project, f.manager, f.year, f.month, f.from, f.to, stamp]);
   const p = res.data;
   const stats = useMemo(() => (p ? fieldStats(p) : []), [p]);
-  const set = (k: keyof QualityFilters, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof QualityFilters, v: string) => setF((x) => setQualityFilter(x, k, v));
   const any = Object.values(f).some(Boolean);
   const hasData = !!p && p.fields.length > 0;
 
@@ -62,7 +62,7 @@ function CrmQualityReport({ tab }: { tab: Tab }) {
         <div>
           <h1>CRM მონაცემების ხარისხი</h1>
           <p className="muted">
-            D1 ველების შევსება · R1 ველების რეპორტი · D3 დუბლიკატები. დილები (ყველა ფანელი) და კონტაქტები Bitrix24-დან, მხოლოდ წაკითხვით
+            რამდენად სრულად ივსება დილისა და კონტაქტის ველები, რომელი ველი რჩება ან უქმდება, და სად არის დუბლიკატი კონტაქტი. მონაცემი Bitrix24-დან, მხოლოდ წაკითხვით (დილები ყველა ფანელიდან)
             {p?.status?.done_at ? ` · წაკითხულია ${dateKa(p.status.done_at)}` : ""}. ლიდები არ შედის.
           </p>
         </div>
@@ -88,7 +88,7 @@ function CrmQualityReport({ tab }: { tab: Tab }) {
           <option value="">ყველა თვე</option>
           {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
         </select>
-        <label className="small muted">დღიდან <input className="input" type="date" aria-label="დღიდან" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
+        <label className="small muted" title="თარიღის არჩევა წელსა და თვეს ასუფთავებს">დღიდან <input className="input" type="date" aria-label="დღიდან" value={f.from} onChange={(e) => set("from", e.target.value)} /></label>
         <label className="small muted">დღემდე <input className="input" type="date" aria-label="დღემდე" value={f.to} onChange={(e) => set("to", e.target.value)} /></label>
         {any && <button type="button" className="btn ghost sm" onClick={() => setF(EMPTY_QUALITY_FILTERS)}>გასუფთავება ✕</button>}
       </div>

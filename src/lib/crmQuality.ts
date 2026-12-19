@@ -45,6 +45,14 @@ export function parseQualityPayload(data: unknown): QualityPayload {
 }
 
 /** ფილტრები → RPC პარამეტრები. */
+/** წელი/თვე და დღიდან/დღემდე ერთმანეთს გამორიცხავს: ერთის არჩევა მეორეს ასუფთავებს (ორივე ერთად ცარიელ შედეგს იძლეოდა). */
+export function setQualityFilter(f: QualityFilters, k: keyof QualityFilters, v: string): QualityFilters {
+  const next = { ...f, [k]: v };
+  if (v && (k === "year" || k === "month")) { next.from = ""; next.to = ""; }
+  if (v && (k === "from" || k === "to")) { next.year = ""; next.month = ""; }
+  return next;
+}
+
 export function qualityRpcArgs(f: QualityFilters) {
   const int = (v: string) => (v && /^\d+$/.test(v) ? Number(v) : null);
   const day = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
