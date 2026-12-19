@@ -8,6 +8,8 @@
 export const QUALITY_ID_STEP = 50;
 /** ერთ batch-ში ბრძანებები (Bitrix-ის ლიმიტი 50). */
 export const QUALITY_BATCH = 25;
+/** ერთ გამოძახებაში მაქსიმუმ ამდენი batch: Free გეგმაზე ფუნქციას რესურსი უწყდება (WORKER_RESOURCE_LIMIT). */
+export const QUALITY_BATCHES_PER_CALL = 5;
 /** ახალი სრული გადათვლა, თუ წინა დასრულდა ამაზე ადრე (სთ). */
 export const QUALITY_EVERY_HOURS = 20;
 
