@@ -1,0 +1,66 @@
+# ბაზის ავტომატური სარეზერვო ასლი (19.12.2026, გაგას დასტურით).
+# Supabase Free გეგმას ავტომატური სარეზერვო ასლი არ აქვს. ყოველ ღამე 04:30 თბილისით (00:30 UTC)
+# pg_dump (public, auth, supabase_migrations) → gpg AES256 დაშიფვრა → GitHub Actions artifact, 14 დღე.
+# რეპო საჯაროა, ამიტომ დაუშიფრავი ფაილი არსად იწერება და ლოგში არაფერი იბეჭდება ბაზიდან.
+# საჭირო secrets (Settings → Secrets and variables → Actions), ორივეს ამატებს გაგა:
+#   BACKUP_DB_URL      — Supabase → Connect → Session pooler (IPv4) connection string, პაროლით
+#   BACKUP_PASSPHRASE  — გრძელი შემთხვევითი ფრაზა; ინახება მხოლოდ გაგასთან (აღდგენისთვის საჭიროა)
+# სანამ ორივე არ არის, workflow არაფერს აკეთებს და წარმატებით სრულდება. აღდგენა: docs/backup.md
+name: ბაზის სარეზერვო ასლი
+
+on:
+  schedule:
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DB_URL: ${{ secrets.BACKUP_DB_URL }}
+      PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: secrets-ის შემოწმება
+        id: check
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "::notice::BACKUP_DB_URL ან BACKUP_PASSPHRASE არ არის დამატებული — სარეზერვო ასლი არ შეიქმნა."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: pg_dump (Postgres 17) და დაშიფვრა
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp=$(date -u +%Y%m%d-%H%M)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          docker run --rm -e DB_URL postgres:17 sh -c 'pg_dump "$DB_URL" -Fc --no-owner --no-privileges -n public -n auth -n supabase_migrations' \
+            | gpg --batch --yes --quiet --symmetric --cipher-algo AES256 --pinentry-mode loopback --passphrase-fd 3 \
+                  -o "reports-db-$stamp.dump.gpg" 3<<<"$PASSPHRASE"
+          size=$(stat -c %s "reports-db-$stamp.dump.gpg")
+          if [ "$size" -lt 1000000 ]; then
+            echo "::error::დაშიფრული ფაილი ძალიან პატარაა ($size ბაიტი) — dump ალბათ ვერ შესრულდა."
+            exit 1
+          fi
+          echo "::notice::სარეზერვო ასლი მზადაა: reports-db-$stamp.dump.gpg ($(( size / 1024 / 1024 )) MB, დაშიფრული)"
+
+      - name: შენახვა (14 დღე)
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-db-${{ env.STAMP }}
+          path: reports-db-${{ env.STAMP }}.dump.gpg
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
