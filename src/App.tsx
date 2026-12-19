@@ -15,6 +15,8 @@ import { Loading, Tabs } from "./components/ui";
 import { MOBILE_NAV_QUERY, legacySalesDigitalRedirect, moduleSoonTag, nextNavOpen, shellClassName } from "./lib/shellNav";
 import { LoginPage, NoAccessPage, ProfileErrorPage, SetPasswordPage } from "./pages/AuthPages";
 import { AuthConfirmPage } from "./pages/AuthConfirm";
+import { api } from "./lib/api";
+import { usagePath } from "./lib/reportUsage";
 // მოდულები ცალკე chunk-ებად: მთავარი გვერდი და შესვლა recharts-ს და სხვა მოდულების კოდს აღარ ტვირთავს.
 const MarketingPage = lazy(() => import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage })));
 const FinancePage = lazy(() => import("./pages/finance/FinancePage").then((m) => ({ default: m.FinancePage })));
@@ -25,6 +27,7 @@ const BitrixAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ def
 const StagesAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.StagesAdmin })));
 const FieldsAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.FieldsAdmin })));
 const MappingAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.MappingAdmin })));
+const UsageAdmin = lazy(() => import("./pages/admin/Usage").then((m) => ({ default: m.UsageAdmin })));
 const ScheduleAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.ScheduleAdmin })));
 
 export default function App() {
@@ -118,6 +121,8 @@ function Shell() {
   }, [narrow, navOpen]);
   const who = profile?.full_name || profile?.email || "";
   const initials = (profile?.full_name || profile?.email || "?").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+  const viewPath = usagePath(path);
+  useEffect(() => { if (viewPath) void api.logView?.(viewPath); }, [viewPath]);
   const legacyDigital = legacySalesDigitalRedirect(`/${seg.join("/")}`);
   useEffect(() => { if (legacyDigital) go(legacyDigital); }, [legacyDigital]);
 
@@ -220,15 +225,16 @@ function Home() {
   );
 }
 
-type AdminTab = "users" | "bitrix" | "stages" | "fields" | "mapping" | "schedule";
+type AdminTab = "users" | "usage" | "bitrix" | "stages" | "fields" | "mapping" | "schedule";
 function AdminPage({ tab, manageUsers }: { tab: string; manageUsers: boolean }) {
-  const t = (["users", "bitrix", "stages", "fields", "mapping", "schedule"].includes(tab) ? tab : "users") as AdminTab;
+  const t = (["users", "usage", "bitrix", "stages", "fields", "mapping", "schedule"].includes(tab) ? tab : "users") as AdminTab;
   return (
     <>
       <div className="page-head"><div><h1>ადმინისტრირება</h1><p className="muted">მომხმარებლები, წვდომები და Bitrix24-ის ინტეგრაცია</p></div></div>
       {!manageUsers ? <p className="empty">ადმინისტრირების მოდული ჩართულია, მაგრამ მომხმარებლების მართვა, ექსპორტის პოლიტიკა და Bitrix24-ის სინქრონიზაცია მხოლოდ სუპერ ადმინისტრატორს შეუძლია.</p> : <>
-      <Tabs<AdminTab> value={t} onChange={(v) => go(`/admin/${v}`)} items={[["users", "მომხმარებლები"], ["bitrix", "Bitrix24 სინქრონიზაცია"], ["stages", "ეტაპები"], ["fields", "ველები"], ["mapping", "წყაროები / პროექტები"], ["schedule", "სამუშაო დრო"]]} />
+      <Tabs<AdminTab> value={t} onChange={(v) => go(`/admin/${v}`)} items={[["users", "მომხმარებლები"], ["usage", "გამოყენება"], ["bitrix", "Bitrix24 სინქრონიზაცია"], ["stages", "ეტაპები"], ["fields", "ველები"], ["mapping", "წყაროები / პროექტები"], ["schedule", "სამუშაო დრო"]]} />
       {t === "users" && <UsersAdmin />}
+      {t === "usage" && <UsageAdmin />}
       {t === "bitrix" && <BitrixAdmin />}
       {t === "stages" && <StagesAdmin />}
       {t === "fields" && <FieldsAdmin />}
