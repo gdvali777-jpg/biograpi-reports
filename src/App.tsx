@@ -18,6 +18,7 @@ import { AuthConfirmPage } from "./pages/AuthConfirm";
 // მოდულები ცალკე chunk-ებად: მთავარი გვერდი და შესვლა recharts-ს და სხვა მოდულების კოდს აღარ ტვირთავს.
 const MarketingPage = lazy(() => import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage })));
 const FinancePage = lazy(() => import("./pages/finance/FinancePage").then((m) => ({ default: m.FinancePage })));
+const ItCrmPage = lazy(() => import("./pages/itcrm/ItCrmPage").then((m) => ({ default: m.ItCrmPage })));
 const SalesPage = lazy(() => import("./pages/sales/SalesPage").then((m) => ({ default: m.SalesPage })));
 const UsersAdmin = lazy(() => import("./pages/admin/Users").then((m) => ({ default: m.UsersAdmin })));
 const BitrixAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.BitrixAdmin })));
@@ -50,7 +51,7 @@ function Gate() {
   return <Shell />;
 }
 
-const ICON: Record<string, string> = { home: "◐", sales: "▲", marketing: "◆", finance: "●", operations: "▣", admin: "✦" };
+const ICON: Record<string, string> = { home: "◐", sales: "▲", marketing: "◆", finance: "●", operations: "▣", itcrm: "⌘", admin: "✦" };
 
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => {
@@ -126,6 +127,7 @@ function Shell() {
   else if (top === "marketing" && canSee(profile, "marketing")) page = <MarketingPage tab={seg[1] ?? ""} />;
   else if (top === "finance" && canSee(profile, "finance")) page = <FinancePage tab={seg[1] ?? "payments"} />;
   else if (top === "operations" && canSee(profile, "operations")) page = <SoonModule moduleKey={top} />;
+  else if (top === "itcrm" && canSee(profile, "itcrm")) page = <ItCrmPage tab={seg[1] ?? "d1"} />;
   else if (top === "admin" && isAdmin) page = <AdminPage tab={seg[1] ?? "users"} manageUsers={managesUsers} />;
   else page = <Home />;
 
