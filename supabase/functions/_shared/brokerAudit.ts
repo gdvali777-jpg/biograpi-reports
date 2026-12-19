@@ -41,11 +41,12 @@ export function iblockOf(def: { settings?: Record<string, unknown> | null } | un
 const ROLE_RULES: [Role, RegExp][] = [
   ["contract", /(ხელშეკრულ\S*\s*(ის\s*)?ტიპ|კონტრაქტ\S*\s*ტიპ|contract\s*type|ხელშეკრულების\s*პირობ)/i],
   ["rate", /(%|პროცენტ|საკომისი|commission|rate)/i],
-  ["taxid", /(პირადი|საიდენტიფიკაციო|ს\/კ|პ\/ნ|tax\s*id|personal\s*id|id\s*number|საგადასახადო)/i],
+  ["taxid", /(პირადი|იდენტიფიკ|ინდეტიფიკ|ინდენტიფიკ|ს\/კ|პ\/ნ|tax\s*id|personal\s*id|id\s*number|საგადასახადო)/i],
 ];
 export type Role = "contract" | "rate" | "taxid";
-/** ეს თვისებები ბაზაში არ ინახება (პერსონალური / საკონტაქტო). */
-const PRIVATE_LABEL = /(პირადი|საიდენტიფიკაციო|ს\/კ|პ\/ნ|tax|personal|ტელეფ|phone|მობ|mail|ელ\.?\s*ფოსტ|მისამართ|address|ანგარიშ|iban|account|დაბადებ|birth|პასპორტ|passport)/i;
+/** ბაზაში ინახება მხოლოდ ეს თვისებები (ხელშეკრულების ტიპი, %, დღგ). დანარჩენი — ნომრები, ტელეფონი, ანგარიში,
+ *  საკონტაქტო პირი, ფაილები — არ ინახება. */
+const KEEP_LABEL = /(ხელშეკრულ\S*\s*(ის\s*)?ტიპ|contract\s*type|%|პროცენტ|დღგ|vat)/i;
 
 export function roleOf(label: string): Role | null {
   for (const [role, re] of ROLE_RULES) if (re.test(label)) return role;
@@ -113,7 +114,7 @@ export function brokerElementRow(
     if (role === "taxid" && !tax) tax = digitsOnly(text);
     if (role === "contract" && !contract) contract = text;
     if (role === "rate" && rate === null) rate = parseRate(text, true);
-    if (!PRIVATE_LABEL.test(label)) props[label] = text.slice(0, 200);
+    if (KEEP_LABEL.test(label) && role !== "taxid") props[label] = text.slice(0, 200);
   }
   if (rate === null && contract) rate = parseRate(contract);
   const name = listValue(el.NAME);

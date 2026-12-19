@@ -26,6 +26,9 @@ describe("ბროკერების აუდიტი: სინქრო�
     expect(roleOf("საკომისიო %")).toBe("rate");
     expect(roleOf("პირადი ნომერი")).toBe("taxid");
     expect(roleOf("საიდენტიფიკაციო კოდი")).toBe("taxid");
+    expect(roleOf("საინდეტიფიკაციო ნომერი")).toBe("taxid");
+    expect(roleOf("საბროკერო ხელშეკრულების ტიპი")).toBe("contract");
+    expect(roleOf("გადასახელი %")).toBe("rate");
     expect(roleOf("მისამართი")).toBeNull();
   });
 
@@ -36,11 +39,14 @@ describe("ბროკერების აუდიტი: სინქრო�
       PROPERTY_2: { NAME: "პირადი ნომერი", TYPE: "S" },
       PROPERTY_3: { NAME: "ტელეფონი", TYPE: "S" },
       PROPERTY_4: { NAME: "კომენტარი", TYPE: "S" },
+      PROPERTY_5: { NAME: "საკონტაქტო ნომერი", TYPE: "S" },
+      PROPERTY_6: { NAME: "დღგ-ს გარეშე", TYPE: "L", DISPLAY_VALUES_FORM: { "9": "კი" } },
     };
-    const el = { ID: "180027", NAME: "ტესტ ბროკერი", PROPERTY_1: { "5": "11" }, PROPERTY_2: { "6": "01 001 012 345" }, PROPERTY_3: { "7": "599123456" }, PROPERTY_4: { "8": "VIP" } };
+    const el = { ID: "180027", NAME: "ტესტ ბროკერი", PROPERTY_1: { "5": "11" }, PROPERTY_2: { "6": "01 001 012 345" }, PROPERTY_3: { "7": "599123456" }, PROPERTY_4: { "8": "VIP" }, PROPERTY_5: "577000111", PROPERTY_6: "9" };
     const r = brokerElementRow(el, defs, "broker", 41, "2026-12-19T10:00:00Z");
     expect(r).toMatchObject({ id: 180027, iblock_id: 41, kind: "broker", name: "ტესტ ბროკერი", contract_type: "Standard 3%", rate: 0.03, id_tail: "2345", taxDigits: "01001012345", active: true });
-    expect(r.props).toEqual({ "ხელშეკრულების ტიპი": "Standard 3%", "კომენტარი": "VIP" });
+    expect(r.props).toEqual({ "ხელშეკრულების ტიპი": "Standard 3%", "დღგ-ს გარეშე": "კი" });
+    expect(JSON.stringify(r.props)).not.toContain("577000111");
     expect(JSON.stringify(r.props)).not.toContain("599123456");
     expect(JSON.stringify(r.props)).not.toContain("01001012345");
   });
