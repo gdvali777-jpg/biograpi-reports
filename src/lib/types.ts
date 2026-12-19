@@ -69,6 +69,7 @@ export type Settings = {
 export type Profile = {
   id: string; email: string; full_name: string; role: Role; modules: string[]; active: boolean;
   reports: string[]; project_scope: string[]; can_export: boolean; can_view_pii: boolean;
+  can_export_until?: string | null; can_view_pii_until?: string | null;
   updated_at?: string | null;
 };
 

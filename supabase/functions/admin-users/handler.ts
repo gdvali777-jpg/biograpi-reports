@@ -11,6 +11,7 @@ import {
   isValidEmail,
   normalizeRole,
   passwordError,
+  parseGrantUntil,
   roleForNewUser,
   type AppRole,
 } from "../_shared/domain.ts";
@@ -46,6 +47,12 @@ function grants(role: AppRole, body: any) {
     can_export: body.can_export === undefined ? base.can_export : !!body.can_export,
     can_view_pii: body.can_view_pii === undefined ? base.can_view_pii : !!body.can_view_pii,
   };
+}
+
+/** დროებითი ექსპორტი/პერსონალური: ვადა მხოლოდ ჩართულ უფლებაზე ინახება. */
+function readUntil(body: any, flagOn: boolean, key: "can_export_until" | "can_view_pii_until"): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (!flagOn) return { ok: true, value: null };
+  return parseGrantUntil(body[key]);
 }
 
 function fullNameOf(body: any): string {
@@ -98,7 +105,7 @@ function toActor(me: AdminUsersCaller): AdminUsersActor {
 }
 
 /** ადმინის ქმედების ჟურნალი (public.admin_audit, append-only). ჩაწერის შეცდომა ქმედებას არ აჩერებს. პაროლი/ბმული/კოდი არ იწერება. */
-export const AUDIT_FIELDS = ["full_name", "role", "modules", "reports", "project_scope", "can_export", "can_view_pii", "active"] as const;
+export const AUDIT_FIELDS = ["full_name", "role", "modules", "reports", "project_scope", "can_export", "can_view_pii", "active", "can_export_until", "can_view_pii_until"] as const;
 export function auditPick(row: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
   if (!row) return null;
   const out: Record<string, unknown> = {};
@@ -232,7 +239,7 @@ async function generateAuthLink(admin: any, input: { type: "invite" | "recovery"
   return { user: data.user, invite_link: issued.invite_link, code: issued.code };
 }
 
-async function upsertProfile(admin: any, userId: string, email: string, fullName: string, role: AppRole, access: ReturnType<typeof grants>) {
+async function upsertProfile(admin: any, userId: string, email: string, fullName: string, role: AppRole, access: ReturnType<typeof grants> & { can_export_until?: string | null; can_view_pii_until?: string | null }) {
   const { error } = await admin.from("profiles").upsert({
     id: userId,
     email,
@@ -255,7 +262,13 @@ function readNewUser(body: any, actor: AdminUsersActor) {
     callerRole: actor.role,
   });
   if ("error" in decided) return { ok: false as const, error: decided.error, status: 403 };
-  return { ok: true as const, email, role: decided.role, fullName: fullNameOf(body), access: grants(decided.role, body) };
+  const base = grants(decided.role, body);
+  const exportUntil = readUntil(body, base.can_export, "can_export_until");
+  if (!exportUntil.ok) return { ok: false as const, error: exportUntil.error, status: 400 };
+  const piiUntil = readUntil(body, base.can_view_pii, "can_view_pii_until");
+  if (!piiUntil.ok) return { ok: false as const, error: piiUntil.error, status: 400 };
+  const access = { ...base, can_export_until: exportUntil.value, can_view_pii_until: piiUntil.value };
+  return { ok: true as const, email, role: decided.role, fullName: fullNameOf(body), access };
 }
 
 export async function handleAdminUsers(req: Request, deps: {
@@ -300,6 +313,8 @@ export async function handleAdminUsers(req: Request, deps: {
               project_scope: p.project_scope ?? [],
               can_export: p.can_export ?? false,
               can_view_pii: p.can_view_pii ?? false,
+              can_export_until: p.can_export_until ?? null,
+              can_view_pii_until: p.can_view_pii_until ?? null,
               active: p.active ?? true,
               invited_at: u.invited_at,
               confirmed_at: u.email_confirmed_at ?? u.confirmed_at,
@@ -483,6 +498,18 @@ export async function handleAdminUsers(req: Request, deps: {
         if (body.project_scope !== undefined) patch.project_scope = cleanProjects(body.project_scope);
         if (body.can_export !== undefined) patch.can_export = !!body.can_export;
         if (body.can_view_pii !== undefined) patch.can_view_pii = !!body.can_view_pii;
+        if (body.can_export !== undefined || body.can_export_until !== undefined) {
+          const on = body.can_export !== undefined ? !!body.can_export : !!current.can_export;
+          const until = readUntil(body, on, "can_export_until");
+          if (!until.ok) return json({ error: until.error }, 400);
+          if (!on || body.can_export_until !== undefined) patch.can_export_until = until.value;
+        }
+        if (body.can_view_pii !== undefined || body.can_view_pii_until !== undefined) {
+          const on = body.can_view_pii !== undefined ? !!body.can_view_pii : !!current.can_view_pii;
+          const until = readUntil(body, on, "can_view_pii_until");
+          if (!until.ok) return json({ error: until.error }, 400);
+          if (!on || body.can_view_pii_until !== undefined) patch.can_view_pii_until = until.value;
+        }
         if (body.active !== undefined) patch.active = !!body.active;
         const { error } = await admin.from("profiles").update(patch).eq("id", body.user_id);
         if (error) throw error;

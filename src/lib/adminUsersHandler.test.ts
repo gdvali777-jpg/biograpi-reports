@@ -334,3 +334,37 @@ describe("admin-users: ადმინის ქმედებების ჟ�
     expect(res.status).toBe(200);
   });
 });
+
+describe("admin-users: დროებითი ექსპორტი / პერსონალური", () => {
+  const future = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const viewer = () => createAdmin(
+    [{ id: "viewer-1", email: "viewer@biograpi.ge", role: "viewer", active: true, can_export: false, can_view_pii: false, modules: ["sales"] }],
+    [{ id: "viewer-1", email: "viewer@biograpi.ge" }],
+  );
+  it("stores the end date with the grant and logs it", async () => {
+    const { admin, calls } = viewer();
+    const res = await post(admin, other, { action: "update", user_id: "viewer-1", can_export: true, can_export_until: future });
+    expect(res.status).toBe(200);
+    expect(calls.update[0]).toMatchObject({ can_export: true, can_export_until: new Date(future).toISOString() });
+    expect(calls.audit[0]).toMatchObject({ after: { can_export: true, can_export_until: new Date(future).toISOString() } });
+  });
+  it("refuses a date in the past or more than a year ahead", async () => {
+    const { admin, calls } = viewer();
+    const past = await post(admin, other, { action: "update", user_id: "viewer-1", can_view_pii: true, can_view_pii_until: "2020-01-01T00:00:00Z" });
+    expect(past.status).toBe(400);
+    const far = await post(admin, other, { action: "update", user_id: "viewer-1", can_view_pii: true, can_view_pii_until: new Date(Date.now() + 400 * 86_400_000).toISOString() });
+    expect(far.status).toBe(400);
+    expect(calls.update).toHaveLength(0);
+  });
+  it("turning the grant off clears its end date", async () => {
+    const { admin, calls } = viewer();
+    await post(admin, other, { action: "update", user_id: "viewer-1", can_export: false, can_export_until: future });
+    expect(calls.update[0]).toMatchObject({ can_export: false, can_export_until: null });
+  });
+  it("a new invite can carry a temporary grant", async () => {
+    const { admin, calls } = createAdmin([], []);
+    const res = await post(admin, other, { action: "invite_link", email: "temp@biograpi.ge", role: "viewer", can_export: true, can_export_until: future });
+    expect(res.status).toBe(200);
+    expect(calls.upsert[0]).toMatchObject({ can_export: true, can_export_until: new Date(future).toISOString(), can_view_pii_until: null });
+  });
+});

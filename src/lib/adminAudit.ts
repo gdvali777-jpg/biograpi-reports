@@ -1,5 +1,6 @@
 /** ადმინის ჟურნალის და სინქის მდგომარეობის ტიპები და ტექსტები. */
 import { MODULE_LABEL, REPORT_LABEL, ROLE_LABEL } from "./domain";
+import { untilLabel } from "./adminGrants";
 
 export type AuditRow = { id: number; at: string; actor_email: string | null; action: string; target_email: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null };
 export type SyncHealth = {
@@ -25,17 +26,22 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   profile_change_direct: "ცვლილება ბაზაში პირდაპირ",
   profile_insert_direct: "დამატება ბაზაში პირდაპირ",
   profile_delete_direct: "წაშლა ბაზაში პირდაპირ",
+  grant_expired: "დროებითი უფლების ვადა გავიდა",
+  invite_expired: "მოწვევის ვადა გავიდა (7 დღე)",
 };
 
 const FIELD_LABEL: Record<string, string> = {
   full_name: "სახელი", role: "როლი", modules: "მიმართულებები", reports: "რეპორტები", project_scope: "პროექტები",
   can_export: "ექსპორტი", can_view_pii: "პერსონალური", active: "აქტიური",
+  can_export_until: "ექსპორტის ვადა", can_view_pii_until: "პერსონალურის ვადა",
 };
 
 function show(key: string, v: unknown): string {
+  if ((v === null || v === undefined) && key.endsWith("_until")) return "უვადოდ";
   if (v === null || v === undefined) return "—";
   if (typeof v === "boolean") return v ? "კი" : "არა";
   if (key === "role") return ROLE_LABEL[String(v)] ?? String(v);
+  if (key === "can_export_until" || key === "can_view_pii_until") return untilLabel(String(v)) || String(v);
   if (Array.isArray(v)) {
     if (!v.length) return key === "project_scope" ? "ყველა" : "არცერთი";
     if (key === "modules") return v.map((m) => MODULE_LABEL[m as keyof typeof MODULE_LABEL] ?? m).join(", ");
