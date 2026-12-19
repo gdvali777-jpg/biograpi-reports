@@ -155,6 +155,11 @@ label.field > span.hint { font-weight: 400; color: var(--text-2); font-size: 12p
 .tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--bl-warm-200); border-radius: var(--r-lozenge); margin-bottom: 18px; flex-wrap: wrap; }
 .tab { border: 0; background: transparent; font: inherit; font-weight: 700; padding: 8px 16px; border-radius: var(--r-lozenge); cursor: pointer; color: var(--bl-black-80); }
 .tab.active { background: var(--bl-black); color: var(--bl-warm); }
+.sales-tabs { display: flex; flex-direction: column; align-items: flex-start; }
+.sales-tabs > .tabs { margin-bottom: 8px; }
+.sales-tabs .tabs-sub .tabs { background: transparent; padding: 0 4px; margin-bottom: 18px; }
+.sales-tabs .tabs-sub .tab { font-weight: 600; padding: 6px 12px; border: 1px solid var(--bl-warm-200); }
+.sales-tabs .tabs-sub .tab.active { background: var(--bl-warm-200); color: var(--bl-black); border-color: var(--bl-black); }
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bl-warm-200); border-radius: var(--r-lozenge); }
 .seg button { border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: var(--r-lozenge); cursor: pointer; color: var(--bl-black-80); }
 .seg button.on { background: var(--bl-red, #b63a32); color: #fff; }

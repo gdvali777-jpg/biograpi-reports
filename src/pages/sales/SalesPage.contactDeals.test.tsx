@@ -40,7 +40,8 @@ describe("გაყიდვები — კონტაქტის გარ�
   it("ჩანს sales მოდულით და contact_deals გასაღებით (15.12.2026-დან გასაღები სავალდებულოა)", async () => {
     h.profile = { email: "v@biograpi.ge", role: "viewer", active: true, modules: ["sales"], reports: ["contact_deals"], project_scope: [], can_export: false, can_view_pii: false };
     await mount("contact_deals");
-    expect(tabs()).toEqual(["კონტაქტის გარიგებები"]);
+    // 19.12.2026: ორი ზოლი — ჯგუფი „გარიგებები“ და მისი ერთადერთი ხილული ჩანართი.
+    expect(tabs()).toEqual(["გარიგებები", "კონტაქტის გარიგებები"]);
     expect(h.report).toHaveBeenCalledTimes(1);
     expect(h.go).not.toHaveBeenCalled();
     // გაყიდვების საერთო ჩატვირთვას არ ელოდება და საერთო ფილტრის ზოლი არ ჩანს
@@ -48,12 +49,14 @@ describe("გაყიდვები — კონტაქტის გარ�
     expect(document.querySelectorAll('select[aria-label="ეტაპის ჯგუფი"]')).toHaveLength(0);
   });
 
-  it("სუპერ ადმინს ათი ჩანართი აქვს: მეცხრე — კონტაქტის გარიგებები, ბოლო — Cold Leads", async () => {
+  it("სუპერ ადმინს ოთხი ჯგუფი აქვს; „გარიგებებში“ ხუთი ჩანართი, ბოლო — კონტაქტის გარიგებები", async () => {
     h.profile = { email: "g.dvali@biograpi.ge", role: "super_admin", active: true, modules: ["sales"], reports: [], project_scope: [] };
     await mount("contact_deals");
-    expect(tabs()).toHaveLength(10);
-    expect(tabs()[8]).toBe("კონტაქტის გარიგებები");
-    expect(tabs()[9]).toBe("Cold Leads");
+    expect(tabs().slice(0, 4)).toEqual(["მიმოხილვა", "გარიგებები", "ჯავშანი / SLA", "ლიდები"]);
+    expect(tabs().slice(4)).toEqual(["გარიგებები", "გაყიდვების რეპორტი", "გაუქმებები", "ბინის ცვლილება", "კონტაქტის გარიგებები"]);
+    // ჯგუფზე დაჭერა ხსნის მის პირველ ჩანართს; Cold Leads — „ლიდები“ ჯგუფში, ძველი ბმულით
+    act(() => { (document.querySelectorAll('[role="tab"]')[3] as HTMLButtonElement).click(); });
+    expect(h.go).toHaveBeenCalledWith("/sales/cold_leads");
   });
 
   it("contact_deals გასაღების გარეშე ჩანართი არ ჩანს და RPC არ იძახება", async () => {

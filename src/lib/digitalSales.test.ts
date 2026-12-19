@@ -313,7 +313,9 @@ describe("ბეჯი, დელტა და უფლება", () => {
     expect(defaultDigitalMonth([
       { month: "2026-11-01", dataSource: "snapshot" },
       { month: "2026-12-01", dataSource: "live" },
-    ], new Date("2026-12-13T08:00:00Z"))).toBe("2026-11-01");
+    ], new Date("2026-12-13T08:00:00Z"))).toBe("2026-12-01");
+    // თბილისის დროით: 31.12 22:00 UTC უკვე იანვარია.
+    expect(defaultDigitalMonth([], new Date("2026-12-31T22:00:00Z"))).toBe("2027-01-01");
   });
 
   it("დელტის ბანერი და ცვლილების დრო სკანირებისგან ცალკეა", () => {
