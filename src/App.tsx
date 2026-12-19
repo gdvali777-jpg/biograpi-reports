@@ -27,6 +27,7 @@ const BitrixAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ def
 const StagesAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.StagesAdmin })));
 const FieldsAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.FieldsAdmin })));
 const MappingAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.MappingAdmin })));
+const AuditAdmin = lazy(() => import("./pages/admin/Audit").then((m) => ({ default: m.AuditAdmin })));
 const UsageAdmin = lazy(() => import("./pages/admin/Usage").then((m) => ({ default: m.UsageAdmin })));
 const ScheduleAdmin = lazy(() => import("./pages/admin/Bitrix").then((m) => ({ default: m.ScheduleAdmin })));
 
@@ -225,16 +226,17 @@ function Home() {
   );
 }
 
-type AdminTab = "users" | "usage" | "bitrix" | "stages" | "fields" | "mapping" | "schedule";
+type AdminTab = "users" | "usage" | "audit" | "bitrix" | "stages" | "fields" | "mapping" | "schedule";
 function AdminPage({ tab, manageUsers }: { tab: string; manageUsers: boolean }) {
-  const t = (["users", "usage", "bitrix", "stages", "fields", "mapping", "schedule"].includes(tab) ? tab : "users") as AdminTab;
+  const t = (["users", "usage", "audit", "bitrix", "stages", "fields", "mapping", "schedule"].includes(tab) ? tab : "users") as AdminTab;
   return (
     <>
       <div className="page-head"><div><h1>ადმინისტრირება</h1><p className="muted">მომხმარებლები, წვდომები და Bitrix24-ის ინტეგრაცია</p></div></div>
       {!manageUsers ? <p className="empty">ადმინისტრირების მოდული ჩართულია, მაგრამ მომხმარებლების მართვა, ექსპორტის პოლიტიკა და Bitrix24-ის სინქრონიზაცია მხოლოდ სუპერ ადმინისტრატორს შეუძლია.</p> : <>
-      <Tabs<AdminTab> value={t} onChange={(v) => go(`/admin/${v}`)} items={[["users", "მომხმარებლები"], ["usage", "გამოყენება"], ["bitrix", "Bitrix24 სინქრონიზაცია"], ["stages", "ეტაპები"], ["fields", "ველები"], ["mapping", "წყაროები / პროექტები"], ["schedule", "სამუშაო დრო"]]} />
+      <div className="admin-tabs"><Tabs<AdminTab> value={t} onChange={(v) => go(`/admin/${v}`)} items={[["users", "მომხმარებლები"], ["usage", "გამოყენება"], ["audit", "ჟურნალი"], ["bitrix", "Bitrix24 სინქრონიზაცია"], ["stages", "ეტაპები"], ["fields", "ველები"], ["mapping", "წყაროები / პროექტები"], ["schedule", "სამუშაო დრო"]]} /></div>
       {t === "users" && <UsersAdmin />}
       {t === "usage" && <UsageAdmin />}
+      {t === "audit" && <AuditAdmin />}
       {t === "bitrix" && <BitrixAdmin />}
       {t === "stages" && <StagesAdmin />}
       {t === "fields" && <FieldsAdmin />}

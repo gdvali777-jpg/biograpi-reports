@@ -12,6 +12,7 @@ function createAdmin(profiles: Row[], users: Row[]) {
     generateLink: [] as { email: string; type: string }[],
     deleteUser: [] as string[],
     createUser: [] as string[],
+    audit: [] as Row[],
   };
   const from = () => {
     let filtered = profiles;
@@ -25,6 +26,7 @@ function createAdmin(profiles: Row[], users: Row[]) {
       range() { return Promise.resolve({ data: profiles, error: null }); },
       maybeSingle() { return Promise.resolve({ data: filtered[0] ?? null, error: null }); },
       upsert(payload: Row) { calls.upsert.push(payload); return Promise.resolve({ error: null }); },
+      insert(payload: Row) { calls.audit.push(payload); return Promise.resolve({ error: null }); },
       update(payload: Row) { return { eq() { calls.update.push(payload); return Promise.resolve({ error: null }); } }; },
     };
   };
@@ -291,5 +293,44 @@ describe("admin-users ჰენდლერი არსებულ ანგ�
       { active: true, reports: undefined },
       { active: undefined, reports: ["overview"] },
     ]);
+  });
+});
+
+describe("admin-users: ადმინის ქმედებების ჟურნალი", () => {
+  it("update writes only the changed fields, before and after", async () => {
+    const { admin, calls } = createAdmin(
+      [{ id: "viewer-1", email: "viewer@biograpi.ge", role: "viewer", active: true, can_export: false, modules: ["sales"] }],
+      [{ id: "viewer-1", email: "viewer@biograpi.ge" }],
+    );
+    const res = await post(admin, other, { action: "update", user_id: "viewer-1", can_export: true, modules: ["sales"] });
+    expect(res.status).toBe(200);
+    expect(calls.audit).toHaveLength(1);
+    expect(calls.audit[0]).toMatchObject({ action: "update", actor_id: "sa-other", target_id: "viewer-1", before: { can_export: false }, after: { can_export: true } });
+  });
+  it("disabling is logged as deactivate", async () => {
+    const { admin, calls } = createAdmin(
+      [{ id: "viewer-1", email: "viewer@biograpi.ge", role: "viewer", active: true }],
+      [{ id: "viewer-1", email: "viewer@biograpi.ge" }],
+    );
+    await post(admin, other, { action: "update", user_id: "viewer-1", active: false });
+    expect(calls.audit[0]).toMatchObject({ action: "deactivate", before: { active: true }, after: { active: false } });
+  });
+  it("never writes the password", async () => {
+    const { admin, calls } = createAdmin(
+      [{ id: "viewer-1", email: "viewer@biograpi.ge", role: "viewer", active: true }],
+      [{ id: "viewer-1", email: "viewer@biograpi.ge" }],
+    );
+    const res = await post(admin, other, { action: "set_password", user_id: "00000000-0000-4000-8000-000000000001", password: "Secret-Pass-123!" });
+    expect(JSON.stringify(calls.audit)).not.toContain("Secret-Pass-123!");
+    expect(res.status).toBeGreaterThanOrEqual(200);
+  });
+  it("a failing audit write does not stop the action", async () => {
+    const { admin } = createAdmin(
+      [{ id: "viewer-1", email: "viewer@biograpi.ge", role: "viewer", active: true }],
+      [{ id: "viewer-1", email: "viewer@biograpi.ge" }],
+    );
+    const broken = { ...admin, from: (t: string) => (t === "admin_audit" ? { insert: () => { throw new Error("down"); } } : admin.from()) };
+    const res = await post(broken as any, other, { action: "update", user_id: "viewer-1", full_name: "ახალი" });
+    expect(res.status).toBe(200);
   });
 });

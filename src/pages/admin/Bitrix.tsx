@@ -55,6 +55,7 @@ export function BitrixAdmin() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      <SyncHealthCard stamp={runs.data} />
       <div className="grid g2">
         <div className="card stack">
           <h3>სინქრონიზაცია</h3>
@@ -268,6 +269,34 @@ export function MappingAdmin() {
           ))}</tbody></table>
         </div>
       </div>
+    </div>
+  );
+}
+
+const PHASE_LABEL: Record<string, string> = {
+  done: "დასრულებული", meta: "ველები და ეტაპები", deals: "გარიგებები", details: "დეტალები", history: "ისტორია",
+  booked_history: "ჯავშნების ისტორია", finish: "ტასკები, ჩარიცხვები, ფასები", reconcile: "წაშლილების შემოწმება",
+};
+
+/** სინქის მდგომარეობა ერთ ხაზზე: ბოლო წარმატება, შეცდომები, მიმდინარე ეტაპი, გაფრთხილების წერილი. */
+export function SyncHealthCard({ stamp }: { stamp?: unknown }) {
+  const h = useAsync(() => api.syncHealth(), [stamp]);
+  const d = h.data;
+  if (h.error || !d) return null;
+  const ageH = d.last_success ? (Date.now() - Date.parse(d.last_success)) / 3_600_000 : Infinity;
+  const tone = d.errors_24h > 0 || ageH > 26 ? "g-lost" : ageH > 2.5 ? "warn" : "ok";
+  return (
+    <div className="card">
+      <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "baseline" }}>
+        <h3 style={{ margin: 0 }}>სინქის მდგომარეობა</h3>
+        <span className={`pill ${tone}`}>{tone === "ok" ? "წესრიგშია" : tone === "warn" ? "დიდი ხანია არ განახლებულა" : "საჭიროებს ყურადღებას"}</span>
+        <span className="small"><b>ბოლო წარმატებული:</b> {d.last_success ? fmtDateTime(d.last_success) : "—"}</span>
+        <span className="small"><b>შეცდომა:</b> 24 სთ — {d.errors_24h}, 7 დღე — {d.errors_7d}</span>
+        <span className="small"><b>გაშვება 24 სთ-ში:</b> {d.runs_24h}</span>
+        <span className="small"><b>ეტაპი:</b> {PHASE_LABEL[d.cycle_phase] ?? d.cycle_phase}</span>
+        {d.alert?.state === "problem" && <span className="small" style={{ color: "var(--crit)" }}>გაფრთხილების წერილი გაიგზავნა {d.alert.sent_at ? fmtDateTime(d.alert.sent_at) : ""}</span>}
+      </div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>ავტომატურად: 09:00–20:00 ყოველ საათში (მხოლოდ შეცვლილი გარიგებები) და 22:00-ზე სრული. პრობლემისას წერილი მოდის g.dvali@biograpi.ge-ზე.</p>
     </div>
   );
 }

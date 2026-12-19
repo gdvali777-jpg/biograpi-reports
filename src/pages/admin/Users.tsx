@@ -1,20 +1,21 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { AdminUser, MODULES } from "../../lib/types";
 import { fmtDateTime } from "../../lib/format";
 import { Alert, Loading, Modal, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { PROJECT_COLORS } from "../../lib/brand";
+import { EMPTY_USER_FILTER, USER_STATE_LABEL, accessSummary, filterUsers, userState, visibleReports, type UserFilter, type UserState } from "../../lib/adminView";
 import {
   MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, REPORT_MODULE, ROLE_LABEL,
   ADMIN_USER_MSG, AppRole, ReportKey, adminUserRowControls, defaultGrants, isProtectedCaller, isProtectedSuperAdmin, normalizeRole, passwordError,
   type AdminUsersActor,
 } from "../../lib/domain";
 
+const STATE_PILL: Record<UserState, string> = { disabled: "off", invited: "warn", never: "warn", active: "ok" };
 function status(u: AdminUser) {
-  if (!u.active) return <span className="pill off">გათიშული</span>;
-  if (!u.confirmed_at && !u.last_sign_in_at) return <span className="pill warn">მოწვეული</span>;
-  return <span className="pill ok">აქტიური</span>;
+  const st = userState(u);
+  return <span className={`pill ${STATE_PILL[st]}`}>{USER_STATE_LABEL[st]}</span>;
 }
 
 function genPassword() {
@@ -51,6 +52,9 @@ export function UsersAdmin() {
   const [pw, setPw] = useState<AdminUser | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
+  const [view, setView] = useState<AdminUser | null>(null);
+  const [filter, setFilter] = useState<UserFilter>(EMPTY_USER_FILTER);
+  const shown = useMemo(() => filterUsers(res.data ?? [], filter), [res.data, filter]);
 
   const act = async (fn: () => Promise<any>, ok: string) => {
     setMsg(null);
@@ -80,13 +84,28 @@ export function UsersAdmin() {
         <button className="btn primary" onClick={() => setInvite(true)}>+ მომხმარებლის მოწვევა</button>
       </div>
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      {res.data && (
+        <div className="filters" role="group" aria-label="მომხმარებლების ფილტრი">
+          <input className="input" type="search" placeholder="სახელი ან ელ-ფოსტა" aria-label="ძებნა" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} style={{ maxWidth: 260 }} />
+          <select className="input" aria-label="როლი" value={filter.role} onChange={(e) => setFilter({ ...filter, role: e.target.value })} style={{ maxWidth: 220 }}>
+            <option value="">ყველა როლი</option>
+            {(["super_admin", "executive", "department_head", "viewer"] as const).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+          </select>
+          <select className="input" aria-label="სტატუსი" value={filter.state} onChange={(e) => setFilter({ ...filter, state: e.target.value as UserFilter["state"] })} style={{ maxWidth: 200 }}>
+            <option value="">ყველა სტატუსი</option>
+            {(Object.keys(USER_STATE_LABEL) as UserState[]).map((k) => <option key={k} value={k}>{USER_STATE_LABEL[k]}</option>)}
+          </select>
+          <span className="small muted">{shown.length} / {res.data.length}</span>
+          {(filter.q || filter.role || filter.state) && <button type="button" className="btn ghost sm" onClick={() => setFilter(EMPTY_USER_FILTER)}>გასუფთავება ✕</button>}
+        </div>
+      )}
       {res.loading && !res.data ? <Loading /> : res.error ? <Alert kind="err">{res.error}</Alert> : (
         <div className="card" style={{ padding: 8 }}>
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>მომხმარებელი</th><th>როლი</th><th>მიმართულებები</th><th>რეპორტები</th><th>პროექტი</th><th>ქმედება</th><th>სტატუსი</th><th>ბოლო შესვლა</th><th className="r">მოქმედებები</th></tr></thead>
+              <thead><tr><th>მომხმარებელი</th><th>როლი</th><th>მიმართულებები</th><th>რეპორტები</th><th>პროექტი</th><th>ექსპორტი / პერს.</th><th>სტატუსი</th><th>ბოლო შესვლა</th><th className="r">მოქმედებები</th></tr></thead>
               <tbody>
-                {res.data!.map((u) => {
+                {shown.map((u) => {
                   const locked = isProtectedSuperAdmin(u.email);
                   const role = normalizeRole(u.role);
                   return (
@@ -94,11 +113,14 @@ export function UsersAdmin() {
                       <td><b>{u.full_name || "—"}</b><div className="small muted">{u.email}</div></td>
                       <td>{role === "super_admin" || locked ? <span className="pill" style={{ background: "var(--bl-red)", color: "var(--bl-warm)" }}>{ROLE_LABEL.super_admin}</span> : ROLE_LABEL[u.role] ?? u.role}</td>
                       <td>{role === "super_admin" || locked ? <span className="muted small">ყველა</span> : u.modules.length ? u.modules.map((m) => <span key={m} className="pill" style={{ marginRight: 4 }}>{MODULES.find((x) => x.key === m)?.name ?? MODULE_LABEL[m as keyof typeof MODULE_LABEL] ?? m}</span>) : <span className="muted small">არცერთი</span>}</td>
-                      <td className="small">{role === "super_admin" || locked ? "ყველა" : `${u.reports?.length ?? 0} / ${REPORT_KEYS.length}`}</td>
+                      <td className="small">{role === "super_admin" || locked ? "ყველა" : <ReportsPopover user={u} />}</td>
                       <td className="small">{role === "super_admin" || locked || !u.project_scope?.length ? "ყველა" : u.project_scope.join(", ")}</td>
-                      <td className="small">{(role === "super_admin" || locked || u.can_export) ? "ექსპორტი" : "—"} · {(role === "super_admin" || locked || u.can_view_pii) ? "პერსონალური" : "დამალული"}</td>
+                      <td className="small" style={{ whiteSpace: "nowrap" }}>
+                        <span className={`pill ${(role === "super_admin" || locked || u.can_export) ? "ok" : "off"}`} title="ექსპორტი (CSV / Excel)">{(role === "super_admin" || locked || u.can_export) ? "ექსპორტი" : "ექსპორტის გარეშე"}</span>{" "}
+                        <span className={`pill ${(role === "super_admin" || locked || u.can_view_pii) ? "ok" : "off"}`} title="პერსონალური მონაცემი (ტელეფონი, ელ-ფოსტა, პ/ნ)">{(role === "super_admin" || locked || u.can_view_pii) ? "პერსონალური" : "დამალული"}</span>
+                      </td>
                       <td>{status(u)}</td>
-                      <td className="small muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : "—"}</td>
+                      <td className="small muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : "არასდროს"}</td>
                       <td className="r" style={{ whiteSpace: "nowrap" }}>
                         <UserActionButtons
                           user={u}
@@ -108,7 +130,11 @@ export function UsersAdmin() {
                           onPassword={() => setPw(u)}
                           onLink={() => openLink(u)}
                           onResend={() => act(() => api.resend(u.id), `მოწვევა ხელახლა გაეგზავნა: ${u.email}`)}
-                          onToggleActive={() => act(() => api.updateUser(u.id, { active: !u.active }), u.active ? "მომხმარებელი გაითიშა" : "მომხმარებელი ჩაირთო")}
+                          onToggleActive={() => {
+                            if (u.active && !confirm(`გავთიშო ${u.email}? ვეღარ შევა სისტემაში, სანამ ხელახლა არ ჩართავ. მონაცემები და უფლებები შენახული რჩება.`)) return;
+                            act(() => api.updateUser(u.id, { active: !u.active }), u.active ? "მომხმარებელი გაითიშა" : "მომხმარებელი ჩაირთო");
+                          }}
+                          onView={() => setView(u)}
                         />
                       </td>
                     </tr>
@@ -148,6 +174,7 @@ export function UsersAdmin() {
         }} />}
       {pw && <PasswordForm user={pw} onClose={() => setPw(null)} onDone={() => { setPw(null); setMsg({ kind: "ok", text: `პაროლი დაყენდა: ${pw.email}` }); }} />}
       {issued && <IssuedBox {...issued} onClose={() => setIssued(null)} />}
+      {view && <AccessView user={view} onClose={() => setView(null)} />}
     </div>
   );
 }
@@ -161,7 +188,7 @@ type FormValue = {
   mode: CreateMode; password?: string;
 };
 
-export function UserActionButtons({ user, actor, linking, onEdit, onPassword, onLink, onResend, onToggleActive }: {
+export function UserActionButtons({ user, actor, linking, onEdit, onPassword, onLink, onResend, onToggleActive, onView }: {
   user: AdminUser;
   actor: AdminUsersActor | null;
   linking: boolean;
@@ -170,6 +197,7 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
   onLink: () => void;
   onResend: () => void;
   onToggleActive: () => void;
+  onView?: () => void;
 }) {
   const ui = actor ? adminUserRowControls(actor, user) : null;
   const linkTitle = ui && !ui.link.allow ? ui.link.error : !ui ? ADMIN_USER_MSG.forbidden : undefined;
@@ -180,6 +208,10 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
   return (
     <>
       <button className="btn sm" onClick={onEdit}>წვდომა</button>{" "}
+      <details className="row-menu">
+      <summary className="btn sm ghost" aria-label="სხვა მოქმედებები">⋯</summary>
+      <div className="row-menu-list">
+      {onView && <><button className="btn sm ghost" onClick={onView}>წვდომის ნახვა</button>{" "}</>}
       <span title={passwordTitle}>
         <button className="btn sm" disabled={!!passwordTitle} onClick={() => { if (!passwordTitle) onPassword(); }}>პაროლი</button>
       </span>{" "}
@@ -192,6 +224,8 @@ export function UserActionButtons({ user, actor, linking, onEdit, onPassword, on
         </span>{" "}
       </>}
       {statusToggle?.allow && <button className="btn sm ghost" onClick={onToggleActive}>{user.active ? "გათიშვა" : "ჩართვა"}</button>}
+      </div>
+      </details>
     </>
   );
 }
@@ -431,6 +465,41 @@ function IssuedBox({ email, link, code, password, kind, onClose }: Issued & { on
           </div>
         )}
       </div>
+    </Modal>
+  );
+}
+
+/** „X / 16“ — დაჭერით ჩანს, რომელი რეპორტებია ჩართული. */
+function ReportsPopover({ user }: { user: AdminUser }) {
+  const on = visibleReports(user);
+  return (
+    <details className="row-menu">
+      <summary className="small" style={{ cursor: "pointer" }} title="ჩართული რეპორტები">{on.length} / {REPORT_KEYS.length}</summary>
+      <div className="row-menu-list" style={{ minWidth: 220 }}>
+        {on.length ? on.map((k) => <div key={k} className="small">{REPORT_LABEL[k]}</div>) : <div className="small muted">არცერთი</div>}
+      </div>
+    </details>
+  );
+}
+
+/** რას ხედავს მომხმარებელი რეალურად (როლის, მიმართულების, რეპორტის და პროექტის წესებით). მხოლოდ ჩვენებაა. */
+export function AccessView({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const a = accessSummary(user);
+  return (
+    <Modal title={`რეალური წვდომა: ${user.full_name || user.email}`} onClose={onClose} actions={<button className="btn" onClick={onClose}>დახურვა</button>}>
+      {a.disabled ? <p className="empty">მომხმარებელი გათიშულია: სისტემაში ვერ შედის და არაფერი უჩანს.</p> : (
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="small"><b>როლი:</b> {a.role}{a.full ? " · ყველაფერი, მომხმარებლების მართვის ჩათვლით" : ""}</div>
+          <div className="small"><b>პროექტები:</b> {a.projects}</div>
+          <div className="small"><b>ექსპორტი:</b> {a.canExport ? "კი" : "არა"} · <b>პერსონალური მონაცემი:</b> {a.canViewPii ? "ჩანს" : "დამალულია"}</div>
+          {a.modules.length === 0 ? <p className="small muted">არცერთი მიმართულება.</p> : a.modules.map((m) => (
+            <div key={m.key}>
+              <b>{m.label}</b>
+              <div className="small muted">{m.reports.length ? m.reports.join(" · ") : "მიმართულება ჩანს, ცალკე რეპორტი არ არის ჩართული"}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
