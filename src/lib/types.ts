@@ -91,4 +91,5 @@ export const MODULES = [
   { key: "marketing", name: "მარკეტინგი", enabled: true },
   { key: "finance", name: "ფინანსები", enabled: true },
   { key: "operations", name: "ოპერაციები", enabled: false },
+  { key: "itcrm", name: "IT & CRM", enabled: true },
 ];

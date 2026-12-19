@@ -10,7 +10,7 @@ export type StageGroup = "lead" | "active" | "booked" | "contracted" | "lost" | 
 export type DealKind = "sale" | "cancel" | "change" | "other";
 export type AppRole = "super_admin" | "executive" | "department_head" | "viewer";
 
-export const MODULE_KEYS = ["sales", "marketing", "finance", "operations", "admin"] as const;
+export const MODULE_KEYS = ["sales", "marketing", "finance", "operations", "itcrm", "admin"] as const;
 export const REPORT_KEYS = [
   "overview",
   "sales_report",
@@ -26,6 +26,7 @@ export const REPORT_KEYS = [
   "cold_leads",
   "finance_payments",
   "finance_overdue_tranches",
+  "crm_data_quality",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -63,6 +64,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   cold_leads: "Cold Leads",
   finance_payments: "ჩარიცხვები: დილი დანიშნულებაში",
   finance_overdue_tranches: "ვადაგადაცილებული პირველი ტრანშები",
+  crm_data_quality: "CRM მონაცემების ხარისხი",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -70,6 +72,7 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   marketing: "მარკეტინგი",
   finance: "ფინანსები",
   operations: "ოპერაციები",
+  itcrm: "IT & CRM",
   admin: "ადმინისტრირება",
 };
 
@@ -89,6 +92,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   cold_leads: "sales",
   finance_payments: "finance",
   finance_overdue_tranches: "finance",
+  crm_data_quality: "itcrm",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;

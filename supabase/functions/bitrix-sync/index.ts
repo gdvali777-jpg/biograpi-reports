@@ -1,6 +1,6 @@
 // Bitrix24 → Supabase სინქრონიზაცია.
 // იძახებს: ადმინი (JWT) ან pg_cron (x-sync-secret).
-// action: run (ნაგულისხმევი) | reset | remap | contacts | schedule | test
+// action: run (ნაგულისხმევი) | reset | remap | contacts | schedule | test | quality (IT & CRM: მონაცემების ხარისხი, ცალკე ღამის ციკლი)
 //
 // ეტაპები (ერთ გამოძახებაში რამდენიც ეტევა დროის ლიმიტში; დანარჩენი —
 // შემდეგ გამოძახებაზე, კურსორი ინახება sync_state-ში):
@@ -15,6 +15,7 @@
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 import { CATALOG_SELECT, PRICE_PROJECTS, SITE_BACKEND, SITE_ORIGIN, catalogRow, pageFloorsAndBlocks, priceCheckDue, siteRows, type SiteBlock, type SiteFloor } from "../_shared/priceCheck.ts";
+import { CONTACT_PERSONAL_NO, DEAL_PROJECT_FIELD, QUALITY_BATCH, QUALITY_ID_STEP, cardSections, dealProject, enumTexts, filledOrds, findDuplicates, isDueQuality, nameKey, normEmail, normPersonalNo, normPhone, qualityDay, qualityFields, type BxFieldDef, type QualityField } from "../_shared/crmQuality.ts";
 import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
@@ -168,6 +169,10 @@ Deno.serve(async (req) => {
     if (action === "tranches") {
       const t0 = Date.now();
       return json(await syncTranches(db, () => Date.now() - t0 > BUDGET_MS, true));
+    }
+    if (action === "quality") {
+      const t0 = Date.now();
+      return json(await syncCrmQuality(db, () => Date.now() - t0 > BUDGET_MS, !viaCron && !!body.force));
     }
     if (action === "prices") {
       const t0 = Date.now();
@@ -1161,4 +1166,216 @@ async function remapAll(db: any, fromId = 0) {
     if (data.length < 100) break;
   }
   return { ok: true, done: true, remapped: total };
+}
+
+// ------------------------------------------------------------------ IT & CRM: მონაცემების ხარისხი
+// ცალკე ციკლი (cron 'crm-quality', 05:00 თბილისი + გაგრძელება), მთავარ სინქრონიზაციას არ ეხება. მხოლოდ კითხულობს Bitrix-ს.
+// ეტაპები: meta (ველები, ბარათის სექციები) → deals (ყველა ფანელი) → contacts → dups (დუბლიკატების ჯგუფები) → done.
+const QUALITY_SALT = Deno.env.get("SYNC_SECRET") || BX_BASE;
+
+async function qualityHash(v: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${QUALITY_SALT}\u0000${v}`));
+  return Array.from(new Uint8Array(buf).slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+type QualityCursor = { stage: "meta" | "deals" | "contacts" | "dups"; run_at: string; deal_max: number; deal_next: number; contact_max: number; contact_next: number; deals: number; contacts: number };
+
+async function loadQualityFields(db: any, entity: "D" | "C"): Promise<QualityField[]> {
+  const { data, error } = await db.from("crm_quality_fields").select("entity,ord,code,label,type,custom,multiple,active").eq("entity", entity);
+  if (error) throw new Error(`crm_quality_fields: ${error.message}`);
+  return (data ?? []) as QualityField[];
+}
+
+async function maxId(method: string): Promise<number> {
+  const r = await bx(method, { select: ["ID"], order: { ID: "DESC" }, start: -1 });
+  return Number(r.result?.[0]?.ID ?? 0);
+}
+
+async function qualityMeta(db: any, cur: QualityCursor) {
+  const [dealDefs, contactDefs] = await Promise.all([bx("crm.deal.fields"), bx("crm.contact.fields")]);
+  const fieldRows: QualityField[] = [];
+  for (const [entity, defs] of [["D", dealDefs.result], ["C", contactDefs.result]] as const) {
+    const existing = await loadQualityFields(db, entity);
+    fieldRows.push(...qualityFields(entity, defs as Record<string, BxFieldDef>, existing));
+  }
+  await upsert(db, "crm_quality_fields", fieldRows.map((f) => ({ ...f, updated_at: cur.run_at })), "entity,code");
+  // „სასურველი პროექტი“ და პროექტის ჩამონათვალი — დილის პროექტის დასადგენად.
+  const dd = dealDefs.result as Record<string, BxFieldDef>;
+  const wished = Object.entries(dd).find(([code, d]) => code.startsWith("UF_") && /სასურველი\s*პროექტ/i.test(String(d.listLabel || d.formLabel || d.title || "")))?.[0] ?? null;
+  await setState(db, "crm_quality_meta", {
+    project: DEAL_PROJECT_FIELD, project_items: dd[DEAL_PROJECT_FIELD]?.items ?? [],
+    wished, wished_items: wished ? dd[wished]?.items ?? [] : [],
+  });
+  // ბარათის სექციები (common scope). შეცდომა რეპორტს არ აჩერებს — სექციების ჩანართი იტყვის.
+  const custom = (e: "D" | "C") => fieldRows.filter((f) => f.entity === e && f.custom && f.active).map((f) => f.code);
+  const sections: any[] = [];
+  const errors: string[] = [];
+  for (const [layout, method, params, entity] of [
+    ["D0", "crm.deal.details.configuration.get", { scope: "C", extras: { dealCategoryId: 0 } }, "D"],
+    ["D3", "crm.deal.details.configuration.get", { scope: "C", extras: { dealCategoryId: 3 } }, "D"],
+    ["C", "crm.contact.details.configuration.get", { scope: "C" }, "C"],
+  ] as const) {
+    try {
+      const r = await bx(method, params as Record<string, unknown>);
+      sections.push(...cardSections(layout, r.result, custom(entity)));
+    } catch (e) { errors.push(`${layout}: ${safeMsg(e)}`); }
+  }
+  if (sections.length) {
+    const { error } = await db.from("crm_quality_sections").delete().neq("layout", "");
+    if (error) throw new Error(`crm_quality_sections: ${error.message}`);
+    await upsert(db, "crm_quality_sections", dedupeBy(sections, (s) => `${s.layout}|${s.code}`), "layout,code");
+  }
+  cur.deal_max = await maxId("crm.deal.list");
+  cur.contact_max = await maxId("crm.contact.list");
+  cur.deal_next = 1;
+  cur.contact_next = 1;
+  return errors;
+}
+
+async function qualityDeals(db: any, cur: QualityCursor, outOfTime: () => boolean): Promise<boolean> {
+  const fields = (await loadQualityFields(db, "D")).filter((f) => f.active);
+  const meta = await getState(db, "crm_quality_meta", {});
+  while (cur.deal_next <= cur.deal_max) {
+    if (outOfTime()) return false;
+    const cmds: Record<string, string> = {};
+    for (let i = 0; i < QUALITY_BATCH; i++) {
+      const a = cur.deal_next + i * QUALITY_ID_STEP;
+      if (a > cur.deal_max) break;
+      cmds[`d${i}`] = cmd("crm.deal.list", { order: { ID: "ASC" }, filter: { ">=ID": a, "<ID": a + QUALITY_ID_STEP }, select: ["*", "UF_*"], start: -1 });
+    }
+    const res = await bxBatch(cmds);
+    const rows: any[] = [];
+    for (const page of Object.values(res)) {
+      for (const d of (Array.isArray(page) ? page : []) as any[]) {
+        const id = Number(d.ID);
+        if (!id) continue;
+        rows.push({
+          id, category_id: d.CATEGORY_ID == null ? null : Number(d.CATEGORY_ID), d: qualityDay(d.DATE_CREATE),
+          project: dealProject(enumTexts(d[meta.project ?? DEAL_PROJECT_FIELD], meta.project_items), meta.wished ? enumTexts(d[meta.wished], meta.wished_items) : []),
+          assigned: d.ASSIGNED_BY_ID ? Number(d.ASSIGNED_BY_ID) : null, contact_id: d.CONTACT_ID ? Number(d.CONTACT_ID) : null,
+          filled: filledOrds(d, fields), run_at: cur.run_at,
+        });
+      }
+    }
+    if (rows.length) await upsert(db, "crm_quality_deals", dedupeBy(rows, (r) => r.id));
+    cur.deals += rows.length;
+    cur.deal_next += QUALITY_BATCH * QUALITY_ID_STEP;
+  }
+  return true;
+}
+
+async function qualityContacts(db: any, cur: QualityCursor, outOfTime: () => boolean): Promise<boolean> {
+  const fields = (await loadQualityFields(db, "C")).filter((f) => f.active);
+  while (cur.contact_next <= cur.contact_max) {
+    if (outOfTime()) return false;
+    const cmds: Record<string, string> = {};
+    for (let i = 0; i < QUALITY_BATCH; i++) {
+      const a = cur.contact_next + i * QUALITY_ID_STEP;
+      if (a > cur.contact_max) break;
+      cmds[`c${i}`] = cmd("crm.contact.list", { order: { ID: "ASC" }, filter: { ">=ID": a, "<ID": a + QUALITY_ID_STEP }, select: ["*", "UF_*", "PHONE", "EMAIL"], start: -1 });
+    }
+    const res = await bxBatch(cmds);
+    const rows: any[] = [];
+    for (const page of Object.values(res)) {
+      for (const c of (Array.isArray(page) ? page : []) as any[]) {
+        const id = Number(c.ID);
+        if (!id) continue;
+        const phones = [...new Set(((c.PHONE ?? []) as any[]).map((p) => normPhone(p?.VALUE)).filter((x): x is string => !!x))];
+        const emails = [...new Set(((c.EMAIL ?? []) as any[]).map((p) => normEmail(p?.VALUE)).filter((x): x is string => !!x))];
+        const pn = normPersonalNo(c[CONTACT_PERSONAL_NO]);
+        const name = nameKey(c.NAME, c.SECOND_NAME, c.LAST_NAME);
+        rows.push({
+          id, d: qualityDay(c.DATE_CREATE), assigned: c.ASSIGNED_BY_ID ? Number(c.ASSIGNED_BY_ID) : null, filled: filledOrds(c, fields),
+          pn_h: pn ? await qualityHash(`pn:${pn}`) : null,
+          phone_h: await Promise.all(phones.map((p) => qualityHash(`ph:${p}`))),
+          email_h: await Promise.all(emails.map((e) => qualityHash(`em:${e}`))),
+          name_h: name ? await qualityHash(`nm:${name}`) : null,
+          run_at: cur.run_at,
+        });
+      }
+    }
+    if (rows.length) await upsert(db, "crm_quality_contacts", dedupeBy(rows, (r) => r.id));
+    cur.contacts += rows.length;
+    cur.contact_next += QUALITY_BATCH * QUALITY_ID_STEP;
+  }
+  return true;
+}
+
+async function qualityDups(db: any, cur: QualityCursor) {
+  // ამ გაშვებაში აღარნანახი ჩანაწერები (Bitrix-ში წაშლილი) იშლება — მხოლოდ თუ რამე ნამდვილად წავიკითხეთ.
+  if (cur.deals > 0) {
+    const { error } = await db.from("crm_quality_deals").delete().lt("run_at", cur.run_at);
+    if (error) throw new Error(`crm_quality_deals: ${error.message}`);
+  }
+  if (cur.contacts > 0) {
+    const { error } = await db.from("crm_quality_contacts").delete().lt("run_at", cur.run_at);
+    if (error) throw new Error(`crm_quality_contacts: ${error.message}`);
+  }
+  const { data, error } = await db.rpc("crm_quality_dup_input");
+  if (error) throw new Error(`crm_quality_dup_input: ${error.message}`);
+  const input = ((data ?? []) as any[]).map((r) => ({ id: Number(r[0]), pn: r[1] ?? null, phones: r[2] ?? [], emails: r[3] ?? [], name: r[4] ?? null }));
+  const { groups, suspects } = findDuplicates(input);
+  const out: [number, number | null, number, boolean][] = [];
+  for (const [id, g] of groups) out.push([id, g.group, g.how, false]);
+  for (const id of suspects) out.push([id, null, 0, true]);
+  const { error: e2 } = await db.rpc("crm_quality_set_dups", { p_rows: out });
+  if (e2) throw new Error(`crm_quality_set_dups: ${e2.message}`);
+  return { groups: new Set([...groups.values()].map((g) => g.group)).size, members: groups.size, suspects: suspects.size };
+}
+
+async function syncCrmQuality(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; stage?: string; skipped?: boolean; error?: string; progress?: unknown }> {
+  // ორი პარალელური გამოძახება (cron + ღილაკი) ერთსა და იმავე კურსორს არ უნდა აწვალებდეს.
+  const lock = await getState(db, "crm_quality_lock", { until: null });
+  if (lock.until && Date.parse(lock.until) > Date.now()) return { done: false, stage: "busy" };
+  await setState(db, "crm_quality_lock", { until: new Date(Date.now() + 90_000).toISOString() });
+  try { return await syncCrmQualityStep(db, outOfTime, force); } finally { await setState(db, "crm_quality_lock", { until: null }); }
+}
+
+async function syncCrmQualityStep(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; stage?: string; skipped?: boolean; error?: string; progress?: unknown }> {
+  const qs = await getState(db, "crm_quality", { done_at: null, cursor: null, error: null, counts: null, notes: null });
+  try {
+    if (!qs.cursor) {
+      if (!force && !isDueQuality(qs.done_at)) return { done: true, skipped: true };
+      qs.cursor = { stage: "meta", run_at: new Date().toISOString(), deal_max: 0, deal_next: 1, contact_max: 0, contact_next: 1, deals: 0, contacts: 0 } satisfies QualityCursor;
+      qs.started_at = qs.cursor.run_at;
+      qs.notes = null;
+    }
+    const cur = qs.cursor as QualityCursor;
+    const progress = () => ({ stage: cur.stage, deals: cur.deals, contacts: cur.contacts, deal_next: cur.deal_next, deal_max: cur.deal_max, contact_next: cur.contact_next, contact_max: cur.contact_max });
+    const pause = async () => { await setState(db, "crm_quality", qs); return { done: false, stage: cur.stage, progress: progress() }; };
+    if (cur.stage === "meta") {
+      const notes = await qualityMeta(db, cur);
+      qs.notes = notes.length ? notes : null;
+      cur.stage = "deals";
+      await setState(db, "crm_quality", qs);
+    }
+    if (cur.stage === "deals") {
+      if (!(await qualityDeals(db, cur, outOfTime))) return await pause();
+      cur.stage = "contacts";
+      await setState(db, "crm_quality", qs);
+    }
+    if (cur.stage === "contacts") {
+      if (!(await qualityContacts(db, cur, outOfTime))) return await pause();
+      cur.stage = "dups";
+      // დუბლიკატების ეტაპი ახალ გამოძახებაზე იწყება, სრული დროით.
+      return await pause();
+    }
+    if (cur.stage === "dups") {
+      const d = await qualityDups(db, cur);
+      qs.counts = { deals: cur.deals, contacts: cur.contacts, dup_groups: d.groups, dup_members: d.members, suspects: d.suspects };
+    }
+    qs.done_at = new Date().toISOString();
+    qs.cursor = null;
+    qs.error = null;
+    qs.fails = 0;
+    await setState(db, "crm_quality", qs);
+    return { done: true, progress: qs.counts };
+  } catch (e) {
+    // შეცდომისას კურსორი რჩება: შემდეგი გამოძახება იმავე ადგილიდან გააგრძელებს. სამჯერ ზედიზედ — ციკლი წყდება.
+    qs.error = safeMsg(e);
+    qs.fails = (qs.fails ?? 0) + 1;
+    if (qs.fails >= 3) { qs.cursor = null; qs.fails = 0; qs.done_at = new Date().toISOString(); }
+    await setState(db, "crm_quality", qs);
+    return { done: !qs.cursor, error: qs.error };
+  }
 }

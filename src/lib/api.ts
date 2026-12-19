@@ -25,6 +25,7 @@ import { demoContactDeals } from "./contactDealsDemo";
 import { demoColdLeads, parseColdLeadsReport, type ColdLeadsQuery, type ColdLeadsReport } from "./coldLeads";
 import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./financePayments";
 import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
+import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -320,6 +321,17 @@ export const api = {
     const out = (data ?? {}) as Partial<FinancePayload>;
     return { year: Number(out.year ?? year), synced_at: out.synced_at ?? null, rows: Array.isArray(out.rows) ? out.rows : [] };
   },
+
+  /** IT & CRM: CRM მონაცემების ხარისხი. RPC ამოწმებს has_module('itcrm') + has_report('crm_data_quality') + ყველა პროექტს. */
+  async crmQuality(f: QualityFilters): Promise<QualityPayload> {
+    if (isDemo) return parseQualityPayload(demoQualityPayload());
+    const { data, error } = await sb().rpc("crm_quality_report", qualityRpcArgs(f));
+    if (error) throw new Error(error.message);
+    return parseQualityPayload(data);
+  },
+  /** IT & CRM: Bitrix-იდან ხელახლა წაკითხვა (მხოლოდ სუპერ ადმინი). ერთი ნაბიჯი ~25 წამი; done=false → კიდევ გამოძახება. */
+  crmQualityStep: (force: boolean): Promise<{ done: boolean; stage?: string; error?: string; progress?: Record<string, number> }> =>
+    isDemo ? demoOk({ done: true }) : fn("bitrix-sync", { action: "quality", force }),
 
   /** ფინანსები: ვადაგადაცილებული პირველი ტრანშები (სია 18 + სია 19). RPC ამოწმებს has_module('finance') + has_report('finance_overdue_tranches'). */
   async financeOverdueTranches(asOf?: string | null): Promise<OverduePayload> {
