@@ -28,6 +28,7 @@ import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
 import { demoClient360Payload, type Client360Payload } from "./client360";
 import { parseUsage, type UsagePayload } from "./reportUsage";
+import type { AuditRow, SyncHealth } from "./adminAudit";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -424,6 +425,18 @@ export const api = {
     const { data, error } = await sb().rpc("report_usage", { p_days: days });
     if (error) throw new Error(error.message);
     return parseUsage(data);
+  },
+  async adminAudit(before?: number | null): Promise<AuditRow[]> {
+    if (isDemo) return [];
+    const { data, error } = await sb().rpc("admin_audit_list", { p_limit: 300, p_before: before ?? null });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? (data as AuditRow[]) : [];
+  },
+  async syncHealth(): Promise<SyncHealth | null> {
+    if (isDemo) return null;
+    const { data, error } = await sb().rpc("sync_health");
+    if (error) throw new Error(error.message);
+    return (data ?? null) as SyncHealth | null;
   },
   async syncRuns() {
     if (isDemo) return [{ id: 1, started_at: new Date().toISOString(), finished_at: new Date().toISOString(), trigger: "cron", status: "done", phase: "done", message: "სადემონსტრაციო რეჟიმი", stats: { deals: 1400 } }];

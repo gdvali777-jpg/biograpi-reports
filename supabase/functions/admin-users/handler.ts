@@ -97,6 +97,31 @@ function toActor(me: AdminUsersCaller): AdminUsersActor {
   };
 }
 
+/** ადმინის ქმედების ჟურნალი (public.admin_audit, append-only). ჩაწერის შეცდომა ქმედებას არ აჩერებს. პაროლი/ბმული/კოდი არ იწერება. */
+export const AUDIT_FIELDS = ["full_name", "role", "modules", "reports", "project_scope", "can_export", "can_view_pii", "active"] as const;
+export function auditPick(row: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
+  if (!row) return null;
+  const out: Record<string, unknown> = {};
+  for (const k of AUDIT_FIELDS) if (row[k] !== undefined) out[k] = row[k];
+  return out;
+}
+async function audit(admin: any, actor: AdminUsersActor, action: string, target: { id?: string | null; email?: string | null }, before: unknown = null, after: unknown = null) {
+  try {
+    const res = await admin.from("admin_audit").insert({
+      actor_id: actor.id ?? null,
+      actor_email: actor.email ?? actor.profileEmail ?? null,
+      action,
+      target_id: target.id ?? null,
+      target_email: target.email ?? null,
+      before: before ?? null,
+      after: after ?? null,
+    });
+    if (res?.error) console.error("admin_audit", res.error.message ?? res.error);
+  } catch (e) {
+    console.error("admin_audit", (e as Error)?.message ?? e);
+  }
+}
+
 function toTarget(account: Account) {
   return {
     id: account.id,
@@ -301,6 +326,7 @@ export async function handleAdminUsers(req: Request, deps: {
             redirectTo: siteUrl || undefined,
           });
           if (error) throw new Error(mapAuthError(error.message ?? String(error)));
+          await audit(admin, actor, "invite_resent", { id: data.user.id, email: existing.authEmail });
           return json({ ok: true, id: data.user.id, user: publicUser(data.user, { email: existing.authEmail, role: existing.role }) });
         }
         const blocked = reject(authorizeAdminUserAction({
@@ -318,6 +344,7 @@ export async function handleAdminUsers(req: Request, deps: {
         });
         if (error) throw new Error(mapAuthError(error.message ?? String(error)));
         await upsertProfile(admin, data.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        await audit(admin, actor, "invite", { id: data.user.id, email: draft.email }, null, { full_name: draft.fullName, role: draft.role, ...draft.access });
         return json({ ok: true, id: data.user.id, user: publicUser(data.user, { email: draft.email, full_name: draft.fullName, role: draft.role }) });
       }
 
@@ -337,6 +364,7 @@ export async function handleAdminUsers(req: Request, deps: {
             redirectTo: siteUrl,
             fullName: String(account.authUser.user_metadata?.full_name ?? ""),
           });
+          await audit(admin, actor, kind === "recovery" ? "recovery_link" : "invite_link", { id: account.id, email: account.authUser.email });
           return json({ user: publicUser(issued.user, { email: account.authUser.email }), invite_link: issued.invite_link, code: issued.code, kind });
         }
         const email = String(body.email ?? "").trim().toLowerCase();
@@ -353,6 +381,7 @@ export async function handleAdminUsers(req: Request, deps: {
             redirectTo: siteUrl,
             fullName: String(existing.authUser.user_metadata?.full_name ?? ""),
           });
+          await audit(admin, actor, kind === "recovery" ? "recovery_link" : "invite_link", { id: existing.id, email: existing.authUser.email });
           return json({ user: publicUser(issued.user, { email: existing.authUser.email }), invite_link: issued.invite_link, code: issued.code, kind });
         }
         const blocked = reject(authorizeAdminUserAction({
@@ -366,6 +395,7 @@ export async function handleAdminUsers(req: Request, deps: {
         if (!draft.ok) return json({ error: draft.error }, draft.status);
         const issued = await generateAuthLink(admin, { type: "invite", email: draft.email, redirectTo: siteUrl, fullName: draft.fullName });
         await upsertProfile(admin, issued.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        await audit(admin, actor, "invite_link", { id: issued.user.id, email: draft.email }, null, { full_name: draft.fullName, role: draft.role, ...draft.access });
         return json({
           user: publicUser(issued.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }),
           invite_link: issued.invite_link,
@@ -398,6 +428,7 @@ export async function handleAdminUsers(req: Request, deps: {
         });
         if (error) return json({ error: mapAuthError(error.message ?? String(error)) }, /already|registered|exists/i.test(error.message ?? "") ? 400 : 500);
         await upsertProfile(admin, data.user.id, draft.email, draft.fullName, draft.role, draft.access);
+        await audit(admin, actor, "create_with_password", { id: data.user.id, email: draft.email }, null, { full_name: draft.fullName, role: draft.role, ...draft.access });
         return json({ user: publicUser(data.user, { email: draft.email, full_name: draft.fullName, role: draft.role, ...draft.access }) });
       }
 
@@ -417,15 +448,18 @@ export async function handleAdminUsers(req: Request, deps: {
             redirectTo: siteUrl,
             fullName: String(account.authUser.user_metadata?.full_name ?? ""),
           });
+          await audit(admin, actor, kind === "recovery" ? "recovery_link" : "invite_link", { id: account.id, email: account.authUser.email });
           return json({ ok: true, kind, invite_link: issued.invite_link, code: issued.code, user: publicUser(issued.user, { email: account.authUser.email }) });
         }
         if (kind === "recovery") {
           const { error } = await admin.auth.resetPasswordForEmail(account.authUser.email, { redirectTo: siteUrl || undefined });
           if (error) throw error;
+          await audit(admin, actor, "recovery_resent", { id: account.id, email: account.authUser.email });
           return json({ ok: true, kind: "recovery" });
         }
         const { error } = await admin.auth.admin.inviteUserByEmail(account.authUser.email, { redirectTo: siteUrl || undefined });
         if (error) throw error;
+        await audit(admin, actor, "invite_resent", { id: account.id, email: account.authUser.email });
         return json({ ok: true, kind: "invite" });
       }
 
@@ -455,6 +489,14 @@ export async function handleAdminUsers(req: Request, deps: {
         if (body.active !== undefined && !isProtectedAccount(account)) {
           await admin.auth.admin.updateUserById(body.user_id, { ban_duration: body.active ? "none" : "876000h" });
         }
+        const before = auditPick(current);
+        const after = auditPick(patch);
+        const changedKeys = Object.keys(after ?? {}).filter((k) => JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null));
+        if (changedKeys.length) {
+          const pickKeys = (o: Record<string, unknown> | null) => Object.fromEntries(changedKeys.map((k) => [k, o?.[k] ?? null]));
+          const kind = changedKeys.length === 1 && changedKeys[0] === "active" ? (patch.active ? "reactivate" : "deactivate") : "update";
+          await audit(admin, actor, kind, { id: account.id, email: account.authUser?.email ?? current.email }, pickKeys(before), pickKeys(after));
+        }
         return json({ ok: true });
       }
 
@@ -476,6 +518,7 @@ export async function handleAdminUsers(req: Request, deps: {
         if (blocked) return blocked;
         const { error } = await admin.auth.admin.updateUserById(userId, { password: pw, email_confirm: true });
         if (error) throw error;
+        await audit(admin, actor, "set_password", { id: userId, email: account.authUser?.email ?? account.profile?.email });
         return json({ ok: true });
       }
 
@@ -488,6 +531,7 @@ export async function handleAdminUsers(req: Request, deps: {
         if (blocked) return blocked;
         const { error } = await admin.auth.admin.deleteUser(body.user_id);
         if (error) throw error;
+        await audit(admin, actor, "delete", { id: String(body.user_id ?? ""), email: account?.authUser?.email ?? account?.profile?.email ?? null }, auditPick(account?.profile ?? null), null);
         return json({ ok: true });
       }
 
