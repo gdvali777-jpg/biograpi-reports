@@ -27,6 +27,7 @@ import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./finance
 import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
 import { demoClient360Payload, type Client360Payload } from "./client360";
+import { parseUsage, type UsagePayload } from "./reportUsage";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
 export type { SalesQuery };
@@ -412,6 +413,17 @@ export const api = {
     cache = null;
     if (action === "run" || action === "reset" || action === "remap") api.invalidate();
     return isDemo ? demoOk({ done: true, stats: { deals: 0 } }) : fn("bitrix-sync", { action, ...extra });
+  },
+  /** რეპორტის გახსნის აღრიცხვა (fire-and-forget): შეცდომა მომხმარებელს არ უჩანს. */
+  async logView(path: string): Promise<void> {
+    if (isDemo || !supabase) return;
+    try { await sb().rpc("log_report_view", { p_path: path }); } catch { /* აღრიცხვა არასავალდებულოა */ }
+  },
+  async reportUsage(days: number): Promise<UsagePayload> {
+    if (isDemo) return parseUsage({ days, since: null, by_path: [{ path: "/sales/overview", views: 42, users: 7, last: new Date().toISOString() }], by_user: [] });
+    const { data, error } = await sb().rpc("report_usage", { p_days: days });
+    if (error) throw new Error(error.message);
+    return parseUsage(data);
   },
   async syncRuns() {
     if (isDemo) return [{ id: 1, started_at: new Date().toISOString(), finished_at: new Date().toISOString(), trigger: "cron", status: "done", phase: "done", message: "სადემონსტრაციო რეჟიმი", stats: { deals: 1400 } }];
