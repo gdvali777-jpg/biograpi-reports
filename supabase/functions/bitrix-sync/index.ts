@@ -1,6 +1,6 @@
 // Bitrix24 → Supabase სინქრონიზაცია.
 // იძახებს: ადმინი (JWT) ან pg_cron (x-sync-secret).
-// action: run (ნაგულისხმევი) | reset | remap | contacts | schedule | test | quality (IT & CRM: მონაცემების ხარისხი, ცალკე ღამის ციკლი)
+// action: run (ნაგულისხმევი) | reset | remap | contacts | schedule | test | quality (IT & CRM: მონაცემების ხარისხი, ცალკე ღამის ციკლი) | brokers (IT & CRM: ბროკერების აუდიტი)
 //
 // ეტაპები (ერთ გამოძახებაში რამდენიც ეტევა დროის ლიმიტში; დანარჩენი —
 // შემდეგ გამოძახებაზე, კურსორი ინახება sync_state-ში):
@@ -16,6 +16,7 @@ import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common
 import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncCycleLight, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 import { CATALOG_SELECT, PRICE_PROJECTS, SITE_BACKEND, SITE_ORIGIN, catalogRow, pageFloorsAndBlocks, priceCheckDue, siteRows, type SiteBlock, type SiteFloor } from "../_shared/priceCheck.ts";
 import { CONTACT_PERSONAL_NO, DEAL_PROJECT_FIELD, QUALITY_BATCH, QUALITY_BATCHES_PER_CALL, QUALITY_ID_STEP, cardSections, dealProject, enumTexts, filledOrds, findDuplicates, isDueQuality, nameKey, normEmail, normPersonalNo, normPhone, qualityDay, qualityFields, type BxFieldDef, type QualityField } from "../_shared/crmQuality.ts";
+import { BROKER_CONTACT_SELECT, BROKER_DEAL_SELECT, BROKER_FIELDS, BROKER_HISTORY_SELECT, BROKER_SOURCE_IDS, brokerContactRow, brokerDealRow, brokerDue, brokerElementRow, brokerHistoryRow, iblockOf, roleOf, type BrokerKind, type ListFieldDef } from "../_shared/brokerAudit.ts";
 import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
 
 /** 25 წმ — მობილური/Safari ქსელი ~118 წამიან გამოძახებას წყვეტს. გაგრძელებას კლიენტი აკეთებს. */
@@ -173,6 +174,10 @@ Deno.serve(async (req) => {
     if (action === "quality") {
       const t0 = Date.now();
       return json(await syncCrmQuality(db, () => Date.now() - t0 > BUDGET_MS, !viaCron && !!body.force));
+    }
+    if (action === "brokers") {
+      const t0 = Date.now();
+      return json(await syncBrokerAudit(db, () => Date.now() - t0 > BUDGET_MS, !viaCron && !!body.force));
     }
     if (action === "prices") {
       const t0 = Date.now();
@@ -1391,5 +1396,196 @@ async function syncCrmQualityStep(db: any, outOfTime: () => boolean, force: bool
     if (qs.fails >= 3) { qs.cursor = null; qs.fails = 0; qs.done_at = new Date().toISOString(); }
     await setState(db, "crm_quality", qs);
     return { done: !qs.cursor, error: qs.error };
+  }
+}
+
+// ------------------------------------------------------------------ IT & CRM: ბროკერების მიკუთვნების აუდიტი
+// ცალკე ციკლი (cron 'broker-audit', 06:30 თბილისი + გაგრძელება). მთავარ სინქრონიზაციას არ ეხება. მხოლოდ კითხულობს Bitrix-ს:
+// meta (ველების settings → სიების ID) → lists (ორივე სიის ელემენტები) → deals (ბროკერზე მიბმული ან ბროკერული წყაროს
+// დილები, ყველა წელი და ფანელი) → contacts (მათი კონტაქტების შექმნის დრო და წყარო) → history (იმავე კონტაქტების
+// ყველა დილი: ჰქონდა თუ არა ბროკერამდე სხვა დილი) → done (ძველი სტრიქონები იშლება).
+type BrokerList = { kind: BrokerKind; IBLOCK_TYPE_ID: string; IBLOCK_ID: number };
+type BrokerCursor = {
+  stage: "meta" | "lists" | "deals" | "contacts" | "history"; run_at: string; lists: BrokerList[]; li: number; start: number;
+  q: number; last: number; ids: number[]; next: number; elements: number; deals: number; contacts: number; history: number;
+};
+const BROKER_DEAL_FILTERS: Record<string, unknown>[] = [
+  { [`>${BROKER_FIELDS.dealCompany}`]: 0 },
+  { [`>${BROKER_FIELDS.dealBroker}`]: 0 },
+  { "@SOURCE_ID": [...BROKER_SOURCE_IDS] },
+];
+
+async function brokerMeta(db: any, cur: BrokerCursor) {
+  const dealDefs = (await bx("crm.deal.fields")).result ?? {};
+  const lists: BrokerList[] = [];
+  const seen = new Set<number>();
+  for (const [kind, code] of [["company", BROKER_FIELDS.dealCompany], ["broker", BROKER_FIELDS.dealBroker]] as const) {
+    const ib = iblockOf(dealDefs[code]);
+    if (ib && !seen.has(ib.IBLOCK_ID)) { seen.add(ib.IBLOCK_ID); lists.push({ kind, ...ib }); }
+  }
+  if (!lists.length) throw new Error("ბროკერების სიები ვერ მოიძებნა (დილის ველების settings)");
+  const fields: Record<string, unknown> = {};
+  for (const l of lists) {
+    const r = (await bx("lists.field.get", { IBLOCK_TYPE_ID: l.IBLOCK_TYPE_ID, IBLOCK_ID: l.IBLOCK_ID })).result ?? {};
+    fields[String(l.IBLOCK_ID)] = Object.fromEntries(Object.entries(r as Record<string, any>).map(([c, d]) => [c, { name: d?.NAME, type: d?.TYPE, role: roleOf(String(d?.NAME ?? "")) }]));
+  }
+  await setState(db, "broker_audit_meta", { lists, run_at: cur.run_at, fields });
+  cur.lists = lists;
+  cur.li = 0;
+  cur.start = 0;
+}
+
+async function brokerLists(db: any, cur: BrokerCursor, outOfTime: () => boolean): Promise<boolean> {
+  while (cur.li < cur.lists.length) {
+    const l = cur.lists[cur.li];
+    const defs = ((await bx("lists.field.get", { IBLOCK_TYPE_ID: l.IBLOCK_TYPE_ID, IBLOCK_ID: l.IBLOCK_ID })).result ?? {}) as Record<string, ListFieldDef>;
+    let finished = false;
+    while (!finished) {
+      if (outOfTime()) return false;
+      const cmds: Record<string, string> = {};
+      for (let i = 0; i < 25; i++) {
+        cmds[`e${i}`] = cmd("lists.element.get", { IBLOCK_TYPE_ID: l.IBLOCK_TYPE_ID, IBLOCK_ID: l.IBLOCK_ID, ELEMENT_ORDER: { ID: "ASC" }, start: cur.start + i * 50 });
+      }
+      const res = await bxBatch(cmds);
+      const rows: any[] = [];
+      for (let i = 0; i < 25; i++) {
+        const page: any[] = Array.isArray(res[`e${i}`]) ? res[`e${i}`] : [];
+        for (const el of page) {
+          const { taxDigits, ...row } = brokerElementRow(el, defs, l.kind, l.IBLOCK_ID, cur.run_at);
+          if (!row.id) continue;
+          row.id_h = taxDigits ? await qualityHash(`bt:${taxDigits}`) : null;
+          rows.push(row);
+        }
+        if (page.length < 50) { finished = true; break; }
+      }
+      if (rows.length) await upsert(db, "broker_elements", dedupeBy(rows, (r) => r.id), "id");
+      cur.elements += rows.length;
+      cur.start += 25 * 50;
+    }
+    cur.li++;
+    cur.start = 0;
+  }
+  return true;
+}
+
+/** ბროკერული დილები: სამი ფილტრი თანმიმდევრობით, ID-ის კურსორით (start: -1, სწრაფი რეჟიმი). */
+async function brokerDeals(db: any, cur: BrokerCursor, outOfTime: () => boolean, save: () => Promise<void>): Promise<boolean> {
+  const contactIds = new Set<number>(cur.ids);
+  while (cur.q < BROKER_DEAL_FILTERS.length) {
+    if (outOfTime()) { cur.ids = [...contactIds]; return false; }
+    const res = await bx("crm.deal.list", { order: { ID: "ASC" }, filter: { ...BROKER_DEAL_FILTERS[cur.q], ">ID": cur.last }, select: BROKER_DEAL_SELECT, start: -1 });
+    const page: any[] = Array.isArray(res.result) ? res.result : [];
+    // ფილტრი რომ Bitrix-მა უგულებელყოს, ზედმეტი დილი მაინც არ ჩაიწერება.
+    const rows = page.map((d) => brokerDealRow(d, cur.run_at)).filter((r) => r.id && (r.company_el || r.broker_el || (r.source_id && (BROKER_SOURCE_IDS as readonly string[]).includes(r.source_id))));
+    if (rows.length) await upsert(db, "broker_deals", dedupeBy(rows, (r) => r.id), "id");
+    for (const r of rows) if (r.contact_id) contactIds.add(r.contact_id);
+    cur.deals += rows.length;
+    if (page.length < 50) { cur.q++; cur.last = 0; } else { cur.last = Number(page[page.length - 1].ID); }
+    cur.ids = [...contactIds];
+    await save();
+  }
+  cur.ids = [...contactIds].sort((a, b) => a - b);
+  return true;
+}
+
+async function brokerContacts(db: any, cur: BrokerCursor, outOfTime: () => boolean, save: () => Promise<void>): Promise<boolean> {
+  while (cur.next < cur.ids.length) {
+    if (outOfTime()) return false;
+    const part = cur.ids.slice(cur.next, cur.next + 25 * 50);
+    const groups = chunk(part, 50);
+    const cmds: Record<string, string> = {};
+    groups.forEach((g, i) => { cmds[`c${i}`] = cmd("crm.contact.list", { filter: { "@ID": g }, select: BROKER_CONTACT_SELECT, start: -1 }); });
+    const res = await bxBatch(cmds);
+    const rows: any[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      for (const c of (Array.isArray(res[`c${i}`]) ? res[`c${i}`] : []) as any[]) {
+        const row = brokerContactRow(c, cur.run_at);
+        if (row.id) rows.push(row);
+      }
+    }
+    if (rows.length) await upsert(db, "broker_contacts", dedupeBy(rows, (r) => r.id), "id");
+    cur.contacts += rows.length;
+    cur.next += part.length;
+    await save();
+  }
+  return true;
+}
+
+/** იმავე კონტაქტების ყველა დილი (ID, თარიღი, წყარო, ბროკერი) — „ბროკერამდე სხვა დილი“ ნიშნისთვის. */
+async function brokerHistory(db: any, cur: BrokerCursor, outOfTime: () => boolean, save: () => Promise<void>): Promise<boolean> {
+  while (cur.next < cur.ids.length) {
+    if (outOfTime()) return false;
+    const group = cur.ids.slice(cur.next, cur.next + 50);
+    const rows: any[] = [];
+    let last = 0;
+    for (;;) {
+      const res = await bx("crm.deal.list", { order: { ID: "ASC" }, filter: { "@CONTACT_ID": group, ">ID": last }, select: BROKER_HISTORY_SELECT, start: -1 });
+      const page: any[] = Array.isArray(res.result) ? res.result : [];
+      for (const d of page) { const r = brokerHistoryRow(d, cur.run_at); if (r.id && r.contact_id) rows.push(r); }
+      if (page.length < 50) break;
+      last = Number(page[page.length - 1].ID);
+    }
+    if (rows.length) await upsert(db, "broker_contact_deals", dedupeBy(rows, (r) => r.id), "id");
+    cur.history += rows.length;
+    cur.next += group.length;
+    await save();
+  }
+  return true;
+}
+
+async function syncBrokerAudit(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; stage?: string; skipped?: boolean; error?: string; progress?: unknown }> {
+  const lock = await getState(db, "broker_audit_lock", { until: null });
+  if (lock.until && Date.parse(lock.until) > Date.now()) return { done: false, stage: "busy" };
+  await setState(db, "broker_audit_lock", { until: new Date(Date.now() + 45_000).toISOString() });
+  try { return await syncBrokerAuditStep(db, outOfTime, force); } finally { await setState(db, "broker_audit_lock", { until: null }); }
+}
+
+async function syncBrokerAuditStep(db: any, outOfTime: () => boolean, force: boolean): Promise<{ done: boolean; stage?: string; skipped?: boolean; error?: string; progress?: unknown }> {
+  const bs = await getState(db, "broker_audit", { done_at: null, cursor: null, error: null, counts: null });
+  try {
+    if (!bs.cursor) {
+      if (!force && !brokerDue(bs.done_at)) return { done: true, skipped: true };
+      bs.cursor = { stage: "meta", run_at: new Date().toISOString(), lists: [], li: 0, start: 0, q: 0, last: 0, ids: [], next: 0, elements: 0, deals: 0, contacts: 0, history: 0 } satisfies BrokerCursor;
+      bs.started_at = bs.cursor.run_at;
+    }
+    const cur = bs.cursor as BrokerCursor;
+    const save = async () => { await setState(db, "broker_audit", bs); };
+    const pause = async () => {
+      await save();
+      return { done: false, stage: cur.stage, progress: { elements: cur.elements, deals: cur.deals, contacts: cur.contacts, history: cur.history, next: cur.next, of: cur.ids.length } };
+    };
+    if (cur.stage === "meta") { await brokerMeta(db, cur); cur.stage = "lists"; await save(); }
+    if (cur.stage === "lists") {
+      if (!(await brokerLists(db, cur, outOfTime))) return await pause();
+      cur.stage = "deals"; cur.q = 0; cur.last = 0; cur.ids = []; await save();
+    }
+    if (cur.stage === "deals") {
+      if (!(await brokerDeals(db, cur, outOfTime, save))) return await pause();
+      cur.stage = "contacts"; cur.next = 0; await save();
+    }
+    if (cur.stage === "contacts") {
+      if (!(await brokerContacts(db, cur, outOfTime, save))) return await pause();
+      cur.stage = "history"; cur.next = 0; await save();
+    }
+    if (cur.stage === "history") {
+      if (!(await brokerHistory(db, cur, outOfTime, save))) return await pause();
+    }
+    for (const t of ["broker_elements", "broker_deals", "broker_contacts", "broker_contact_deals"]) {
+      const { error } = await db.from(t).delete().lt("run_at", cur.run_at);
+      if (error) throw new Error(`${t}: ${error.message}`);
+    }
+    bs.counts = { elements: cur.elements, deals: cur.deals, contacts: cur.contacts, contact_ids: cur.ids.length, history: cur.history, lists: cur.lists.map((l) => ({ kind: l.kind, iblock: l.IBLOCK_ID })) };
+    bs.done_at = new Date().toISOString();
+    bs.cursor = null;
+    bs.error = null;
+    bs.fails = 0;
+    await save();
+    return { done: true, progress: bs.counts };
+  } catch (e) {
+    bs.error = safeMsg(e);
+    bs.fails = (bs.fails ?? 0) + 1;
+    if (bs.fails >= 3) { bs.cursor = null; bs.fails = 0; bs.done_at = new Date().toISOString(); }
+    await setState(db, "broker_audit", bs);
+    return { done: !bs.cursor, error: bs.error };
   }
 }
