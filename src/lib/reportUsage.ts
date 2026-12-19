@@ -12,6 +12,7 @@ const TABS: Record<string, string> = {
   "sales/cancellations": "გაუქმებები", "sales/changes": "ცვლილებები", "sales/contact_deals": "კონტაქტის გარიგებები", "sales/booking": "ჯავშნები",
   "sales/cold_leads": "Cold Leads", "marketing/digital": "Digital Sales", "itcrm/d1": "CRM ხარისხი", "itcrm/r1": "CRM ხარისხი · ველები",
   "itcrm/secd": "CRM ხარისხი · დილის სექციები", "itcrm/secc": "CRM ხარისხი · კონტაქტის სექციები", "itcrm/d3": "CRM ხარისხი · დუბლიკატები",
+  "itcrm/apts": "ბინები: Bitrix24 ↔ საიტი",
 };
 
 /** მხოლოდ მოდული და ტაბი (/sales/funnel), დანარჩენი (id, ფილტრი) არ ინახება. ადმინის გვერდები არ ითვლება. */

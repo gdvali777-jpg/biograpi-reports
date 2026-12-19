@@ -28,6 +28,7 @@ export const REPORT_KEYS = [
   "finance_payments",
   "finance_overdue_tranches",
   "crm_data_quality",
+  "apartment_check",
 ] as const;
 
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -67,6 +68,7 @@ export const REPORT_LABEL: Record<ReportKey, string> = {
   finance_payments: "ჩარიცხვები: დილი დანიშნულებაში",
   finance_overdue_tranches: "ვადაგადაცილებული პირველი ტრანშები",
   crm_data_quality: "CRM მონაცემების ხარისხი",
+  apartment_check: "ბინები: Bitrix24 ↔ საიტი",
 };
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
@@ -96,6 +98,7 @@ export const REPORT_MODULE: Record<ReportKey, ModuleKey> = {
   finance_payments: "finance",
   finance_overdue_tranches: "finance",
   crm_data_quality: "itcrm",
+  apartment_check: "itcrm",
 };
 
 const CONTRACT_NAME = /დასრულება|გადასამოწმებელი ხელშეკრულება|დახარვეზებული|პირველი ტრანში/;

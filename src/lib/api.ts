@@ -27,6 +27,7 @@ import { demoFinancePayload, FINANCE_YEAR, type FinancePayload } from "./finance
 import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
 import { demoClient360Payload, type Client360Payload } from "./client360";
+import { demoAptPayload, parseAptPayload, type AptPayload } from "./apartmentCheck";
 import { parseUsage, type UsagePayload } from "./reportUsage";
 import { parseTemplates, type RoleTemplate, type RoleTemplateDraft } from "./adminGrants";
 import type { AuditRow, SyncHealth } from "./adminAudit";
@@ -337,6 +338,14 @@ export const api = {
   /** IT & CRM: Bitrix-იდან ხელახლა წაკითხვა (მხოლოდ სუპერ ადმინი). ერთი ნაბიჯი ~25 წამი; done=false → კიდევ გამოძახება. */
   crmQualityStep: (force: boolean): Promise<{ done: boolean; stage?: string; error?: string; progress?: Record<string, number> }> =>
     isDemo ? demoOk({ done: true }) : fn("bitrix-sync", { action: "quality", force }),
+
+  /** IT & CRM: ბინები Bitrix24 ↔ საიტი. RPC ამოწმებს has_module('itcrm') + has_report('apartment_check'), პროექტები project_allowed()-ით. */
+  async apartmentCheck(): Promise<AptPayload> {
+    if (isDemo) return demoAptPayload();
+    const { data, error } = await sb().rpc("apartment_check_report");
+    if (error) throw new Error(error.message);
+    return parseAptPayload(data);
+  },
 
   /** ფინანსები: ვადაგადაცილებული პირველი ტრანშები (სია 18 + სია 19). RPC ამოწმებს has_module('finance') + has_report('finance_overdue_tranches'). */
   async financeOverdueTranches(asOf?: string | null): Promise<OverduePayload> {
