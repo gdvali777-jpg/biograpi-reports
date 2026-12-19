@@ -139,3 +139,19 @@ describe("რეპორტის დათვლა", () => {
     expect(fieldStats(parseQualityPayload(demoQualityPayload())).length).toBeGreaterThan(30);
   });
 });
+
+describe("CRM quality filters: year/month vs date range", async () => {
+  const { setQualityFilter, EMPTY_QUALITY_FILTERS } = await import("./crmQuality");
+  it("choosing a year clears the date range", () => {
+    const f = { ...EMPTY_QUALITY_FILTERS, from: "2026-01-01", to: "2026-02-01" };
+    expect(setQualityFilter(f, "year", "2025")).toMatchObject({ year: "2025", from: "", to: "" });
+  });
+  it("choosing a date clears year and month", () => {
+    const f = { ...EMPTY_QUALITY_FILTERS, year: "2026", month: "3" };
+    expect(setQualityFilter(f, "from", "2026-03-05")).toMatchObject({ from: "2026-03-05", year: "", month: "" });
+  });
+  it("clearing a field touches nothing else", () => {
+    const f = { ...EMPTY_QUALITY_FILTERS, year: "2026", project: "SAK" };
+    expect(setQualityFilter(f, "month", "")).toEqual({ ...f, month: "" });
+  });
+});
