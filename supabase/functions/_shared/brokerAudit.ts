@@ -129,19 +129,15 @@ export function brokerElementRow(
 export function brokerContactRow(c: Record<string, unknown>, runAt: string) {
   const name = [c.NAME, c.SECOND_NAME, c.LAST_NAME].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || null;
   const phones = Array.isArray(c.PHONE) ? (c.PHONE as { VALUE?: string }[]).map((p) => String(p?.VALUE ?? "").trim()).filter(Boolean) : [];
-  const el = (v: unknown) => {
-    const n = Number(Array.isArray(v) ? v[0] : v);
-    return Number.isSafeInteger(n) && n > 0 ? n : null;
-  };
   return {
     id: Number(c.ID),
-    created_at: c.DATE_CREATE ? new Date(String(c.DATE_CREATE)).toISOString() : null,
+    created_at: iso(c.DATE_CREATE),
     source_id: String(c.SOURCE_ID ?? "").trim() || null,
     source_desc: String(c.SOURCE_DESCRIPTION ?? "").trim().slice(0, 300) || null,
     name,
     phone: phones[0] ?? null,
-    company_el: el(c[BROKER_FIELDS.contactCompany]),
-    broker_el: el(c[BROKER_FIELDS.contactBroker]),
+    company_el: posInt(c[BROKER_FIELDS.contactCompany]),
+    broker_el: posInt(c[BROKER_FIELDS.contactBroker]),
     run_at: runAt,
   };
 }
@@ -150,3 +146,55 @@ export const BROKER_CONTACT_SELECT = [
   "ID", "NAME", "SECOND_NAME", "LAST_NAME", "DATE_CREATE", "SOURCE_ID", "SOURCE_DESCRIPTION", "PHONE",
   BROKER_FIELDS.contactCompany, BROKER_FIELDS.contactBroker,
 ];
+
+const posInt = (v: unknown): number | null => {
+  const n = Number(Array.isArray(v) ? v[0] : v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+const iso = (v: unknown): string | null => {
+  if (!v) return null;
+  const t = new Date(String(v));
+  return Number.isNaN(t.getTime()) ? null : t.toISOString();
+};
+
+export const BROKER_DEAL_SELECT = [
+  "ID", "CATEGORY_ID", "STAGE_ID", "DATE_CREATE", "OPPORTUNITY", "CURRENCY_ID", "ASSIGNED_BY_ID", "CONTACT_ID", "SOURCE_ID",
+  BROKER_FIELDS.dealCompany, BROKER_FIELDS.dealBroker, BROKER_FIELDS.dealBrokerText, BROKER_FIELDS.dealPct,
+];
+
+/** crm.deal.list → broker_deals. % ველიდან: "4,5" / "4.5%" → 0.045. */
+export function brokerDealRow(d: Record<string, unknown>, runAt: string) {
+  const amount = Number(String(d.OPPORTUNITY ?? "").replace(",", "."));
+  return {
+    id: Number(d.ID),
+    category_id: d.CATEGORY_ID == null || d.CATEGORY_ID === "" ? null : Number(d.CATEGORY_ID),
+    stage_id: String(d.STAGE_ID ?? "") || null,
+    created_at: iso(d.DATE_CREATE),
+    amount: Number.isFinite(amount) && amount > 0 ? amount : null,
+    currency: String(d.CURRENCY_ID ?? "") || null,
+    assigned: posInt(d.ASSIGNED_BY_ID),
+    contact_id: posInt(d.CONTACT_ID),
+    source_id: String(d.SOURCE_ID ?? "").trim() || null,
+    company_el: posInt(d[BROKER_FIELDS.dealCompany]),
+    broker_el: posInt(d[BROKER_FIELDS.dealBroker]),
+    broker_text: String(d[BROKER_FIELDS.dealBrokerText] ?? "").trim().slice(0, 200) || null,
+    pct: parseRate(d[BROKER_FIELDS.dealPct], true),
+    run_at: runAt,
+  };
+}
+
+export const BROKER_HISTORY_SELECT = ["ID", "CONTACT_ID", "DATE_CREATE", "CATEGORY_ID", "SOURCE_ID", BROKER_FIELDS.dealCompany, BROKER_FIELDS.dealBroker];
+
+/** კონტაქტის ნებისმიერი დილი → broker_contact_deals. */
+export function brokerHistoryRow(d: Record<string, unknown>, runAt: string) {
+  const src = String(d.SOURCE_ID ?? "").trim() || null;
+  return {
+    id: Number(d.ID),
+    contact_id: posInt(d.CONTACT_ID),
+    created_at: iso(d.DATE_CREATE),
+    category_id: d.CATEGORY_ID == null || d.CATEGORY_ID === "" ? null : Number(d.CATEGORY_ID),
+    source_id: src,
+    brokered: !!(posInt(d[BROKER_FIELDS.dealCompany]) || posInt(d[BROKER_FIELDS.dealBroker]) || (src && (BROKER_SOURCE_IDS as readonly string[]).includes(src))),
+    run_at: runAt,
+  };
+}

@@ -1,7 +1,9 @@
 -- IT & CRM → ბროკერების მიკუთვნების აუდიტი, ნაწილი 1: მონაცემები.
 -- Bitrix24-დან მხოლოდ კითხვა (bitrix-sync action "brokers", ცალკე ღამის ციკლი):
 --   broker_elements — ორი სია: საბროკერო კომპანიები და ბროკერები (სახელი, ხელშეკრულების ტიპი, %, ნომრის ჰეში + ბოლო 4 ციფრი).
---   broker_contacts — ბროკერზე მიბმული / ბროკერული წყაროს დილების კონტაქტები: შექმნის დრო, წყარო, სახელი, ტელეფონი.
+--   broker_deals — ბროკერზე მიბმული ან ბროკერული წყაროს დილები (ყველა წელი და ფანელი).
+--   broker_contacts — მათი კონტაქტები: შექმნის დრო, წყარო, სახელი, ტელეფონი.
+--   broker_contact_deals — იმავე კონტაქტების ყველა დილი (თარიღი, წყარო, ბროკერული თუ არა).
 -- პირადი / საიდენტიფიკაციო ნომერი ბაზაში არ ინახება. ცხრილები მხოლოდ service_role-ისთვისაა; რეპორტი RPC-ით იკითხება.
 -- არსებულ ცხრილს, ფუნქციას ან cron-ს არ ცვლის. დაბრუნება: supabase/rollback/20261219175000_rollback.sql
 
@@ -32,30 +34,44 @@ create table if not exists public.broker_contacts (
   run_at      timestamptz not null
 );
 
+-- ბროკერზე მიბმული ან ბროკერული წყაროს (15, UC_28GHC5) დილები, ყველა წელი და ფანელი.
+create table if not exists public.broker_deals (
+  id          bigint primary key,
+  category_id int,
+  stage_id    text,
+  created_at  timestamptz,
+  amount      numeric,
+  currency    text,
+  assigned    int,
+  contact_id  bigint,
+  source_id   text,
+  company_el  bigint,
+  broker_el   bigint,
+  broker_text text,
+  pct         numeric,                         -- დილის „ბროკერისთვის გადასახდელი %“, 0.03 = 3%
+  run_at      timestamptz not null
+);
+create index if not exists broker_deals_created_idx on public.broker_deals (created_at);
+create index if not exists broker_deals_contact_idx on public.broker_deals (contact_id);
+
+-- იმავე კონტაქტების ყველა დილი („ბროკერამდე სხვა დილი“ ნიშნისთვის).
+create table if not exists public.broker_contact_deals (
+  id          bigint primary key,
+  contact_id  bigint not null,
+  created_at  timestamptz,
+  category_id int,
+  source_id   text,
+  brokered    boolean not null default false,
+  run_at      timestamptz not null
+);
+create index if not exists broker_contact_deals_contact_idx on public.broker_contact_deals (contact_id, created_at);
+
 alter table public.broker_elements enable row level security;
 alter table public.broker_contacts enable row level security;
-revoke all on table public.broker_elements, public.broker_contacts from public, anon, authenticated;
-grant all on table public.broker_elements, public.broker_contacts to service_role;
-
--- ბროკერზე მიბმული ან ბროკერული წყაროს დილების კონტაქტები (sync-ისთვის).
-create or replace function public.broker_audit_contact_ids()
-returns bigint[]
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce(array_agg(distinct d.contact_id order by d.contact_id), '{}')
-  from public.deals d
-  where d.contact_id is not null
-    and (
-      nullif(d.raw->>'UF_CRM_1728566317', '') is not null
-      or nullif(d.raw->>'UF_CRM_1728567050', '') is not null
-      or d.source_id in ('15', 'UC_28GHC5')
-    );
-$$;
-revoke all on function public.broker_audit_contact_ids() from public, anon, authenticated;
-grant execute on function public.broker_audit_contact_ids() to service_role;
+alter table public.broker_deals enable row level security;
+alter table public.broker_contact_deals enable row level security;
+revoke all on table public.broker_elements, public.broker_contacts, public.broker_deals, public.broker_contact_deals from public, anon, authenticated;
+grant all on table public.broker_elements, public.broker_contacts, public.broker_deals, public.broker_contact_deals to service_role;
 
 -- ღამის ციკლი 06:30 თბილისი: 'crm-quality'-ის ბრძანება, body = {"action":"brokers"}.
 do $$

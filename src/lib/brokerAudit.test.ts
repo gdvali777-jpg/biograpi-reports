@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BROKER_FIELDS, brokerContactRow, brokerDue, brokerElementRow, brokerNameKey, digitsOnly, iblockOf, isTestName, parseRate, roleOf,
+  BROKER_FIELDS, brokerContactRow, brokerDealRow, brokerHistoryRow, brokerDue, brokerElementRow, brokerNameKey, digitsOnly, iblockOf, isTestName, parseRate, roleOf,
 } from "../../supabase/functions/_shared/brokerAudit";
 import { readFileSync } from "node:fs";
 
@@ -69,6 +69,19 @@ describe("ბროკერების აუდიტი: სინქრო�
     expect(r).toMatchObject({ id: 77, name: "ნინო ბერიძე", created_at: "2025-01-10T08:00:00.000Z", source_id: "UC_X", source_desc: "FB", phone: "+995 599 11 22 33", broker_el: 180027, company_el: null });
   });
 
+  it("დილის სტრიქონი: % და ბროკერი", () => {
+    const r = brokerDealRow({ ID: "94102", CATEGORY_ID: "0", STAGE_ID: "WON", DATE_CREATE: "2026-12-02T10:00:00+04:00", OPPORTUNITY: "125000.00", CURRENCY_ID: "USD",
+      ASSIGNED_BY_ID: "12", CONTACT_ID: "77", SOURCE_ID: "15", [BROKER_FIELDS.dealCompany]: "131321", [BROKER_FIELDS.dealPct]: "4,5" }, "t");
+    expect(r).toMatchObject({ id: 94102, category_id: 0, amount: 125000, contact_id: 77, company_el: 131321, broker_el: null, pct: 0.045, source_id: "15" });
+    expect(brokerDealRow({ ID: 1, OPPORTUNITY: "0" }, "t").amount).toBeNull();
+  });
+
+  it("კონტაქტის ისტორია: ბროკერული თუ არა", () => {
+    expect(brokerHistoryRow({ ID: 5, CONTACT_ID: 77, SOURCE_ID: "UC_28GHC5" }, "t").brokered).toBe(true);
+    expect(brokerHistoryRow({ ID: 6, CONTACT_ID: 77, SOURCE_ID: "1", [BROKER_FIELDS.dealBroker]: "180027" }, "t").brokered).toBe(true);
+    expect(brokerHistoryRow({ ID: 7, CONTACT_ID: 77, SOURCE_ID: "UC_FB" }, "t").brokered).toBe(false);
+  });
+
   it("დღეში ერთხელ", () => {
     const now = Date.parse("2026-12-19T12:00:00Z");
     expect(brokerDue(null, now)).toBe(true);
@@ -78,7 +91,7 @@ describe("ბროკერების აუდიტი: სინქრო�
 
   it("მიგრაცია: ცხრილები მხოლოდ service_role-ს, Bitrix-ში ჩაწერა არ არის", () => {
     const sql = readFileSync("supabase/migrations/20261219175000_broker_audit_sync.sql", "utf8");
-    expect(sql).toContain("revoke all on table public.broker_elements, public.broker_contacts from public, anon, authenticated");
+    expect(sql).toContain("revoke all on table public.broker_elements, public.broker_contacts, public.broker_deals, public.broker_contact_deals from public, anon, authenticated");
     expect(sql).toContain("'broker-audit-cont'");
     const fn = readFileSync("supabase/functions/bitrix-sync/index.ts", "utf8");
     const part = fn.slice(fn.indexOf("ბროკერების მიკუთვნების აუდიტი"));
