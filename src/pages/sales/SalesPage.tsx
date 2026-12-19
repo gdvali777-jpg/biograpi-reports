@@ -21,6 +21,7 @@ import { BookingSlaReport } from "./BookingSlaReport";
 import { ContactDeals } from "./ContactDeals";
 import { ColdLeads } from "./ColdLeads";
 import { go } from "../../router";
+import { salesGroupView, type SalesGroupKey } from "../../lib/salesGroups";
 import { listSourceOptions, matchesSource, sourceKey } from "../../lib/sourceFilter";
 import { createdSalesDeals, isSalesPipelineDeal } from "../../lib/salesPipeline";
 import { isContractSale, openCloseDate } from "../../lib/monthClose";
@@ -57,6 +58,19 @@ const TABS: [Tab, string, ReportKey | null][] = [
 
 function tabVisible(profile: Parameters<typeof canSeeReport>[0], report: ReportKey | null): boolean {
   return report === null ? canSeeModule(profile, "sales") : canSeeReport(profile, report);
+}
+
+/** ორი ზოლი: ჯგუფები და მიმდინარე ჯგუფის ჩანართები. ჯგუფზე დაჭერა ხსნის მის პირველ ხილულ ჩანართს. */
+function SalesTabs({ value, visible }: { value: Tab; visible: [Tab, string, ReportKey | null][] }) {
+  const v = salesGroupView<Tab>(visible.map(([key, label]) => [key, label]), value);
+  const firstOf = new Map(v.groups.map((g) => [g.key, g.first]));
+  return (
+    <div className="sales-tabs">
+      <Tabs<string> value={v.current ?? ""} onChange={(g) => { const first = firstOf.get(g as SalesGroupKey); if (first) go(`/sales/${first}`); }}
+        items={v.groups.map((g) => [g.key, g.label])} />
+      {v.sub.length > 0 && <div className="tabs-sub"><Tabs<Tab> value={value} onChange={(t) => go(`/sales/${t}`)} items={v.sub} /></div>}
+    </div>
+  );
 }
 
 export function SalesPage({ tab }: { tab: string }) {
@@ -133,7 +147,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
             <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · ცოცხალი მონაცემები</p>
           </div>
         </div>
-        <Tabs<Tab> value="contact_deals" onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />
+        <SalesTabs value="contact_deals" visible={visibleTabs} />
         <ContactDeals portal={loaded?.settings.bitrix_portal_url || undefined} aliases={loaded?.settings.project_aliases} />
       </>
     );
@@ -149,7 +163,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
             <p className="muted">Bitrix24 · მხოლოდ გაყიდვების მილსადენი · ცოცხალი მონაცემები</p>
           </div>
         </div>
-        <Tabs<Tab> value="cold_leads" onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />
+        <SalesTabs value="cold_leads" visible={visibleTabs} />
         <ColdLeads portal={loaded?.settings.bitrix_portal_url || undefined} />
       </>
     );
@@ -172,7 +186,7 @@ function SalesWorkspace({ tab }: { tab: string }) {
         <button className="btn sm" onClick={() => setForce((x) => x + 1)}>განახლება</button>
       </div>
 
-      {visibleTabs.length > 0 && <Tabs<Tab> value={t} onChange={(v) => go(`/sales/${v}`)} items={visibleTabs.map(([key, label]) => [key, label])} />}
+      {visibleTabs.length > 0 && <SalesTabs value={t} visible={visibleTabs} />}
 
       {t !== "booking" && t !== "contact_deals" && t !== "cold_leads" && <div className="filters" role="search">
         <MonthPicker

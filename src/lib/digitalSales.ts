@@ -682,9 +682,8 @@ export function listDigitalMonths(now = new Date()): string[] {
   return listMonthKeys(now, EARLIEST_DATA_MONTH).map((month) => `${month}-01`);
 }
 
-export function defaultDigitalMonth(rows: readonly { month: string; dataSource: string }[], now = new Date()): string {
-  const snapshots = rows.map((row) => row.month.slice(0, 10)).filter((month, i) => rows[i].dataSource === "snapshot" && month).sort();
-  if (snapshots.length) return snapshots[snapshots.length - 1];
+/** 19.12.2026: რეპორტი იხსნება მიმდინარე თვეზე (Live, სანამ M+1-ის 7-ში არ გაიყინება). წინა თვეები სელექტიდან. */
+export function defaultDigitalMonth(_rows: readonly { month: string; dataSource: string }[] = [], now = new Date()): string {
   const months = listDigitalMonths(now);
   return months[months.length - 1] ?? "2026-01-01";
 }
