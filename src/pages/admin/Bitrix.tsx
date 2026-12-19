@@ -4,7 +4,7 @@ import { ALL_TIME_SALES_QUERY } from "../../lib/salesRange";
 import { fmtDateTime } from "../../lib/format";
 import { GROUP_LABEL, GROUP_ORDER, Group, Settings, Stage } from "../../lib/types";
 import { Alert, Loading, useAsync } from "../../components/ui";
-import { SYNC_CONTINUATION_LIMIT, syncCallShouldContinue, syncProgressText } from "../../lib/domain";
+import { SYNC_CONTINUATION_LIMIT, syncCallShouldContinue, syncProgressText, syncTriggerLabel } from "../../lib/domain";
 
 const schedLabel = (m: number) => (m >= 1440 ? "ყოველდღე 22:00-ზე (თბილისის დრო)" : `ყოველ ${m} წუთში`);
 
@@ -97,7 +97,7 @@ export function BitrixAdmin() {
           <table className="t">
             <thead><tr><th>დაწყება</th><th>ტიპი</th><th>სტატუსი</th><th>ეტაპი</th><th className="r">გარიგებები</th><th>შეტყობინება</th></tr></thead>
             <tbody>{(runs.data ?? []).map((r: any) => (
-              <tr key={r.id}><td className="small">{fmtDateTime(r.started_at)}</td><td>{r.trigger === "cron" ? "ავტომატური" : "ხელით"}</td>
+              <tr key={r.id}><td className="small">{fmtDateTime(r.started_at)}</td><td>{syncTriggerLabel(r.trigger)}</td>
                 <td><span className={`pill ${r.status === "done" ? "ok" : r.status === "error" ? "g-lost" : "warn"}`}>{({ done: "დასრულდა", error: "შეცდომა", running: "მიმდინარე", partial: "ნაწილობრივ" } as any)[r.status] ?? r.status}</span></td>
                 <td className="small">{r.phase}</td><td className="r">{r.stats?.deals ?? 0}</td><td className="small muted clip" style={{ maxWidth: 380 }} title={r.message ?? ""}>{r.message}</td></tr>
             ))}</tbody>

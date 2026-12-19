@@ -13,7 +13,7 @@
 //             პროდუქტების კატალოგი → bx_catalog და biograpi.ge-ის ბინების სია → site_apartments (ფასების გადამოწმება)
 //            (დღეში ერთხელ, მხოლოდ კითხვა)
 import { adminClient, callerProfile, corsHeaders, json } from "../_shared/common.ts";
-import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
+import { BITRIX_FIELDS, contactRow, BOOKED_STAGE_IDS, DEFAULT_SYNC_PIPELINES, DEFECTIVE_STAGE_ID, SYNC_BUDGET_MS, bitrixDealListFilter, bitrixStageHistoryFilter, canManageUsers, classifyDealType, classifyStageGroup, dedupeBy, bitrixSaysNotFound, isEnumerationField, mergePendingIds, nextModifyWatermark, normalizeChangedDealId, parseBitrixNumber, reconcileDue, reconcileTooMany, redactSyncSecrets, resolveBookedAt, resolveEnumLabel, syncCycleLight, syncPersistNeedsReset, undatedDealListFilter } from "../_shared/domain.ts";
 import { CATALOG_SELECT, PRICE_PROJECTS, SITE_BACKEND, SITE_ORIGIN, catalogRow, pageFloorsAndBlocks, priceCheckDue, siteRows, type SiteBlock, type SiteFloor } from "../_shared/priceCheck.ts";
 import { CONTACT_PERSONAL_NO, DEAL_PROJECT_FIELD, QUALITY_BATCH, QUALITY_BATCHES_PER_CALL, QUALITY_ID_STEP, cardSections, dealProject, enumTexts, filledOrds, findDuplicates, isDueQuality, nameKey, normEmail, normPersonalNo, normPhone, qualityDay, qualityFields, type BxFieldDef, type QualityField } from "../_shared/crmQuality.ts";
 import { FIRST_TRANCHE_PLAN_TYPES, PAYMENTS_FROM_YEAR, PAYMENTS_IBLOCK, PAYMENTS_YEAR, PAYMENT_PROPS, TRANCHES_IBLOCK, paymentRow, paymentsDue, paymentsWindowFilter, trancheRow, type EnumLabels } from "../_shared/payments.ts";
@@ -178,7 +178,8 @@ Deno.serve(async (req) => {
       const t0 = Date.now();
       return json(await syncPriceCheck(db, () => Date.now() - t0 > BUDGET_MS, true));
     }
-    return json(await runSync(db, viaCron ? "cron" : "manual", !!body.force));
+    const light = viaCron && body.light === true;
+    return json(await runSync(db, light ? "hourly" : viaCron ? "cron" : "manual", !!body.force, light));
   } catch (e) {
     return json({ error: safeMsg(e) }, 500);
   }
@@ -381,7 +382,7 @@ async function phaseMeta(db: any, cats: number[]) {
   return { stages: stages.length, fields: fields.length, users: users.length };
 }
 
-async function runSync(db: any, trigger: string, force: boolean) {
+async function runSync(db: any, trigger: string, force: boolean, light = false) {
   const t0 = Date.now();
   const outOfTime = () => Date.now() - t0 > BUDGET_MS;
 
@@ -409,11 +410,13 @@ async function runSync(db: any, trigger: string, force: boolean) {
   }
 
   let runId = st.run_id;
-  if (st.phase === "done") {
+  const isNewCycle = st.phase === "done";
+  if (isNewCycle) {
     const { data: run } = await db.from("sync_runs").insert({ trigger, phase: "meta" }).select("id").single();
     runId = run.id;
     st = { phase: "meta", run_id: runId, started_at: new Date().toISOString(), deal_cursor: 0, events_cursor: 0, events_done: false, modify_from: persist.last_modify, max_modify: persist.last_modify, pending: [], stats: { deals: 0, products: 0, history: 0 } };
   }
+  st.light = syncCycleLight(st.light, isNewCycle, light);
   const save = async (status = "running", message?: string) => {
     await setState(db, "cycle", st);
     await setState(db, "persist", persist);
@@ -577,6 +580,8 @@ async function runSync(db: any, trigger: string, force: boolean) {
       } catch (e) {
         persist.tasks_error = safeMsg(e);
       }
+      // საათობრივი გაშვება: დღიური ნაწილები (ჩარიცხვები, განვადება, ფასები, წაშლილები) მხოლოდ ღამის ციკლშია.
+      if (!st.light) {
       // ჩარიცხვები (ფინანსები) — დღეში ერთხელ; შეცდომა მთავარ სინქრონიზაციას არ აჩერებს (sync_state 'payments'.error).
       const pr = await syncPayments(db, outOfTime, false);
       if (pr.count) st.stats.payments = (st.stats.payments ?? 0) + pr.count;
@@ -589,10 +594,11 @@ async function runSync(db: any, trigger: string, force: boolean) {
       const pc = await syncPriceCheck(db, outOfTime, false);
       if (pc.count) st.stats.price_check = (st.stats.price_check ?? 0) + pc.count;
       if (!pc.done) { await save("partial", "ფასების გადამოწმება გაგრძელდება შემდეგ გამოძახებაზე"); await setState(db, "lock", { until: null }); return { done: false, phase: st.phase, stats: st.stats }; }
+      }
       // ციკლის დაწყებამდე 15 წუთით: ციკლის დროს შეცვლილი და უკვე გავლილი ID-ები შემდეგ ციკლში ისევ მოხვდება.
       persist.last_modify = nextModifyWatermark(st.max_modify, st.started_at) ?? persist.last_modify;
       // კვირაში ერთხელ: Bitrix-ში წაშლილი გარიგებების შემოწმება (იხ. phaseReconcile).
-      st.phase = reconcileDue(persist.reconcile_at) ? "reconcile" : "done";
+      st.phase = !st.light && reconcileDue(persist.reconcile_at) ? "reconcile" : "done";
       if (st.phase === "reconcile") st.rc = { cursor: 0, checked: 0, candidates: [], deleted: [] };
       await save();
     }
