@@ -28,6 +28,7 @@ import { demoOverduePayload, type OverduePayload } from "./overdueTranches";
 import { demoQualityPayload, parseQualityPayload, qualityRpcArgs, type QualityFilters, type QualityPayload } from "./crmQuality";
 import { demoClient360Payload, type Client360Payload } from "./client360";
 import { parseUsage, type UsagePayload } from "./reportUsage";
+import { parseTemplates, type RoleTemplate, type RoleTemplateDraft } from "./adminGrants";
 import type { AuditRow, SyncHealth } from "./adminAudit";
 import { MARKETING_PAGE, MARKETING_PAGE_CAP, normalizeMarketingDeal, type MarketingDateMode, type MarketingDeal } from "./marketingDeals";
 
@@ -200,13 +201,14 @@ async function loadSettings(): Promise<Settings> {
 let cache: Map<string, { at: number; p: Promise<SalesData> }> | null = null;
 const MEMO_KEYS = 4;
 let accessSeen = "";
+let demoTemplates: RoleTemplate[] = [];
 let purgedLegacy = false;
 
 async function salesCacheKey(): Promise<string> {
   const { data: sess } = await sb().auth.getSession();
   const uid = sess.session?.user.id ?? "anon";
   if (!sess.session?.user.id) return `sales:v7:${uid}:anon`;
-  const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
+  const { data } = await sb().from("profiles").select("updated_at,role,can_view_pii,can_export,can_view_pii_until,can_export_until,project_scope,reports").eq("id", sess.session.user.id).maybeSingle();
   return `sales:v7:${uid}:${accessCacheStamp(data)}`;
 }
 
@@ -431,6 +433,22 @@ export const api = {
     const { data, error } = await sb().rpc("admin_audit_list", { p_limit: 300, p_before: before ?? null });
     if (error) throw new Error(error.message);
     return Array.isArray(data) ? (data as AuditRow[]) : [];
+  },
+  async roleTemplates(): Promise<RoleTemplate[]> {
+    if (isDemo) return demoTemplates;
+    const { data, error } = await sb().from("role_templates").select("id,name,role,modules,reports,project_scope,can_export,can_view_pii").order("name");
+    if (error) throw new Error(error.message);
+    return parseTemplates(data);
+  },
+  async saveRoleTemplate(t: RoleTemplateDraft): Promise<void> {
+    if (isDemo) { demoTemplates = [...demoTemplates, { ...t, id: Date.now() }]; return; }
+    const { error } = await sb().from("role_templates").insert(t);
+    if (error) throw new Error(/duplicate|unique/i.test(error.message) ? "ამ სახელით შაბლონი უკვე არსებობს" : error.message);
+  },
+  async deleteRoleTemplate(id: number): Promise<void> {
+    if (isDemo) { demoTemplates = demoTemplates.filter((x) => x.id !== id); return; }
+    const { error } = await sb().from("role_templates").delete().eq("id", id);
+    if (error) throw new Error(error.message);
   },
   async syncHealth(): Promise<SyncHealth | null> {
     if (isDemo) return null;
@@ -706,7 +724,7 @@ const demoOk = (x: any = { ok: true }) => new Promise<any>((r) => setTimeout(() 
 
 type UserDraft = {
   email: string; full_name: string; role: string; modules: string[]; reports?: string[];
-  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean;
+  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean; can_export_until?: string | null; can_view_pii_until?: string | null;
 };
 
 const demoDeltaComments = new Map<number, string>();

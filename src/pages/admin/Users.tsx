@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { AdminUser, MODULES } from "../../lib/types";
 import { fmtDateTime } from "../../lib/format";
 import { Alert, Loading, Modal, useAsync } from "../../components/ui";
 import { useAuth } from "../../auth";
 import { PROJECT_COLORS } from "../../lib/brand";
+import { INVITE_EXPIRY_DAYS, dayFromUntil, templateDraft, todayTbilisi, untilFromDay, untilLabel, type RoleTemplate } from "../../lib/adminGrants";
 import { EMPTY_USER_FILTER, USER_STATE_LABEL, accessSummary, filterUsers, userState, visibleReports, type UserFilter, type UserState } from "../../lib/adminView";
 import {
   MODULE_KEYS, MODULE_LABEL, REPORT_KEYS, REPORT_LABEL, REPORT_MODULE, ROLE_LABEL,
@@ -15,7 +16,8 @@ import {
 const STATE_PILL: Record<UserState, string> = { disabled: "off", invited: "warn", never: "warn", active: "ok" };
 function status(u: AdminUser) {
   const st = userState(u);
-  return <span className={`pill ${STATE_PILL[st]}`}>{USER_STATE_LABEL[st]}</span>;
+  const title = st === "invited" || st === "never" ? `თუ ${INVITE_EXPIRY_DAYS} დღეში არ შევა, ანგარიში ავტომატურად გაითიშება. ხელახალი ბმული ან ჩართვა ვადას თავიდან იწყებს.` : undefined;
+  return <span className={`pill ${STATE_PILL[st]}`} title={title}>{USER_STATE_LABEL[st]}</span>;
 }
 
 function genPassword() {
@@ -116,8 +118,8 @@ export function UsersAdmin() {
                       <td className="small">{role === "super_admin" || locked ? "ყველა" : <ReportsPopover user={u} />}</td>
                       <td className="small">{role === "super_admin" || locked || !u.project_scope?.length ? "ყველა" : u.project_scope.join(", ")}</td>
                       <td className="small" style={{ whiteSpace: "nowrap" }}>
-                        <span className={`pill ${(role === "super_admin" || locked || u.can_export) ? "ok" : "off"}`} title="ექსპორტი (CSV / Excel)">{(role === "super_admin" || locked || u.can_export) ? "ექსპორტი" : "ექსპორტის გარეშე"}</span>{" "}
-                        <span className={`pill ${(role === "super_admin" || locked || u.can_view_pii) ? "ok" : "off"}`} title="პერსონალური მონაცემი (ტელეფონი, ელ-ფოსტა, პ/ნ)">{(role === "super_admin" || locked || u.can_view_pii) ? "პერსონალური" : "დამალული"}</span>
+                        <span className={`pill ${(role === "super_admin" || locked || u.can_export) ? "ok" : "off"}`} title="ექსპორტი (CSV / Excel)">{(role === "super_admin" || locked || u.can_export) ? "ექსპორტი" : "ექსპორტის გარეშე"}{!(role === "super_admin" || locked) && u.can_export && u.can_export_until ? ` · ${untilLabel(u.can_export_until)}` : ""}</span>{" "}
+                        <span className={`pill ${(role === "super_admin" || locked || u.can_view_pii) ? "ok" : "off"}`} title="პერსონალური მონაცემი (ტელეფონი, ელ-ფოსტა, პ/ნ)">{(role === "super_admin" || locked || u.can_view_pii) ? "პერსონალური" : "დამალული"}{!(role === "super_admin" || locked) && u.can_view_pii && u.can_view_pii_until ? ` · ${untilLabel(u.can_view_pii_until)}` : ""}</span>
                       </td>
                       <td>{status(u)}</td>
                       <td className="small muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : "არასდროს"}</td>
@@ -169,6 +171,8 @@ export function UsersAdmin() {
           if (v.project_scope !== undefined) patch.project_scope = v.project_scope;
           if (v.can_export !== undefined) patch.can_export = v.can_export;
           if (v.can_view_pii !== undefined) patch.can_view_pii = v.can_view_pii;
+          if (v.can_export_until !== undefined) patch.can_export_until = v.can_export_until;
+          if (v.can_view_pii_until !== undefined) patch.can_view_pii_until = v.can_view_pii_until;
           await api.updateUser(edit.id, patch);
           setEdit(null); setMsg({ kind: "ok", text: "შენახულია" }); res.reload();
         }} />}
@@ -184,7 +188,7 @@ type Issued = { email: string; link?: string; code?: string; password?: string; 
 
 type FormValue = {
   email: string; full_name: string;   role?: AppRole; modules?: string[]; reports?: string[];
-  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean;
+  project_scope?: string[]; can_export?: boolean; can_view_pii?: boolean; can_export_until?: string | null; can_view_pii_until?: string | null;
   mode: CreateMode; password?: string;
 };
 
@@ -255,6 +259,13 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   const [projects, setProjects] = useState<string[]>(user?.project_scope ?? []);
   const [canExportFlag, setCanExportFlag] = useState(user ? user.can_export : initial.can_export);
   const [canPii, setCanPii] = useState(user ? user.can_view_pii : initial.can_view_pii);
+  const startExportDay = dayFromUntil(user?.can_export_until);
+  const startPiiDay = dayFromUntil(user?.can_view_pii_until);
+  const [exportDay, setExportDay] = useState(startExportDay);
+  const [piiDay, setPiiDay] = useState(startPiiDay);
+  const [templates, setTemplates] = useState<RoleTemplate[]>([]);
+  const [templateId, setTemplateId] = useState("");
+  const [templateMsg, setTemplateMsg] = useState<string | null>(null);
   const [mode, setMode] = useState<CreateMode>("invite_link");
   const [password, setPassword] = useState(genPassword);
   const [showPw, setShowPw] = useState(true);
@@ -262,6 +273,48 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
   const [busy, setBusy] = useState(false);
   const superRole = role === "super_admin" || locked;
   const withPassword = !user && mode === "create_with_password";
+
+  useEffect(() => {
+    if (lockPermissions) return;
+    let live = true;
+    api.roleTemplates().then((list) => { if (live) setTemplates(list); }).catch(() => { /* შაბლონები არასავალდებულოა */ });
+    return () => { live = false; };
+  }, [lockPermissions]);
+
+  const applyTemplate = (id: string) => {
+    setTemplateId(id);
+    const t = templates.find((x) => String(x.id) === id);
+    if (!t) return;
+    if (!hideRole && !roleLocked) setRole(t.role);
+    setMods(t.modules);
+    setReports(t.reports);
+    setAllProjects(!t.project_scope.length);
+    setProjects(t.project_scope);
+    setCanExportFlag(t.can_export);
+    setCanPii(t.can_view_pii);
+    setTemplateMsg(`შაბლონი „${t.name}“ ჩაისვა. შეამოწმე და შეინახე.`);
+  };
+  const saveTemplate = async () => {
+    const name = prompt("შაბლონის სახელი (მაგ.: გაყიდვების მენეჯერი)");
+    if (name === null) return;
+    const draft = templateDraft(name, { role, modules: mods, reports, project_scope: allProjects ? [] : projects, can_export: canExportFlag, can_view_pii: canPii });
+    if ("error" in draft) { setTemplateMsg(draft.error); return; }
+    try {
+      await api.saveRoleTemplate(draft);
+      setTemplates(await api.roleTemplates());
+      setTemplateMsg(`შაბლონი „${draft.name}“ შენახულია.`);
+    } catch (e: any) { setTemplateMsg(e.message); }
+  };
+  const deleteTemplate = async () => {
+    const t = templates.find((x) => String(x.id) === templateId);
+    if (!t || !confirm(`წავშალო შაბლონი „${t.name}“? მომხმარებლების უფლებები არ შეიცვლება.`)) return;
+    try {
+      await api.deleteRoleTemplate(t.id);
+      setTemplates(await api.roleTemplates());
+      setTemplateId("");
+      setTemplateMsg(`შაბლონი „${t.name}“ წაიშალა.`);
+    } catch (e: any) { setTemplateMsg(e.message); }
+  };
 
   const applyRole = (next: AppRole) => {
     setRole(next);
@@ -300,6 +353,8 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
         project_scope: lockPermissions ? undefined : (superRole || allProjects ? [] : projects),
         can_export: lockPermissions ? undefined : (superRole ? true : canExportFlag),
         can_view_pii: lockPermissions ? undefined : (superRole ? true : canPii),
+        can_export_until: lockPermissions || superRole ? undefined : !canExportFlag ? null : (user && exportDay === startExportDay ? undefined : untilFromDay(exportDay)),
+        can_view_pii_until: lockPermissions || superRole ? undefined : !canPii ? null : (user && piiDay === startPiiDay ? undefined : untilFromDay(piiDay)),
         mode: user ? "invite_link" : mode,
         password: withPassword ? password : undefined,
       });
@@ -350,6 +405,18 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
         </label>}
 
         {!lockPermissions && <div className="perm-block">
+          {!superRole && <div className="stack" style={{ gap: 6 }}>
+            <h4>შაბლონი</h4>
+            <div className="row">
+              <select className="input" style={{ flex: 1, minWidth: 200 }} value={templateId} onChange={(e) => applyTemplate(e.target.value)} aria-label="როლის შაბლონი">
+                <option value="">{templates.length ? "აირჩიე შაბლონი…" : "შაბლონი ჯერ არ არის"}</option>
+                {templates.map((t) => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
+              </select>
+              <button className="btn sm" type="button" onClick={saveTemplate}>შაბლონად შენახვა</button>
+              {templateId && <button className="btn sm ghost" type="button" onClick={deleteTemplate}>შაბლონის წაშლა</button>}
+            </div>
+            {templateMsg && <span className="small muted">{templateMsg}</span>}
+          </div>}
           <h4>მიმართულებები</h4>
           <div className="row">
             {MODULE_KEYS.map((key) => (
@@ -392,7 +459,15 @@ export function UserForm({ title, user, actor, onClose, onSave, onDelete }: {
             <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || canExportFlag} onChange={(e) => setCanExportFlag(e.target.checked)} />ექსპორტი (CSV / Excel)</label>
             <label className="check"><input type="checkbox" disabled={superRole} checked={superRole || canPii} onChange={(e) => setCanPii(e.target.checked)} />პერსონალური მონაცემები (სახელი და პირადი ნომერი)</label>
           </div>
-          <p className="small muted" style={{ margin: 0 }}>პერსონალური მონაცემის გარეშე სახელი და პირადი ნომერი იფარება. სუპერ ადმინს ეს შეზღუდვა არ ეხება.</p>
+          {!superRole && (canExportFlag || canPii) && <div className="row">
+            {canExportFlag && <label className="field" style={{ margin: 0 }}>ექსპორტი მოქმედებს <span className="hint">ცარიელი — უვადოდ</span>
+              <input className="input" type="date" min={todayTbilisi()} value={exportDay} onChange={(e) => setExportDay(e.target.value)} />
+            </label>}
+            {canPii && <label className="field" style={{ margin: 0 }}>პერსონალური მოქმედებს <span className="hint">ცარიელი — უვადოდ</span>
+              <input className="input" type="date" min={todayTbilisi()} value={piiDay} onChange={(e) => setPiiDay(e.target.value)} />
+            </label>}
+          </div>}
+          <p className="small muted" style={{ margin: 0 }}>პერსონალური მონაცემის გარეშე სახელი და პირადი ნომერი იფარება. თარიღის მითითებისას უფლება იმ დღის ბოლოს ავტომატურად ითიშება. სუპერ ადმინს ეს შეზღუდვა არ ეხება.</p>
         </div>}
       </div>
     </Modal>

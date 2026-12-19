@@ -521,7 +521,29 @@ export type AccessProfile = {
   project_scope?: string[] | null;
   can_export?: boolean | null;
   can_view_pii?: boolean | null;
+  /** დროებითი უფლება: ამ დრომდე მოქმედებს (null — უვადოდ). */
+  can_export_until?: string | null;
+  can_view_pii_until?: string | null;
 };
+
+/** დროებითი უფლება ჯერ მოქმედებს? ცარიელი ვადა = უვადოდ. */
+export function grantLive(until: string | null | undefined, now: number = Date.now()): boolean {
+  if (!until) return true;
+  const t = Date.parse(until);
+  return Number.isNaN(t) ? true : t > now;
+}
+
+export const GRANT_UNTIL_MAX_DAYS = 366;
+
+/** ადმინის მიერ მიცემული ვადა: null/"" → უვადოდ; სხვა შემთხვევაში მომავალი თარიღი, მაქს. 366 დღე. */
+export function parseGrantUntil(value: unknown, now: number = Date.now()): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === null || value === undefined || value === "") return { ok: true, value: null };
+  const t = Date.parse(String(value));
+  if (Number.isNaN(t)) return { ok: false, error: "ვადის თარიღი არასწორია" };
+  if (t <= now) return { ok: false, error: "ვადა მომავალი თარიღი უნდა იყოს" };
+  if (t > now + GRANT_UNTIL_MAX_DAYS * 86_400_000) return { ok: false, error: "ვადა მაქსიმუმ 1 წელია" };
+  return { ok: true, value: new Date(t).toISOString() };
+}
 
 export type EffectiveAccess = {
   role: AppRole;
@@ -563,8 +585,8 @@ export function effectiveAccess(profile: AccessProfile | null | undefined): Effe
     reports: profile.reports ?? [...REPORT_KEYS],
     projectScope: scope,
     allProjects: scope.length === 0,
-    canExport: profile.can_export ?? role !== "viewer",
-    canViewPii: profile.can_view_pii ?? role !== "viewer",
+    canExport: (profile.can_export ?? role !== "viewer") && grantLive(profile.can_export_until),
+    canViewPii: (profile.can_view_pii ?? role !== "viewer") && grantLive(profile.can_view_pii_until),
     manageUsers: false,
   };
 }
@@ -709,6 +731,8 @@ export type PrivilegePatch = {
   project_scope?: unknown;
   can_export?: unknown;
   can_view_pii?: unknown;
+  can_export_until?: unknown;
+  can_view_pii_until?: unknown;
 };
 
 function coversAll<T extends string>(have: readonly T[], need: readonly T[]): boolean {
@@ -727,6 +751,8 @@ export function protectedSuperAdminUpdateNarrows(body: PrivilegePatch): boolean 
   if (body.active === false) return true;
   if (body.can_export === false) return true;
   if (body.can_view_pii === false) return true;
+  if (body.can_export_until !== undefined && body.can_export_until !== null && body.can_export_until !== "") return true;
+  if (body.can_view_pii_until !== undefined && body.can_view_pii_until !== null && body.can_view_pii_until !== "") return true;
   if (body.modules !== undefined && !coversAll(cleanModules(body.modules), MODULE_KEYS)) return true;
   if (body.reports !== undefined && !coversAll(cleanReports(body.reports), REPORT_KEYS)) return true;
   if (body.project_scope !== undefined && cleanProjects(body.project_scope).length > 0) return true;

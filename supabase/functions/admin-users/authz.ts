@@ -130,7 +130,9 @@ function editsPermissions(patch: AdminUsersPatch | null | undefined): boolean {
     || patch.reports !== undefined
     || patch.project_scope !== undefined
     || patch.can_export !== undefined
-    || patch.can_view_pii !== undefined;
+    || patch.can_view_pii !== undefined
+    || patch.can_export_until !== undefined
+    || patch.can_view_pii_until !== undefined;
 }
 
 function promotesToSuper(targetSuper: boolean, patch: AdminUsersPatch | null | undefined): boolean {
