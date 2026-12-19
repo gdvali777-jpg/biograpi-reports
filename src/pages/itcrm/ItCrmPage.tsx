@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "../../auth";
 import { Alert, Kpi, Loading, Tabs, useAsync } from "../../components/ui";
@@ -7,6 +7,8 @@ import { canExport, canManageUsers, canSeeReport } from "../../lib/domain";
 import { downloadCsv, downloadExcel } from "../../lib/format";
 import { go } from "../../router";
 import { ChartTip, axisProps } from "../sales/common";
+import { ApartmentCheckReport } from "./ApartmentCheck";
+import { APARTMENT_CHECK_REPORT_KEY } from "../../lib/apartmentCheck";
 import {
   CRM_QUALITY_REPORT_KEY, EMPTY_QUALITY_FILTERS, QUALITY_PROJECT_OPTIONS, bandTone, dupShare, fieldRowsForExport, fieldStats, fmtInt, fmtPct,
   qualityBands, qualityKpi, sectionFields, sectionStats, setQualityFilter, sortFieldRows,
@@ -33,7 +35,9 @@ const dateKa = (iso?: string | null) => {
 export function ItCrmPage({ tab }: { tab: string }) {
   const { profile } = useAuth();
   const allowed = canSeeReport(profile, CRM_QUALITY_REPORT_KEY);
+  const aptAllowed = canSeeReport(profile, APARTMENT_CHECK_REPORT_KEY);
   const t = (TABS.some(([k]) => k === tab) ? tab : "d1") as Tab;
+  if (aptAllowed && (tab === "apts" || !allowed)) return <ReportSwitch quality={allowed} current="apts"><ApartmentCheckReport /></ReportSwitch>;
   if (!allowed) {
     return (
       <>
@@ -42,7 +46,26 @@ export function ItCrmPage({ tab }: { tab: string }) {
       </>
     );
   }
-  return <CrmQualityReport tab={t} />;
+  return <ReportSwitch quality apts={aptAllowed} current="quality"><CrmQualityReport tab={t} /></ReportSwitch>;
+}
+
+/** IT & CRM-ის რეპორტების გადამრთველი: ჩანს მხოლოდ მაშინ, როცა მომხმარებელს ერთზე მეტი რეპორტი აქვს. */
+function ReportSwitch({ quality, apts = true, current, children }: { quality: boolean; apts?: boolean; current: "quality" | "apts"; children: ReactNode }) {
+  const items: ["quality" | "apts", string, string][] = [];
+  if (quality) items.push(["quality", "CRM მონაცემების ხარისხი", "/itcrm/d1"]);
+  if (apts) items.push(["apts", "ბინები: Bitrix24 ↔ საიტი", "/itcrm/apts"]);
+  return (
+    <>
+      {items.length > 1 && (
+        <div className="row" style={{ gap: 8, marginBottom: 8 }} role="group" aria-label="რეპორტი">
+          {items.map(([k, label, to]) => (
+            <button key={k} type="button" className={`btn sm ${current === k ? "primary" : ""}`} aria-pressed={current === k} onClick={() => go(to)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {children}
+    </>
+  );
 }
 
 function CrmQualityReport({ tab }: { tab: Tab }) {
